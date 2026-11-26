@@ -1,0 +1,40 @@
+# 트레이 프로그램(CoupangLedger.exe)을 Windows 에서 만들어 Releases 의 "latest" 에 올린다.
+# - collector 폴더가 바뀌어 main 에 들어오면 자동으로 다시 만든다.
+# - Actions 탭 → "exe 만들기" → Run workflow 로 직접 돌릴 수도 있다.
+# 포크한 저장소에서는 Actions 탭에서 한 번 "I understand my workflows, go ahead and enable them" 을 눌러야 돈다.
+name: exe 만들기
+
+on:
+  push:
+    branches: [main]
+    paths: ["collector/**", ".github/workflows/build-exe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: exe 만들기
+        working-directory: collector
+        run: |
+          python -m pip install -r requirements-app.txt pyinstaller
+          python build_exe.py
+
+      - name: Releases 의 latest 에 올리기
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest collector/dist/CoupangLedger.exe \
+            --title "쿠팡 장부 수집기 (최신)" \
+            --notes "CoupangLedger.exe 를 내려받아 문서 폴더에 두고 실행하세요. 만든 커밋: ${GITHUB_SHA::7}"

@@ -1,0 +1,27 @@
+# 비밀값: 절대 올리지 않는다
+.env
+*.env
+!.env.example
+
+# 로컬 DB와 진단 결과
+*.sqlite3
+*.db
+collector/diagnostics/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec
+
+# 자동 실행 로그와 잠금 파일
+collector/logs/
+*.lock
+
+# 트레이 프로그램 첫 실행 표시
+.installed
+
+# 테스트 캐시
+.pytest_cache/

@@ -1,0 +1,1177 @@
+{
+ "generatedAt": "2026-11-26T14:11:19+09:00",
+ "today": "2026-11-26",
+ "mode": "mock",
+ "lastSync": "2026-11-26T14:11:19+09:00",
+ "keyExpiresOn": null,
+ "warnings": [],
+ "months": [
+  "2026-11",
+  "2026-10",
+  "2026-09",
+  "2026-08"
+ ],
+ "summaries": {
+  "2026-11": {
+   "orderNet": 4095400,
+   "orderGross": 4435300,
+   "orderClaimed": 339900,
+   "orderCount": 123,
+   "claimCount": 8,
+   "settlement": 3701666,
+   "profit": 1559809,
+   "expenses": 50000,
+   "profitAfterExpenses": 1509809,
+   "missingCost": [
+    {
+     "vendorItemId": "70050001",
+     "name": "극세사 욕실 발매트"
+    },
+    {
+     "vendorItemId": "70060001",
+     "name": "스테인리스 텀블러 500ml"
+    }
+   ]
+  },
+  "2026-10": {
+   "orderNet": 4647300,
+   "orderGross": 5344400,
+   "orderClaimed": 697100,
+   "orderCount": 147,
+   "claimCount": 20,
+   "settlement": 3958405,
+   "profit": 1859545,
+   "expenses": 12000,
+   "profitAfterExpenses": 1847545,
+   "missingCost": [
+    {
+     "vendorItemId": "70050001",
+     "name": "극세사 욕실 발매트"
+    },
+    {
+     "vendorItemId": "70060001",
+     "name": "스테인리스 텀블러 500ml"
+    }
+   ]
+  },
+  "2026-09": {
+   "orderNet": 4308900,
+   "orderGross": 4661800,
+   "orderClaimed": 352900,
+   "orderCount": 132,
+   "claimCount": 11,
+   "settlement": 3659504,
+   "profit": 1627465,
+   "expenses": 0,
+   "profitAfterExpenses": 1627465,
+   "missingCost": [
+    {
+     "vendorItemId": "70050001",
+     "name": "극세사 욕실 발매트"
+    },
+    {
+     "vendorItemId": "70060001",
+     "name": "스테인리스 텀블러 500ml"
+    }
+   ]
+  },
+  "2026-08": {
+   "orderNet": 358500,
+   "orderGross": 399300,
+   "orderClaimed": 40800,
+   "orderCount": 10,
+   "claimCount": 2,
+   "settlement": 689129,
+   "profit": 314454,
+   "expenses": 0,
+   "profitAfterExpenses": 314454,
+   "missingCost": [
+    {
+     "vendorItemId": "70050001",
+     "name": "극세사 욕실 발매트"
+    },
+    {
+     "vendorItemId": "70060001",
+     "name": "스테인리스 텀블러 500ml"
+    }
+   ]
+  }
+ },
+ "daily": {
+  "2026-11": [
+   {
+    "date": "2026-11-01",
+    "orders": 67500,
+    "settlement": 206284
+   },
+   {
+    "date": "2026-11-02",
+    "orders": 219600,
+    "settlement": 152391
+   },
+   {
+    "date": "2026-11-03",
+    "orders": 250100,
+    "settlement": 242194
+   },
+   {
+    "date": "2026-11-04",
+    "orders": 140600,
+    "settlement": 191672
+   },
+   {
+    "date": "2026-11-05",
+    "orders": 67500,
+    "settlement": 155997
+   },
+   {
+    "date": "2026-11-06",
+    "orders": 92000,
+    "settlement": -16663
+   },
+   {
+    "date": "2026-11-07",
+    "orders": 150000,
+    "settlement": 184982
+   },
+   {
+    "date": "2026-11-08",
+    "orders": 58900,
+    "settlement": 162685
+   },
+   {
+    "date": "2026-11-09",
+    "orders": 209300,
+    "settlement": 185361
+   },
+   {
+    "date": "2026-11-10",
+    "orders": 118200,
+    "settlement": 99927
+   },
+   {
+    "date": "2026-11-11",
+    "orders": 318100,
+    "settlement": 241343
+   },
+   {
+    "date": "2026-11-12",
+    "orders": 284400,
+    "settlement": 32311
+   },
+   {
+    "date": "2026-11-13",
+    "orders": 144900,
+    "settlement": 178035
+   },
+   {
+    "date": "2026-11-14",
+    "orders": 127200,
+    "settlement": 34757
+   },
+   {
+    "date": "2026-11-15",
+    "orders": 309300,
+    "settlement": 100486
+   },
+   {
+    "date": "2026-11-16",
+    "orders": 128100,
+    "settlement": 91204
+   },
+   {
+    "date": "2026-11-17",
+    "orders": 200700,
+    "settlement": 191084
+   },
+   {
+    "date": "2026-11-18",
+    "orders": 99000,
+    "settlement": 148558
+   },
+   {
+    "date": "2026-11-19",
+    "orders": 147000,
+    "settlement": 199456
+   },
+   {
+    "date": "2026-11-20",
+    "orders": 191700,
+    "settlement": 107457
+   },
+   {
+    "date": "2026-11-21",
+    "orders": 127200,
+    "settlement": 268006
+   },
+   {
+    "date": "2026-11-22",
+    "orders": 125500,
+    "settlement": 111598
+   },
+   {
+    "date": "2026-11-23",
+    "orders": 56300,
+    "settlement": 163839
+   },
+   {
+    "date": "2026-11-24",
+    "orders": 156900,
+    "settlement": 238036
+   },
+   {
+    "date": "2026-11-25",
+    "orders": 135300,
+    "settlement": 30666
+   },
+   {
+    "date": "2026-11-26",
+    "orders": 170100,
+    "settlement": 0
+   },
+   {
+    "date": "2026-11-27",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-11-28",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-11-29",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-11-30",
+    "orders": 0,
+    "settlement": 0
+   }
+  ],
+  "2026-10": [
+   {
+    "date": "2026-10-01",
+    "orders": 119100,
+    "settlement": 314676
+   },
+   {
+    "date": "2026-10-02",
+    "orders": 262300,
+    "settlement": 109556
+   },
+   {
+    "date": "2026-10-03",
+    "orders": 47700,
+    "settlement": 14892
+   },
+   {
+    "date": "2026-10-04",
+    "orders": 66600,
+    "settlement": 52609
+   },
+   {
+    "date": "2026-10-05",
+    "orders": 191700,
+    "settlement": 44846
+   },
+   {
+    "date": "2026-10-06",
+    "orders": 277800,
+    "settlement": 106461
+   },
+   {
+    "date": "2026-10-07",
+    "orders": 128100,
+    "settlement": 214618
+   },
+   {
+    "date": "2026-10-08",
+    "orders": 32700,
+    "settlement": 126904
+   },
+   {
+    "date": "2026-10-09",
+    "orders": 75600,
+    "settlement": 127405
+   },
+   {
+    "date": "2026-10-10",
+    "orders": 54600,
+    "settlement": 103367
+   },
+   {
+    "date": "2026-10-11",
+    "orders": 294100,
+    "settlement": 39816
+   },
+   {
+    "date": "2026-10-12",
+    "orders": 116500,
+    "settlement": 122998
+   },
+   {
+    "date": "2026-10-13",
+    "orders": 168900,
+    "settlement": 200891
+   },
+   {
+    "date": "2026-10-14",
+    "orders": 327500,
+    "settlement": 147816
+   },
+   {
+    "date": "2026-10-15",
+    "orders": 64900,
+    "settlement": 100720
+   },
+   {
+    "date": "2026-10-16",
+    "orders": 39600,
+    "settlement": 152164
+   },
+   {
+    "date": "2026-10-17",
+    "orders": 222600,
+    "settlement": 188740
+   },
+   {
+    "date": "2026-10-18",
+    "orders": 120800,
+    "settlement": 110775
+   },
+   {
+    "date": "2026-10-19",
+    "orders": 111300,
+    "settlement": 172035
+   },
+   {
+    "date": "2026-10-20",
+    "orders": 49000,
+    "settlement": 168958
+   },
+   {
+    "date": "2026-10-21",
+    "orders": 208000,
+    "settlement": 118681
+   },
+   {
+    "date": "2026-10-22",
+    "orders": 86000,
+    "settlement": 196178
+   },
+   {
+    "date": "2026-10-23",
+    "orders": 161100,
+    "settlement": 52859
+   },
+   {
+    "date": "2026-10-24",
+    "orders": 272100,
+    "settlement": 183684
+   },
+   {
+    "date": "2026-10-25",
+    "orders": 12900,
+    "settlement": 174152
+   },
+   {
+    "date": "2026-10-26",
+    "orders": 179100,
+    "settlement": 0
+   },
+   {
+    "date": "2026-10-27",
+    "orders": 234300,
+    "settlement": 55164
+   },
+   {
+    "date": "2026-10-28",
+    "orders": 320200,
+    "settlement": 91999
+   },
+   {
+    "date": "2026-10-29",
+    "orders": 79100,
+    "settlement": 168926
+   },
+   {
+    "date": "2026-10-30",
+    "orders": 264600,
+    "settlement": 58600
+   },
+   {
+    "date": "2026-10-31",
+    "orders": 58500,
+    "settlement": 237915
+   }
+  ],
+  "2026-09": [
+   {
+    "date": "2026-09-01",
+    "orders": 162000,
+    "settlement": 176491
+   },
+   {
+    "date": "2026-09-02",
+    "orders": 207500,
+    "settlement": 91579
+   },
+   {
+    "date": "2026-09-03",
+    "orders": 50700,
+    "settlement": 14011
+   },
+   {
+    "date": "2026-09-04",
+    "orders": 18900,
+    "settlement": 102844
+   },
+   {
+    "date": "2026-09-05",
+    "orders": 81300,
+    "settlement": 106515
+   },
+   {
+    "date": "2026-09-06",
+    "orders": 249300,
+    "settlement": 108959
+   },
+   {
+    "date": "2026-09-07",
+    "orders": 91100,
+    "settlement": 121752
+   },
+   {
+    "date": "2026-09-08",
+    "orders": 73500,
+    "settlement": 220860
+   },
+   {
+    "date": "2026-09-09",
+    "orders": 261800,
+    "settlement": 0
+   },
+   {
+    "date": "2026-09-10",
+    "orders": 190500,
+    "settlement": 127863
+   },
+   {
+    "date": "2026-09-11",
+    "orders": 134100,
+    "settlement": 21854
+   },
+   {
+    "date": "2026-09-12",
+    "orders": 160800,
+    "settlement": 172028
+   },
+   {
+    "date": "2026-09-13",
+    "orders": 85100,
+    "settlement": 106553
+   },
+   {
+    "date": "2026-09-14",
+    "orders": 135800,
+    "settlement": 22398
+   },
+   {
+    "date": "2026-09-15",
+    "orders": 156000,
+    "settlement": 249960
+   },
+   {
+    "date": "2026-09-16",
+    "orders": 133700,
+    "settlement": 260438
+   },
+   {
+    "date": "2026-09-17",
+    "orders": 97100,
+    "settlement": 124369
+   },
+   {
+    "date": "2026-09-18",
+    "orders": 107900,
+    "settlement": 105232
+   },
+   {
+    "date": "2026-09-19",
+    "orders": 200800,
+    "settlement": 170180
+   },
+   {
+    "date": "2026-09-20",
+    "orders": 284100,
+    "settlement": 119506
+   },
+   {
+    "date": "2026-09-21",
+    "orders": 169700,
+    "settlement": 33310
+   },
+   {
+    "date": "2026-09-22",
+    "orders": 150800,
+    "settlement": 32429
+   },
+   {
+    "date": "2026-09-23",
+    "orders": 86400,
+    "settlement": 212089
+   },
+   {
+    "date": "2026-09-24",
+    "orders": 256200,
+    "settlement": 165785
+   },
+   {
+    "date": "2026-09-25",
+    "orders": 165000,
+    "settlement": 32429
+   },
+   {
+    "date": "2026-09-26",
+    "orders": 107100,
+    "settlement": 50758
+   },
+   {
+    "date": "2026-09-27",
+    "orders": 130200,
+    "settlement": 217443
+   },
+   {
+    "date": "2026-09-28",
+    "orders": 140100,
+    "settlement": 190975
+   },
+   {
+    "date": "2026-09-29",
+    "orders": 132000,
+    "settlement": 187578
+   },
+   {
+    "date": "2026-09-30",
+    "orders": 89400,
+    "settlement": 113316
+   }
+  ],
+  "2026-08": [
+   {
+    "date": "2026-08-01",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-02",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-03",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-04",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-05",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-06",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-07",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-08",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-09",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-10",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-11",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-12",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-13",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-14",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-15",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-16",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-17",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-18",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-19",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-20",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-21",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-22",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-23",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-24",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-25",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-26",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-27",
+    "orders": 0,
+    "settlement": 0
+   },
+   {
+    "date": "2026-08-28",
+    "orders": 28800,
+    "settlement": 191638
+   },
+   {
+    "date": "2026-08-29",
+    "orders": 71400,
+    "settlement": 250445
+   },
+   {
+    "date": "2026-08-30",
+    "orders": 201600,
+    "settlement": 202325
+   },
+   {
+    "date": "2026-08-31",
+    "orders": 56700,
+    "settlement": 44721
+   }
+  ]
+ },
+ "products": {
+  "2026-11": [
+   {
+    "vendorItemId": "70060001",
+    "name": "스테인리스 텀블러 500ml",
+    "quantity": 36,
+    "settlement": 693858,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70050001",
+    "name": "극세사 욕실 발매트",
+    "quantity": 25,
+    "settlement": 292999,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70030001",
+    "name": "대용량 수납 바구니 L",
+    "quantity": 32,
+    "settlement": 713993,
+    "cost": 313600,
+    "profit": 400393,
+    "missingCost": false,
+    "unitCost": 9800,
+    "margin": 56.1
+   },
+   {
+    "vendorItemId": "70010001",
+    "name": "무소음 탁상시계 화이트",
+    "quantity": 29,
+    "settlement": 481229,
+    "cost": 232000,
+    "profit": 249229,
+    "missingCost": false,
+    "unitCost": 8000,
+    "margin": 51.8
+   },
+   {
+    "vendorItemId": "70040001",
+    "name": "차량용 핸드폰 거치대",
+    "quantity": 33,
+    "settlement": 459721,
+    "cost": 184800,
+    "profit": 274921,
+    "missingCost": false,
+    "unitCost": 5600,
+    "margin": 59.8
+   },
+   {
+    "vendorItemId": "70030002",
+    "name": "대용량 수납 바구니 M",
+    "quantity": 21,
+    "settlement": 376476,
+    "cost": 165900,
+    "profit": 210576,
+    "missingCost": false,
+    "unitCost": 7900,
+    "margin": 55.9
+   },
+   {
+    "vendorItemId": "70010002",
+    "name": "무소음 탁상시계 블랙",
+    "quantity": 20,
+    "settlement": 330456,
+    "cost": 144000,
+    "profit": 186456,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.4
+   },
+   {
+    "vendorItemId": "70020001",
+    "name": "실리콘 주방 집게 2P",
+    "quantity": 37,
+    "settlement": 321023,
+    "cost": 114700,
+    "profit": 206323,
+    "missingCost": false,
+    "unitCost": 3100,
+    "margin": 64.3
+   }
+  ],
+  "2026-10": [
+   {
+    "vendorItemId": "70060001",
+    "name": "스테인리스 텀블러 500ml",
+    "quantity": 26,
+    "settlement": 498234,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70050001",
+    "name": "극세사 욕실 발매트",
+    "quantity": 21,
+    "settlement": 245826,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70030001",
+    "name": "대용량 수납 바구니 L",
+    "quantity": 34,
+    "settlement": 756046,
+    "cost": 333200,
+    "profit": 422846,
+    "missingCost": false,
+    "unitCost": 9800,
+    "margin": 55.9
+   },
+   {
+    "vendorItemId": "70030002",
+    "name": "대용량 수납 바구니 M",
+    "quantity": 37,
+    "settlement": 667923,
+    "cost": 292300,
+    "profit": 375623,
+    "missingCost": false,
+    "unitCost": 7900,
+    "margin": 56.2
+   },
+   {
+    "vendorItemId": "70010001",
+    "name": "무소음 탁상시계 화이트",
+    "quantity": 30,
+    "settlement": 492601,
+    "cost": 216000,
+    "profit": 276601,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.2
+   },
+   {
+    "vendorItemId": "70040001",
+    "name": "차량용 핸드폰 거치대",
+    "quantity": 35,
+    "settlement": 487746,
+    "cost": 196000,
+    "profit": 291746,
+    "missingCost": false,
+    "unitCost": 5600,
+    "margin": 59.8
+   },
+   {
+    "vendorItemId": "70010002",
+    "name": "무소음 탁상시계 블랙",
+    "quantity": 29,
+    "settlement": 481229,
+    "cost": 208800,
+    "profit": 272429,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.6
+   },
+   {
+    "vendorItemId": "70020001",
+    "name": "실리콘 주방 집게 2P",
+    "quantity": 35,
+    "settlement": 302691,
+    "cost": 108500,
+    "profit": 194191,
+    "missingCost": false,
+    "unitCost": 3100,
+    "margin": 64.2
+   }
+  ],
+  "2026-09": [
+   {
+    "vendorItemId": "70060001",
+    "name": "스테인리스 텀블러 500ml",
+    "quantity": 28,
+    "settlement": 535953,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70050001",
+    "name": "극세사 욕실 발매트",
+    "quantity": 27,
+    "settlement": 316586,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70030002",
+    "name": "대용량 수납 바구니 M",
+    "quantity": 33,
+    "settlement": 593685,
+    "cost": 260700,
+    "profit": 332985,
+    "missingCost": false,
+    "unitCost": 7900,
+    "margin": 56.1
+   },
+   {
+    "vendorItemId": "70040001",
+    "name": "차량용 핸드폰 거치대",
+    "quantity": 38,
+    "settlement": 530659,
+    "cost": 212800,
+    "profit": 317859,
+    "missingCost": false,
+    "unitCost": 5600,
+    "margin": 59.9
+   },
+   {
+    "vendorItemId": "70010001",
+    "name": "무소음 탁상시계 화이트",
+    "quantity": 30,
+    "settlement": 497883,
+    "cost": 216000,
+    "profit": 281883,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.6
+   },
+   {
+    "vendorItemId": "70010002",
+    "name": "무소음 탁상시계 블랙",
+    "quantity": 30,
+    "settlement": 497001,
+    "cost": 216000,
+    "profit": 281001,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.5
+   },
+   {
+    "vendorItemId": "70030001",
+    "name": "대용량 수납 바구니 L",
+    "quantity": 21,
+    "settlement": 469444,
+    "cost": 205800,
+    "profit": 263644,
+    "missingCost": false,
+    "unitCost": 9800,
+    "margin": 56.2
+   },
+   {
+    "vendorItemId": "70020001",
+    "name": "실리콘 주방 집게 2P",
+    "quantity": 22,
+    "settlement": 189283,
+    "cost": 68200,
+    "profit": 121083,
+    "missingCost": false,
+    "unitCost": 3100,
+    "margin": 64.0
+   }
+  ],
+  "2026-08": [
+   {
+    "vendorItemId": "70060001",
+    "name": "스테인리스 텀블러 500ml",
+    "quantity": 6,
+    "settlement": 114909,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70050001",
+    "name": "극세사 욕실 발매트",
+    "quantity": 3,
+    "settlement": 34466,
+    "cost": 0,
+    "profit": null,
+    "missingCost": true,
+    "unitCost": null,
+    "margin": null
+   },
+   {
+    "vendorItemId": "70010002",
+    "name": "무소음 탁상시계 블랙",
+    "quantity": 8,
+    "settlement": 133239,
+    "cost": 57600,
+    "profit": 75639,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.8
+   },
+   {
+    "vendorItemId": "70010001",
+    "name": "무소음 탁상시계 화이트",
+    "quantity": 8,
+    "settlement": 132356,
+    "cost": 57600,
+    "profit": 74756,
+    "missingCost": false,
+    "unitCost": 7200,
+    "margin": 56.5
+   },
+   {
+    "vendorItemId": "70040001",
+    "name": "차량용 핸드폰 거치대",
+    "quantity": 6,
+    "settlement": 84066,
+    "cost": 33600,
+    "profit": 50466,
+    "missingCost": false,
+    "unitCost": 5600,
+    "margin": 60.0
+   },
+   {
+    "vendorItemId": "70030002",
+    "name": "대용량 수납 바구니 M",
+    "quantity": 4,
+    "settlement": 70577,
+    "cost": 31600,
+    "profit": 38977,
+    "missingCost": false,
+    "unitCost": 7900,
+    "margin": 55.2
+   },
+   {
+    "vendorItemId": "70030001",
+    "name": "대용량 수납 바구니 L",
+    "quantity": 3,
+    "settlement": 67194,
+    "cost": 29400,
+    "profit": 37794,
+    "missingCost": false,
+    "unitCost": 9800,
+    "margin": 56.2
+   },
+   {
+    "vendorItemId": "70020001",
+    "name": "실리콘 주방 집게 2P",
+    "quantity": 5,
+    "settlement": 43619,
+    "cost": 15500,
+    "profit": 28119,
+    "missingCost": false,
+    "unitCost": 3100,
+    "margin": 64.5
+   }
+  ]
+ },
+ "payouts": [
+  {
+   "date": "2026-12-14",
+   "amount": 432541,
+   "status": "SUBJECT",
+   "from": "2026-11-23",
+   "to": "2026-11-29"
+  },
+  {
+   "date": "2026-12-07",
+   "amount": 1117363,
+   "status": "SUBJECT",
+   "from": "2026-11-16",
+   "to": "2026-11-22"
+  },
+  {
+   "date": "2026-11-30",
+   "amount": 872220,
+   "status": "SUBJECT",
+   "from": "2026-11-09",
+   "to": "2026-11-15"
+  },
+  {
+   "date": "2026-11-23",
+   "amount": 1073258,
+   "status": "DONE",
+   "from": "2026-11-02",
+   "to": "2026-11-08"
+  },
+  {
+   "date": "2026-11-16",
+   "amount": 818888,
+   "status": "DONE",
+   "from": "2026-10-26",
+   "to": "2026-11-01"
+  },
+  {
+   "date": "2026-11-09",
+   "amount": 1066547,
+   "status": "DONE",
+   "from": "2026-10-19",
+   "to": "2026-10-25"
+  },
+  {
+   "date": "2026-11-02",
+   "amount": 1024104,
+   "status": "DONE",
+   "from": "2026-10-12",
+   "to": "2026-10-18"
+  },
+  {
+   "date": "2026-10-26",
+   "amount": 763417,
+   "status": "DONE",
+   "from": "2026-10-05",
+   "to": "2026-10-11"
+  },
+  {
+   "date": "2026-10-19",
+   "amount": 983602,
+   "status": "DONE",
+   "from": "2026-09-28",
+   "to": "2026-10-04"
+  },
+  {
+   "date": "2026-10-12",
+   "amount": 744243,
+   "status": "DONE",
+   "from": "2026-09-21",
+   "to": "2026-09-27"
+  },
+  {
+   "date": "2026-10-05",
+   "amount": 1052083,
+   "status": "DONE",
+   "from": "2026-09-14",
+   "to": "2026-09-20"
+  },
+  {
+   "date": "2026-09-28",
+   "amount": 770910,
+   "status": "DONE",
+   "from": "2026-09-07",
+   "to": "2026-09-13"
+  }
+ ],
+ "runs": [
+  {
+   "startedAt": "2026-11-26T14:11:19+09:00",
+   "finishedAt": "2026-11-26T14:11:19+09:00",
+   "status": "success",
+   "mode": "mock",
+   "error": null
+  }
+ ]
+}

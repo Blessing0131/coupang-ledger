@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "coupang-ledger",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // 대시보드에서 넣은 SUPABASE_URL·SUPABASE_PUBLISHABLE_KEY 를 배포할 때 지우지 않는다
+  "keep_vars": true
+}

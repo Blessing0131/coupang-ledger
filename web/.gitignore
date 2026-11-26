@@ -1,0 +1,11 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+# 수집기가 만드는 데이터. 실제 판매 숫자가 들어가므로 올리지 않는다.
+data/snapshot.json
+# Cloudflare 배포 빌드 결과
+.open-next/
+.wrangler/
+.dev.vars

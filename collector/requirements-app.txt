@@ -1,0 +1,3 @@
+# 트레이 프로그램(ledger_app.pyw)에만 필요. 수집기 명령어(python -m ledger)는 표준 라이브러리만 쓴다.
+pystray>=0.19.5
+pillow>=11.0
