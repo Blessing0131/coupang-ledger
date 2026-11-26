@@ -14,6 +14,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# GitHub Actions 의 Windows 콘솔은 한글을 못 찍어서(cp1252) 마지막 안내에서 멈췄다. UTF-8 로 바꾼다.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
