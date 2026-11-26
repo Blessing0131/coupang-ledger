@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import gzip
 import json
 import random
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import date, datetime, timezone
 from typing import Callable
 
@@ -58,6 +60,39 @@ class PermanentError(CoupangError):
 
 class UnverifiedError(CoupangError):
     """아직 실제 연결로 확인하지 않은 상태에서 실제 호출을 시도함."""
+
+
+def read_body(raw: bytes, headers=None) -> str:
+    """응답 본문을 글자로 바꾼다. 압축(gzip/deflate)돼 오면 풀고, 글자가 아니면 그렇다고 적는다."""
+    encoding = ""
+    if headers is not None:
+        try:
+            encoding = (headers.get("Content-Encoding") or "").lower()
+        except Exception:
+            encoding = ""
+    data = raw or b""
+    try:
+        if data[:2] == b"\x1f\x8b" or "gzip" in encoding:
+            data = gzip.decompress(data)
+        elif "deflate" in encoding:
+            try:
+                data = zlib.decompress(data)
+            except zlib.error:
+                data = zlib.decompress(data, -zlib.MAX_WBITS)
+    except (OSError, EOFError, zlib.error):
+        return f"(압축된 응답을 풀지 못함, {len(raw)}바이트)"
+    for charset in ("utf-8", "cp949"):
+        try:
+            text = data.decode(charset)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        return f"(글자가 아닌 응답, {len(data)}바이트)"
+    printable = sum(ch.isprintable() or ch in "\r\n\t" for ch in text)
+    if text and printable / len(text) < 0.9:
+        return f"(글자가 아닌 응답, {len(data)}바이트)"
+    return " ".join(text.split())
 
 
 def classify_http_error(status: int, body: str, retry_after_header: str | None) -> CoupangError:
@@ -152,9 +187,9 @@ class CoupangClient:
             )
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                    return json.loads(read_body(response.read(), response.headers))
             except urllib.error.HTTPError as exc:
-                body = exc.read().decode("utf-8", errors="replace")
+                body = read_body(exc.read(), exc.headers)
                 raise classify_http_error(exc.code, body, exc.headers.get("Retry-After")) from exc
             except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
                 raise TransientError(f"연결 실패: {exc}") from exc
