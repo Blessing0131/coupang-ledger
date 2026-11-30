@@ -25,8 +25,12 @@ def fresh_store() -> Store:
     return Store(tmp.name)
 
 
+_TMP = tempfile.mkdtemp()
+
+
 def config() -> Config:
-    return Config(refetch_days=14, initial_backfill_days=90)
+    # 진단 파일이 저장소 폴더가 아닌 임시 폴더에 생기게 db_path 를 임시 폴더로 둔다.
+    return Config(refetch_days=14, initial_backfill_days=90, db_path=f"{_TMP}/ledger.sqlite3")
 
 
 def count(store: Store, table: str) -> int:
