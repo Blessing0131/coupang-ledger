@@ -210,10 +210,11 @@ class CoupangClient:
         })
 
     def list_return_requests(self, day_from: date, day_to: date,
-                             next_token: str | None = None) -> dict:
+                             next_token: str | None = None, *, cancel_type: str = "RETURN") -> dict:
         path = PATHS["return_requests"].format(vendor_id=self.vendor_id)
         return self._get(path, {
             "searchType": "timeFrame",
+            "cancelType": cancel_type,
             "createdAtFrom": f"{day_from.isoformat()}T00:00",
             "createdAtTo": f"{day_to.isoformat()}T23:59",
             "nextToken": next_token,

@@ -21,6 +21,7 @@ def _check(response) -> list[dict]:
 
 
 MAX_RANGE_DAYS = 31   # 한 번에 조회할 기간 상한(실제 제한은 첫 연결 때 확인)
+REVENUE_RANGE_DAYS = 28
 
 
 def date_chunks(day_from: date, day_to: date, size: int = MAX_RANGE_DAYS) -> Iterator[tuple[date, date]]:
@@ -43,11 +44,13 @@ def iter_ordersheets(client, day_from: date, day_to: date) -> Iterator[dict]:
                     break
 
 
-def iter_return_requests(client, day_from: date, day_to: date) -> Iterator[dict]:
+def iter_return_requests(client, day_from: date, day_to: date,
+                         cancel_type: str = "RETURN") -> Iterator[dict]:
+    """cancel_type: RETURN(반품, 쿠팡 기본값) 또는 CANCEL(결제완료 단계 즉시취소)."""
     for start, end in date_chunks(day_from, day_to):
         token = None
         for _ in range(MAX_PAGES):
-            response = client.list_return_requests(start, end, token)
+            response = client.list_return_requests(start, end, token, cancel_type=cancel_type)
             yield from _check(response)
             token = response.get("nextToken")
             if not token:
@@ -59,7 +62,8 @@ def iter_revenue_history(client, day_from: date, day_to: date) -> Iterator[dict]
     day_to = min(day_to, date.today() - timedelta(days=1))
     if day_to < day_from:
         return
-    for start, end in date_chunks(day_from, day_to):
+    # 쿠팡은 "1달 이내"만 받고 6/27~7/27 같은 구간도 거절한다. 28일씩 나누면 어느 달이든 안전하다.
+    for start, end in date_chunks(day_from, day_to, REVENUE_RANGE_DAYS):
         token = ""  # 첫 페이지도 token 칸이 있어야 한다(비워서 보냄).
         for _ in range(MAX_PAGES):
             response = client.list_revenue_history(start, end, token)
@@ -79,6 +83,7 @@ def months_between(day_from: date, day_to: date) -> list[str]:
 
 
 def iter_settlements(client, day_from: date, day_to: date) -> Iterator[dict]:
-    # 지급은 인식일보다 2~3주 늦으므로 한 달 앞까지 넉넉히 본다.
-    for month in months_between(day_from, day_to + timedelta(days=31)):
+    # 조회 기준은 매출인식월이고 쿠팡은 이번 달까지만 받는다(다음 달을 물으면 400). day_to 는 오늘.
+    # 지급일이 다음 달인 건도 인식월로 조회되므로 미래 달을 볼 필요가 없다.
+    for month in months_between(day_from, day_to):
         yield from _check(client.list_settlement_histories(month))
