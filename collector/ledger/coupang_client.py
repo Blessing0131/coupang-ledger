@@ -171,7 +171,9 @@ class CoupangClient:
         self.timeout = timeout
 
     def _get(self, path: str, params: dict) -> dict:
-        clean = {k: v for k, v in params.items() if v not in (None, "")}
+        keep_empty = {"token"}  # 쿠팡 매출 API는 첫 페이지에도 빈 token 이 있어야 한다.
+        clean = {k: v for k, v in params.items()
+                 if v is not None and (v != "" or k in keep_empty)}
         query = urllib.parse.urlencode(clean)
 
         def once() -> dict:
@@ -218,12 +220,12 @@ class CoupangClient:
         })
 
     def list_revenue_history(self, day_from: date, day_to: date,
-                             token: str | None = None) -> dict:
+                             token: str | None = "") -> dict:
         return self._get(PATHS["revenue_history"], {
             "vendorId": self.vendor_id,
             "recognitionDateFrom": day_from.isoformat(),
             "recognitionDateTo": day_to.isoformat(),
-            "token": token,
+            "token": token or "",
             "maxPerPage": 50,
         })
 
