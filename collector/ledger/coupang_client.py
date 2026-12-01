@@ -234,3 +234,24 @@ class CoupangClient:
         return self._get(PATHS["settlement_histories"], {
             "revenueRecognitionYearMonth": year_month,
         })
+
+    # ---------- 로켓그로스(쿠팡 창고 출고) ----------
+    # 분당 50회 제한. 문서: developers.coupang.com > Rocket Growth
+    RG_PATHS = {
+        "orders": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/orders",
+        "inventory": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/inventory/summaries",
+    }
+
+    def list_rg_orders(self, day_from: date, day_to: date, next_token: str | None = None) -> dict:
+        """로켓그로스 주문. 결제일 기준, 한 번에 최대 30일."""
+        path = self.RG_PATHS["orders"].format(vendor_id=self.vendor_id)
+        return self._get(path, {
+            "paidDateFrom": f"{day_from:%Y%m%d}",
+            "paidDateTo": f"{day_to:%Y%m%d}",
+            "nextToken": next_token,
+        })
+
+    def list_rg_inventory(self, next_token: str | None = None) -> dict:
+        """로켓창고 재고 요약(모든 상품)."""
+        path = self.RG_PATHS["inventory"].format(vendor_id=self.vendor_id)
+        return self._get(path, {"nextToken": next_token})

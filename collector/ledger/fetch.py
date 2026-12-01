@@ -22,6 +22,7 @@ def _check(response) -> list[dict]:
 
 MAX_RANGE_DAYS = 31   # 한 번에 조회할 기간 상한(실제 제한은 첫 연결 때 확인)
 REVENUE_RANGE_DAYS = 28
+RG_RANGE_DAYS = 28   # 로켓그로스 주문은 "최대 30일". 경계 해석 차이를 피해 넉넉히 줄인다.
 
 
 def date_chunks(day_from: date, day_to: date, size: int = MAX_RANGE_DAYS) -> Iterator[tuple[date, date]]:
@@ -87,3 +88,26 @@ def iter_settlements(client, day_from: date, day_to: date) -> Iterator[dict]:
     # 지급일이 다음 달인 건도 인식월로 조회되므로 미래 달을 볼 필요가 없다.
     for month in months_between(day_from, day_to):
         yield from _check(client.list_settlement_histories(month))
+
+
+def iter_rg_orders(client, day_from: date, day_to: date) -> Iterator[dict]:
+    """로켓그로스(쿠팡 창고 출고) 주문. 결제일 기준."""
+    for start, end in date_chunks(day_from, day_to, RG_RANGE_DAYS):
+        token = None
+        for _ in range(MAX_PAGES):
+            response = client.list_rg_orders(start, end, token)
+            yield from _check(response)
+            token = response.get("nextToken")
+            if not token:
+                break
+
+
+def iter_rg_inventory(client) -> Iterator[dict]:
+    """로켓창고 재고 요약. 기간 없이 지금 재고 전체."""
+    token = None
+    for _ in range(MAX_PAGES):
+        response = client.list_rg_inventory(token)
+        yield from _check(response)
+        token = response.get("nextToken")
+        if not token:
+            break

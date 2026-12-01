@@ -157,7 +157,8 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     source = "mock" if mode == "mock" else "api"
     revenue_to = min(window_to, today - timedelta(days=1))
     diag_dir = Path(config.db_path).resolve().parent / "diagnostics"
-    froms = {name: section_from(name) for name in ("orders", "claims", "cancels", "sales", "payouts")}
+    froms = {name: section_from(name)
+             for name in ("orders", "claims", "cancels", "sales", "payouts", "growth_orders")}
     sections = [
         # (부분 이름, 쉬운 이름, 가져오기, 한 줄로 바꾸기, 꼭 필요한가)
         ("orders", "주문", lambda: fetch.iter_ordersheets(client, froms["orders"], window_to),
@@ -171,8 +172,17 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
          normalize.sale_rows, False),
         ("payouts", "지급", lambda: fetch.iter_settlements(client, froms["payouts"], window_to),
          lambda record, src, at: [normalize.payout_row(record, src, at)], False),
+        ("growth_orders", "로켓그로스 주문",
+         lambda: fetch.iter_rg_orders(client, froms["growth_orders"], window_to),
+         normalize.rg_order_rows, False),
+        ("growth_stock", "로켓그로스 재고", lambda: fetch.iter_rg_inventory(client),
+         lambda record, src, at: [normalize.rg_inventory_row(record, src, at)], False),
     ]
-    table_of = {"cancels": "claims"}   # 즉시취소도 취소·반품 표에 들어간다
+    # 여러 부분이 한 표에 들어간다: 즉시취소 → 취소·반품, 로켓그로스 주문 → 주문
+    table_of = {"cancels": "claims", "growth_orders": "orders", "growth_stock": "rg_inventory"}
+    # 로켓그로스를 쓰지 않는 판매자는 이 API가 권한 오류(401/403)로 거절될 수 있다.
+    # 키·IP 문제라면 앞의 주문 부분에서 먼저 실패하므로, 여기서는 이 부분만 건너뛴다.
+    growth_sections = {"growth_orders", "growth_stock"}
     rows: dict[str, list[dict]] = {}
     succeeded: list[str] = []
     problems: list[str] = []
@@ -181,8 +191,15 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
             try:
                 rows[name] = _collect_section(name, label, load, to_rows, source, written_at, diag_dir)
                 succeeded.append(name)
-            except (AuthError, TransientError, RateLimitedError):
-                raise   # 키·IP·인터넷 문제는 모든 부분에 해당하므로 실행 전체를 실패로 둔다
+            except AuthError as exc:
+                if name not in growth_sections:
+                    raise   # 키·IP 문제는 모든 부분에 해당하므로 실행 전체를 실패로 둔다
+                problems.append(f"{label}(권한 없음)")
+                rows[name] = []
+                print(f"{label} 건너뜀: 로켓그로스 API 권한이 없어요 ({exc})")
+                continue
+            except (TransientError, RateLimitedError):
+                raise   # 인터넷·호출 한도 문제는 다음 실행에서 다시 한다
             except Exception as exc:
                 if required:
                     raise
@@ -195,7 +212,7 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
         for name, section_rows in rows.items():
             target = table_of.get(name, name)
             counts[target] = counts.get(target, 0) + store.upsert(target, section_rows)
-        store.touch_products(rows["orders"] + rows["sales"], today.isoformat())
+        store.touch_products(rows["orders"] + rows["growth_orders"] + rows["sales"], today.isoformat())
         stamp = now_kst().isoformat()
         for name in succeeded:
             store.set_state(f"section_ok:{name}", today.isoformat(), stamp)

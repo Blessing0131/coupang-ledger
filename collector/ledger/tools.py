@@ -8,7 +8,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from . import __version__
+from . import BUILD, __version__
 from .config import Config
 from .coupang_client import (AuthError, CoupangClient, CoupangError, PermanentError, RateLimitedError,
                              TransientError)
@@ -167,7 +167,7 @@ def support_report(store: Store, config: Config, log_file: Path, lines: int = 40
     return "\n".join([
         "[쿠팡 장부 문제 해결 정보]",
         *([f"못 가져온 부분: {problems}"] if problems else []),
-        f"버전 {__version__} · {platform.system()} {platform.release()} · Python {platform.python_version()}",
+        f"버전 {__version__} ({BUILD}) · {platform.system()} {platform.release()} · Python {platform.python_version()}",
         "설정: " + json.dumps(settings, ensure_ascii=False),
         "최근 수집: " + json.dumps(runs, ensure_ascii=False),
         "--- 최근 기록 ---",

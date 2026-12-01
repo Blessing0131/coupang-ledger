@@ -9,11 +9,21 @@ CREATE TABLE IF NOT EXISTS orders (
     vendor_item_id   TEXT NOT NULL,
     product_name     TEXT NOT NULL,
     ordered_at       TEXT NOT NULL,             -- 한국 시간 ISO 8601
-    status           TEXT NOT NULL,             -- ACCEPT, INSTRUCT, DEPARTURE, DELIVERING, FINAL_DELIVERY ...
+    status           TEXT NOT NULL,             -- ACCEPT, INSTRUCT, DEPARTURE, DELIVERING, FINAL_DELIVERY ... / 로켓그로스는 ROCKET_GROWTH
     quantity         INTEGER NOT NULL,
     order_amount     INTEGER NOT NULL,          -- 고객 결제 기준 상품 금액(원)
     source           TEXT NOT NULL,             -- api | mock | excel
     updated_at       TEXT NOT NULL
+);
+
+-- 로켓창고(로켓그로스) 재고. 수집할 때마다 지금 수량으로 덮어쓴다.
+CREATE TABLE IF NOT EXISTS rg_inventory (
+    vendor_item_id      TEXT PRIMARY KEY,
+    external_sku_id     TEXT NOT NULL,
+    orderable_quantity  INTEGER NOT NULL,
+    sales_last_30_days  INTEGER NOT NULL,
+    source              TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS claims (

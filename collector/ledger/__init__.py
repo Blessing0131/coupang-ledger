@@ -5,3 +5,8 @@
 """
 
 __version__ = "0.1.0"
+
+try:   # exe 로 만들 때 build_exe.py 가 커밋 번호를 적어 둔다
+    from ._build_info import BUILD
+except ImportError:
+    BUILD = "소스 실행"

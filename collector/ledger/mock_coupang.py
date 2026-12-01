@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 PAGE_SIZE = 50
+KST_TZ = timezone(timedelta(hours=9))
 HISTORY_DAYS = 120
 
 
@@ -293,6 +294,60 @@ class MockCoupangClient:
         rows.sort(key=lambda r: (r["recognitionDate"], r["orderId"], r["saleType"]))
         data, nxt = self._page(rows, token)
         return {"code": 200, "message": "OK", "hasNext": bool(nxt), "nextToken": nxt, "data": data}
+
+    # ---------- 로켓그로스 흉내 (쿠팡 창고 출고) ----------
+
+    GROWTH_PRODUCTS = (PRODUCTS[0], PRODUCTS[5])   # 두 상품은 로켓그로스로도 판다
+
+    def _rg_orders(self) -> list[dict]:
+        orders = []
+        start = self.anchor - timedelta(days=HISTORY_DAYS)
+        day = start
+        while day <= self.anchor:
+            rng = random.Random(f"{self.seed}:rg:{day.isoformat()}")
+            for n in range(rng.choice([0, 0, 1, 1, 2])):
+                product = rng.choice(self.GROWTH_PRODUCTS)
+                paid = datetime.combine(day, time(rng.randint(8, 22), rng.randint(0, 59)), tzinfo=KST_TZ)
+                orders.append({
+                    "vendorId": "A00000000",
+                    "orderId": int(f"9{day:%y%m%d}{n:02d}{rng.randint(100, 999)}"),
+                    "paidAt": int(paid.timestamp() * 1000),
+                    "orderItems": [{
+                        "vendorItemId": int(product.vendor_item_id),
+                        "productName": product.name,
+                        "salesQuantity": rng.choice([1, 1, 2]),
+                        "unitSalesPrice": str(product.price),
+                        "currency": "KRW",
+                    }],
+                })
+            day += timedelta(days=1)
+        return orders
+
+    def list_rg_orders(self, day_from: date, day_to: date, next_token: str | None = None) -> dict:
+        if (day_to - day_from).days > 30:
+            from .coupang_client import PermanentError
+            raise PermanentError("400 요청 오류: 최대 30일까지 조회 가능합니다")
+        rows = []
+        for order in self._rg_orders():
+            paid_day = datetime.fromtimestamp(order["paidAt"] / 1000, tz=KST_TZ).date()
+            if day_from <= paid_day <= min(day_to, self.anchor):
+                rows.append(order)
+        data, nxt = self._page(rows, next_token)
+        return {"code": 200, "message": "SUCCESS", "data": data, "nextToken": nxt or None}
+
+    def list_rg_inventory(self, next_token: str | None = None) -> dict:
+        rows = []
+        for i, product in enumerate(self.GROWTH_PRODUCTS):
+            sold = sum(item["salesQuantity"] for o in self._rg_orders()
+                       if datetime.fromtimestamp(o["paidAt"] / 1000, tz=KST_TZ).date()
+                       > self.anchor - timedelta(days=30)
+                       for item in o["orderItems"] if str(item["vendorItemId"]) == product.vendor_item_id)
+            rows.append({"vendorId": "A00000000", "vendorItemId": int(product.vendor_item_id),
+                         "externalSkuId": 10010000 + i,
+                         "inventoryDetails": {"totalOrderableQuantity": 40 - 7 * i},
+                         "salesCountMap": {"SALES_COUNT_LAST_THIRTY_DAYS": sold}})
+        data, nxt = self._page(rows, next_token)
+        return {"code": 200, "message": "SUCCESS", "data": data, "nextToken": nxt or None}
 
     def list_settlement_histories(self, year_month: str) -> dict:
         if year_month > f"{self.anchor:%Y-%m}":

@@ -163,3 +163,21 @@ drop trigger if exists ledger_only_one_login on auth.users;
 create trigger ledger_only_one_login
   before insert on auth.users
   for each row execute function public.ledger_only_one_login();
+
+-- ---------------------------------------------------------------------------
+-- 로켓그로스(쿠팡 창고) 재고. 수집기가 지금 수량으로 덮어쓴다.
+-- 로켓그로스 주문은 위 orders 표에 status = 'ROCKET_GROWTH' 로 들어간다.
+-- ---------------------------------------------------------------------------
+create table if not exists public.rg_inventory (
+    vendor_item_id      text primary key,
+    external_sku_id     text not null,
+    orderable_quantity  integer not null,
+    sales_last_30_days  integer not null,
+    source              text not null,
+    updated_at          timestamptz not null default now()
+);
+grant select, insert, update, delete on public.rg_inventory to service_role;
+grant select on public.rg_inventory to authenticated;
+alter table public.rg_inventory enable row level security;
+drop policy if exists "signed-in read" on public.rg_inventory;
+create policy "signed-in read" on public.rg_inventory for select to authenticated using (true);

@@ -9,6 +9,7 @@
 collector/diagnostics/
 
 # Python
+collector/ledger/_build_info.py
 __pycache__/
 *.pyc
 .venv/

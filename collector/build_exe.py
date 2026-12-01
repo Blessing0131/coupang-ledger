@@ -10,8 +10,10 @@
 결과: collector/dist/CoupangLedger.exe
 """
 
+import os
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # GitHub Actions 의 Windows 콘솔은 한글을 못 찍어서(cp1252) 마지막 안내에서 멈췄다. UTF-8 로 바꾼다.
@@ -25,6 +27,18 @@ from ledger.icons import write_ico  # noqa: E402
 
 if sys.platform != "win32":
     sys.exit("Windows 에서 실행해 주세요. (exe 는 Windows 에서만 만들 수 있어요)")
+
+# 어떤 코드로 만든 exe 인지 문제 해결 정보에 나오게 커밋 번호와 만든 시각을 넣는다.
+commit = os.environ.get("GITHUB_SHA", "")
+if not commit:
+    try:
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True,
+                                text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = "unknown"
+built = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M")
+(HERE / "ledger" / "_build_info.py").write_text(
+    f'BUILD = "{commit[:7]} · {built} 빌드"\n', encoding="utf-8")
 
 build = HERE / "build"
 build.mkdir(exist_ok=True)

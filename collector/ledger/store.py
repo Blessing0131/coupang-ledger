@@ -18,6 +18,8 @@ PRIMARY_KEYS = {
     "payouts": "payout_key",
 }
 
+PRIMARY_KEYS["rg_inventory"] = "vendor_item_id"   # 로켓그로스 재고
+
 
 class Store:
     def __init__(self, path: str) -> None:

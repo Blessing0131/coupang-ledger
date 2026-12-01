@@ -5,7 +5,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from .timeutil import to_kst_iso
+
+ROCKET_GROWTH = "ROCKET_GROWTH"   # 로켓그로스 주문의 status. 판매자배송 주문과 구분할 때 쓴다.
 
 
 def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
@@ -114,6 +118,47 @@ def payout_row(record: dict, source: str, updated_at: str) -> dict:
         "deduction_amount": int(record.get("deductionAmount", 0)),
         "final_amount": int(record.get("finalAmount", 0)),
         "status": record.get("status", ""),
+        "source": source,
+        "updated_at": updated_at,
+    }
+
+
+def rg_order_rows(order: dict, source: str, updated_at: str) -> list[dict]:
+    """로켓그로스 주문 → 주문 표. 배송 묶음 번호가 없어 RG-주문번호 로 채운다."""
+    order_id = str(order["orderId"])
+    paid = order["paidAt"]
+    paid_at = (to_kst_iso(datetime.fromtimestamp(int(paid) / 1000, tz=timezone.utc))
+               if isinstance(paid, (int, float)) or str(paid).isdigit() else to_kst_iso(str(paid)))
+    rows = []
+    for item in order.get("orderItems", []):
+        vendor_item_id = str(item["vendorItemId"])
+        quantity = int(item.get("salesQuantity", 0) or 0)
+        unit = int(float(item.get("unitSalesPrice", 0) or 0))
+        rows.append({
+            "order_item_key": f"RG-{order_id}:{vendor_item_id}",
+            "order_id": order_id,
+            "shipment_box_id": f"RG-{order_id}",
+            "vendor_item_id": vendor_item_id,
+            "product_name": item.get("productName", ""),
+            "ordered_at": paid_at,
+            "status": ROCKET_GROWTH,
+            "quantity": quantity,
+            "order_amount": unit * quantity,
+            "source": source,
+            "updated_at": updated_at,
+        })
+    return rows
+
+
+def rg_inventory_row(record: dict, source: str, updated_at: str) -> dict:
+    details = record.get("inventoryDetails") or {}
+    sales = record.get("salesCountMap") or {}
+    external = record.get("externalSkuId")
+    return {
+        "vendor_item_id": str(record["vendorItemId"]),
+        "external_sku_id": "" if external is None else str(external),
+        "orderable_quantity": int(details.get("totalOrderableQuantity", 0) or 0),
+        "sales_last_30_days": int(sales.get("SALES_COUNT_LAST_THIRTY_DAYS", 0) or 0),
         "source": source,
         "updated_at": updated_at,
     }

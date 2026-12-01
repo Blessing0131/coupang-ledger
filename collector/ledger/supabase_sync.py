@@ -100,10 +100,26 @@ class SupabaseSync:
                                           (run_started_at,)).fetchall()
             counts[table] = self.upsert(table, [dict(r) for r in rows], key)
 
+        counts["rg_inventory"] = self.push_rg_inventory(store)
         products = [dict(r) for r in store.conn.execute("SELECT * FROM products")]
         counts["products"] = self.upsert("products", products, "vendor_item_id")
         counts["sync_runs"] = self.push_runs(store)
         return counts
+
+    def push_rg_inventory(self, store: Store) -> int:
+        """로켓그로스 재고를 올린다. 장부 서버에 표가 아직 없으면(새 schema.sql 을 안 돌림)
+        다른 표 올리기는 막지 않고 0을 돌려준다."""
+        rows = [dict(r) for r in store.conn.execute("SELECT * FROM rg_inventory")]
+        if not rows:
+            return 0
+        try:
+            return self.upsert("rg_inventory", rows, "vendor_item_id")
+        except SupabaseError as exc:
+            text = str(exc)
+            if "rg_inventory" in text or "PGRST205" in text or "42P01" in text:
+                print("로켓그로스 재고는 아직 장부 서버에 올리지 못했어요. Supabase 에서 새 schema.sql 을 한 번 실행해 주세요.")
+                return 0
+            raise
 
     def push_runs(self, store: Store, limit: int = 30) -> int:
         runs = []
