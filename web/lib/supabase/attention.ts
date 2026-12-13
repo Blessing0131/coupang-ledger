@@ -1,6 +1,8 @@
 import { attentionItems, type AttentionInput } from "@/lib/attention";
 import { sellingCostOn, type CostRule, type FeeRate } from "@/lib/selling-costs";
-import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
+import { appliedRate, unitCostOn } from "@/lib/unit-cost";
+import { loadCostBasis } from "@/lib/supabase/cost-basis";
+import { fetchAll, fetchAllIfExists, missingRelation, todayKst } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 
 const SOLD_DAYS = 30;
@@ -31,33 +33,48 @@ export async function loadAttention() {
   const reports = await db.from("daily_reports").select("report_date,source").gte("report_date", shift(today, -REPORT_DAYS));
   if (reports.error && !missingRelation(reports.error)) throw reports.error;
 
-  const rules = await db.from("option_cost_rules").select("vendor_item_id,effective_from,fee_pct,logistics_won,packing_won,vat_excluded");
-  if (rules.error && !missingRelation(rules.error)) throw rules.error;
+  const rules = await fetchAllIfExists<CostRule>((a, b) => db.from("option_cost_rules")
+    .select("vendor_item_id,effective_from,fee_pct,logistics_won,packing_won,vat_excluded")
+    .order("vendor_item_id").order("effective_from").range(a, b));
   let missingSellingCost: string[] | null = null;
-  if (!rules.error) {
+  if (rules !== null) {
     const rates = await fetchAll<FeeRate>((from, to) => db.from("option_fee_rates")
       .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", mock ? "mock" : "api").order("vendor_item_id").range(from, to));
     missingSellingCost = soldOptions.map((o) => o.vendorItemId)
-      .filter((id) => sellingCostOn(id, today, (rules.data ?? []) as CostRule[], rates).missing.length > 0);
+      .filter((id) => sellingCostOn(id, today, rules, rates).missing.length > 0);
   }
 
   const costs = await fetchAll<{ vendor_item_id: string }>((from, to) =>
     db.from("product_costs").select("vendor_item_id").order("vendor_item_id").range(from, to));
-  const stockOptions = await db.from("stock_options").select("vendor_item_id");
+  const stockOptions = await fetchAllIfExists<{ vendor_item_id: string }>((a, b) =>
+    db.from("stock_options").select("vendor_item_id").order("vendor_item_id").range(a, b));
   let stock: AttentionInput["stock"] = null;
-  if (!missingRelation(stockOptions.error)) {
-    if (stockOptions.error) throw stockOptions.error;
+  let linkedWithCost: string[] | null = null;
+  if (stockOptions !== null) {
     const [purchases, rate] = await Promise.all([
       db.from("purchase_orders").select("id,finalized_at"),
       db.from("weekly_exchange_rates").select("valid_from").lte("valid_from", today).gte("valid_to", today).limit(1),
     ]);
     if (purchases.error) throw purchases.error;
     if (rate.error) throw rate.error;
+    const basis = await loadCostBasis(db, shift(today, -1));
     stock = {
       purchases: purchases.data.length,
+      linkedOptions: stockOptions.length,
       unfinalizedPurchases: purchases.data.filter((p) => !p.finalized_at).length,
       rateCoversToday: rate.data.length > 0,
+      appliedRateRecent: basis.installed
+        ? appliedRate(today, basis).rate !== null || appliedRate(shift(today, -1), basis).rate !== null : null,
     };
+    if (basis.installed) {
+      // 재고 상품에 연결만 하고 확정 매입도 직접 입력 원가도 없는 옵션은 '원가 없음'으로 알린다.
+      // 원가 확정을 기다리는 매입이 있는 상품은 위 '원가 확정 대기' 알림으로 충분하므로 제외한다.
+      const lots = await fetchAll<{ sku: string }>((a, b) => db.from("stock_lots").select("sku")
+        .not("purchase_id", "is", null).order("id").range(a, b));
+      const purchased = new Set(lots.map((l) => l.sku));
+      linkedWithCost = basis.options.filter((o) => purchased.has(o.sku)
+        || unitCostOn(o.vendor_item_id, today, basis).won !== null).map((o) => o.vendor_item_id);
+    }
   }
 
   return attentionItems({
@@ -66,7 +83,8 @@ export async function loadAttention() {
     dailyReports: reports.error ? null : reports.data ?? [],
     soldOptions,
     missingSellingCost,
-    optionsWithCost: [...costs.map((c) => c.vendor_item_id), ...(stockOptions.data ?? []).map((o) => o.vendor_item_id)],
+    optionsWithCost: [...costs.map((c) => c.vendor_item_id),
+      ...(linkedWithCost ?? (stockOptions ?? []).map((o) => o.vendor_item_id))],
     stock,
     keyExpiresOn: value("key_expires_on"),
   });

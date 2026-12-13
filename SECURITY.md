@@ -10,6 +10,7 @@
 | `api-gateway.coupang.com` | 쿠팡 주문·정산 정보 읽기 (읽기만 함) | `collector/ledger/coupang_client.py` |
 | `www.namhaeunsong.net` | 남해운송 주문 상태·배송비 조회. 설정한 회원 아이디·API 키·주문번호를 HTTPS로 전송 | `collector/ledger/namhae_client.py` |
 | `api.ipify.org` | 이 PC의 인터넷 주소(IP) 확인. 쿠팡 등록 IP와 같은지 보려고 | `collector/ledger/runner.py` |
+| `api.frankfurter.dev` | 위안→원 시장 환율 받기(하루 한 번, 날짜만 보내고 받기만 함. 장부 데이터·키는 보내지 않음). 연습 모드에서는 연결하지 않음 | `collector/ledger/fx.py` |
 | 내가 만든 Supabase 주소 | 장부 데이터 저장 (내 계정) | `collector/ledger/supabase_sync.py` |
 | `api.telegram.org`, 디스코드 웹훅 | 알림. 설정했을 때만 | `collector/ledger/alerts.py` |
 | `cdn.jsdelivr.net` | 장부 화면 글꼴(Pretendard) | `web/app/layout.tsx` |

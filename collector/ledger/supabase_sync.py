@@ -134,6 +134,26 @@ class SupabaseSync:
                 return 0
             raise
 
+    def push_fx(self, store: Store) -> int:
+        """시장 환율을 fx_daily 에 source='market' 으로 올린다. 사용자가 직접 넣은 환율(manual)은 다른 줄이라 덮지 않는다.
+        표가 아직 없는 장부 서버(cost_basis.sql 실행 전)는 건너뛰고, 다음에 다시 올리도록 남겨 둔다."""
+        rows = store.conn.execute(
+            "SELECT day, krw_per_cny, provider, fetched_at FROM fx_daily WHERE pending_upload=1 ORDER BY day").fetchall()
+        if not rows:
+            return 0
+        body = [{"day": r["day"], "source": "market", "krw_per_cny": r["krw_per_cny"], "provider": r["provider"],
+                 "saved_at": r["fetched_at"]} for r in rows]
+        try:
+            self.upsert("fx_daily", body, "day,source")
+        except SupabaseError as exc:
+            if "PGRST205" in str(exc) or "42P01" in str(exc):
+                return 0
+            raise
+        with store.conn:
+            store.conn.executemany("UPDATE fx_daily SET pending_upload=0 WHERE day=? AND fetched_at=?",
+                                   [(r["day"], r["fetched_at"]) for r in rows])
+        return len(rows)
+
     def push_runs(self, store: Store, limit: int = 30) -> int:
         runs = []
         for r in store.recent_runs(limit):

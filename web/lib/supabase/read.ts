@@ -17,3 +17,13 @@ export async function fetchAll<T>(build: (from: number, to: number) => PromiseLi
     if (!data || data.length < 1000) return rows;
   }
 }
+
+/** fetchAll 과 같지만 표·뷰가 아직 없으면(SQL 실행 전) null. */
+export async function fetchAllIfExists<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  try {
+    return await fetchAll(build);
+  } catch (error) {
+    if (missingRelation(error)) return null;
+    throw error;
+  }
+}

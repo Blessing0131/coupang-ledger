@@ -52,3 +52,31 @@ test("매입이 하나도 없으면 주간 환율은 묻지 않는다", () => {
   assert.equal(keys({ dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")],
     stock: { unfinalizedPurchases: 0, purchases: 0, rateCoversToday: false } }).includes("weekly-rate"), false);
 });
+
+test("매입이 있는데 오늘·어제 적용 환율이 없으면 '오늘 적용 환율이 없어요' 하나만 알린다", () => {
+  const filled = { dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")] };
+  const items = attentionItems({ ...base, ...filled,
+    stock: { unfinalizedPurchases: 0, purchases: 2, rateCoversToday: false, appliedRateRecent: false } });
+  assert.deepEqual(items.map((i) => i.key), ["fx-daily"]);
+  assert.equal(items[0].title, "오늘 적용 환율이 없어요");
+  assert.equal(items[0].href, "/purchases#fx-daily");
+  // 시장 환율이 들어오면 사라지고, 남해운송 주간 환율이 없다는 알림만 남는다.
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 2, rateCoversToday: false, appliedRateRecent: true } }),
+    ["weekly-rate"]);
+  // 매입이 없으면 묻지 않는다.
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, rateCoversToday: false, appliedRateRecent: false } }), []);
+});
+
+test("cost_basis.sql 실행 전이면 설치 안내를 긴급으로 보여 준다", () => {
+  const items = attentionItems({ ...base, dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")],
+    stock: { unfinalizedPurchases: 0, purchases: 1, rateCoversToday: true, appliedRateRecent: null } });
+  assert.deepEqual(items.map((i) => [i.key, i.level]), [["setup-cost-basis", "urgent"]]);
+});
+
+test("매입이 없어도 재고에 옵션을 연결했으면 cost_basis.sql 설치를 안내한다", () => {
+  const filled = { dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")] };
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, linkedOptions: 3, rateCoversToday: false,
+    appliedRateRecent: null } }), ["setup-cost-basis"]);
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, linkedOptions: 0, rateCoversToday: false,
+    appliedRateRecent: null } }), []);
+});

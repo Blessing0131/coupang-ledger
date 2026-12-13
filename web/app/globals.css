@@ -967,6 +967,25 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .cost-rule-form .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
   font-weight: 650; min-height: 44px; }
 
+/* 붙여넣기 일괄 입력 (/costs) */
+.bulk-panel summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bulk-panel[open] summary { margin-bottom: 8px; }
+.bulk-paste { display: grid; gap: 10px; }
+.bulk-paste > label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); }
+.bulk-paste textarea { width: 100%; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px;
+  border: 1px solid var(--rule); border-radius: 10px; resize: vertical; }
+.bulk-paste > .check-label { display: flex; gap: 8px; align-items: flex-start; }
+.bulk-paste > .check-label input { width: auto; margin-top: 3px; }
+.bulk-paste .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
+  font-weight: 650; min-height: 44px; }
+.bulk-paste .btn:disabled { opacity: 0.5; }
+.bulk-table td small { display: block; color: var(--ink-faint); white-space: normal; text-align: left; }
+.bulk-table .bulk-unknown td:nth-child(3), .bulk-table .bulk-invalid td:nth-child(3) { color: var(--amber); font-weight: 650; text-align: left; }
+.bulk-table .bulk-found td:nth-child(3) { text-align: left; }
+
+/* 일별 환율 (/purchases) */
+.fx-list form { margin-top: 2px; }
+
 /* 입력이 필요해요 알림 */
 .attention { background: var(--amber-wash); border: 1px solid #f0d49b; border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
 .attention-urgent { background: var(--red-wash); border-color: #efc2bd; }

@@ -145,6 +145,7 @@ class NamhaeCollectionTest(unittest.TestCase):
             coupang_result = RunResult("test", "failed")
             with patch("ledger.jobs.run_sync", return_value=coupang_result), \
                     patch("ledger.jobs.write_snapshot"), \
+                    patch("ledger.jobs.collect_fx", return_value=(0, None)), \
                     patch("ledger.jobs.collect_namhae", return_value=(True, "수집했어요.")) as collect:
                 run_collection(cfg, MemoryNotifier(), client=object(), mode="mock")
                 collect.assert_not_called()

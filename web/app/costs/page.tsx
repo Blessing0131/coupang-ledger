@@ -1,9 +1,11 @@
 import Link from "next/link";
 import CostForm from "@/components/CostForm";
 import { sellingCostOn } from "@/lib/selling-costs";
+import { fxUnitCost, RATE_SOURCE_NAMES, unitCostOn } from "@/lib/unit-cost";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { loadSellingCosts, type CostChannel } from "@/lib/supabase/selling-costs";
 import { deleteCostRule } from "./actions";
+import BulkPaste from "./BulkPaste";
 import CostRuleForm from "./CostRuleForm";
 
 export const dynamic = "force-dynamic";
@@ -23,14 +25,16 @@ export default async function CostsPage() {
   if (!supabaseEnabled()) return <Setup message="장부 서버(Supabase)를 연결하면 이 화면에서 옵션별 판매비용을 입력할 수 있어요." />;
   const data = await loadSellingCosts();
   if (!data) return <Setup message="Supabase SQL Editor에서 supabase/selling_costs.sql을 한 번 실행해 주세요. 그다음 이 화면이 열려요." />;
-  const { today, options, rules, rates } = data;
+  const { today, options, rules, rates, basis, knownIds } = data;
 
   const rows = options.map((option) => {
     const cost = sellingCostOn(option.vendorItemId, today, rules, rates);
     const history = rules.filter((r) => r.vendor_item_id === option.vendorItemId)
       .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
-    const noUnitCost = option.unitCost === null && option.stockSku === null;
-    return { option, cost, history, noUnitCost, pending: cost.missing.length > 0 || noUnitCost };
+    const unit = unitCostOn(option.vendorItemId, today, basis);
+    const fxCost = unit.sku ? fxUnitCost(unit.sku, today, basis) : null;
+    const noUnitCost = unit.won === null;
+    return { option, cost, history, unit, fxCost, noUnitCost, pending: cost.missing.length > 0 || noUnitCost };
   }).sort((a, b) => Number(b.pending) - Number(a.pending)
     || (b.option.lastSeen ?? "").localeCompare(a.option.lastSeen ?? "")
     || a.option.name.localeCompare(b.option.name, "ko"));
@@ -47,6 +51,8 @@ export default async function CostsPage() {
           <li><strong>수수료율</strong>은 쿠팡 매출내역 자료에서 옵션별로 자동으로 가져와요(구매확정된 판매가 있어야 들어와요). 다르면 직접 고칠 수 있어요.</li>
           <li><strong>로켓그로스 입출고비·배송비</strong>는 쿠팡이 API로 주지 않아요. Wing → 정산 → 로켓그로스 정산현황 → 로켓그로스 수수료 &amp; 비용 가이드의 입출고/배송 비용 계산기에서 확인해 넣어 주세요. 반품 재판매 등급(최상·상·중·하) 옵션도 옵션마다 따로 넣어요.</li>
           <li><strong>판매자배송 택배비</strong>는 실제 택배 계약 금액을 넣어 주세요.</li>
+          <li><strong>개당 원가</strong>는 옵션을 재고 상품에 연결하고 매입 원가를 확정하면 <strong>매입 평균</strong>(확정된 매입 전체의 평균 원가, 판매로 줄어든 재고는 빼지 않음)을 자동으로 써요(확정한 날 판매부터). 그 전에는 직접 넣은 원가를 써요. 중국 매입 상품은 <strong>오늘 환율 기준 원가</strong>도 함께 보여 줘요.</li>
+          <li>옵션이 많으면 아래 <strong>붙여넣기 일괄 입력</strong>으로 엑셀 표를 한 번에 넣을 수 있어요.</li>
         </ul>
         <p className={pendingCount ? "costs-summary warn" : "costs-summary"}>
           {pendingCount ? `입력이 필요한 옵션 ${pendingCount}개` : "모든 옵션의 판매비용과 원가가 입력돼 있어요."} · 전체 {rows.length}개
@@ -55,7 +61,12 @@ export default async function CostsPage() {
 
       {rows.length === 0 && <p className="empty">최근 180일에 판매된 옵션이 아직 없어요. 수집기가 주문을 가져오면 여기에 나타나요.</p>}
 
-      {rows.map(({ option, cost, history, noUnitCost, pending }) => {
+      <details className="panel bulk-panel" id="bulk-paste">
+        <summary><strong>붙여넣기 일괄 입력</strong> <span className="cost-card-meta">엑셀에서 여러 옵션을 한 번에</span></summary>
+        <BulkPaste knownIds={knownIds} today={today} rules={rules} costs={basis.manualCosts} />
+      </details>
+
+      {rows.map(({ option, cost, history, unit, fxCost, pending }) => {
         const growth = option.channels.includes("growth");
         return (
           <details key={option.vendorItemId} className={pending ? "panel cost-card needs-cost" : "panel cost-card"} open={pending}>
@@ -64,14 +75,15 @@ export default async function CostsPage() {
               <span className="cost-card-meta">
                 옵션 {option.vendorItemId}
                 {option.channels.length > 0 ? ` · ${option.channels.map((c) => CHANNEL_NAMES[c]).join("·")}` : " · 판매방식 확인 전"}
+                {option.grade && ` · 등급 ${option.grade}`}
                 {option.lastSeen && ` · 최근 판매 ${shortDate(option.lastSeen)}`}
               </span>
               <span className="cost-card-values">
                 수수료 {cost.feePct === null ? <b className="cost-missing">입력 필요</b> : `${cost.feePct}% (${cost.feeSource === "manual" ? "직접 입력" : "쿠팡 자료"})`}
                 {" · "}물류비 {cost.logisticsWon === null ? <b className="cost-missing">입력 필요</b> : `${num(cost.logisticsWon)}원`}
                 {cost.packingWon > 0 && ` · 포장비 ${num(cost.packingWon)}원`}
-                {" · "}원가 {option.stockSku ? `재고 상품 ${option.stockSku}` : option.unitCost === null
-                  ? <b className="cost-missing">입력 필요</b> : `${num(option.unitCost)}원`}
+                {" · "}원가 {unit.won === null ? <b className="cost-missing">입력 필요</b>
+                  : `${num(Math.round(unit.won))}원 (${unit.source === "stock_avg" ? "매입 평균" : "직접 입력"})`}
               </span>
             </summary>
 
@@ -104,11 +116,20 @@ export default async function CostsPage() {
 
             <div className="unit-cost-box">
               <p className="panel-note">
-                {option.stockSku
-                  ? `개당 원가는 재고 상품 ${option.stockSku}의 매입 원가를 써요. 매입·환율에서 원가를 확정해 주세요.`
-                  : noUnitCost ? "개당 원가가 없어요. 매입·재고에 연결하기 전까지 쓸 원가를 넣어 주세요." : `개당 원가 ${num(option.unitCost!)}원 (직접 입력)`}
+                {unit.source === "stock_avg"
+                  ? `개당 원가 ${num(Math.round(unit.won!))}원: 재고 상품 ${unit.sku}의 확정 매입 평균(${unit.effectiveFrom} 확정분부터 적용)`
+                  : unit.source === "manual"
+                    ? `개당 원가 ${num(Math.round(unit.won!))}원 (직접 입력${unit.effectiveFrom === "2000-01-01" ? "" : `, ${unit.effectiveFrom}부터`})`
+                    : "개당 원가가 없어요. 매입 원가를 확정하기 전까지 쓸 원가를 넣어 주세요."}
+                {unit.sku && unit.source !== "stock_avg" && ` 재고 상품 ${unit.sku}의 매입 원가를 확정하면 그날 판매부터 매입 평균을 써요.`}
               </p>
-              {!option.stockSku && <CostForm vendorItemId={option.vendorItemId} unitCost={option.unitCost} today={today}
+              {fxCost && fxCost.cny !== null && <p className="panel-note">
+                {fxCost.won === null ? "오늘 환율이 없어 오늘 환율 기준 원가를 계산하지 못했어요."
+                  : `오늘 환율 기준 원가 ${num(Math.round(fxCost.won))}원 (환율 ${fxCost.rate}원, ${RATE_SOURCE_NAMES[fxCost.rateSource!]}`
+                    + `${fxCost.rateSource === "market" && fxCost.rateDay !== today ? ` ${shortDate(fxCost.rateDay!)} 기준` : ""}) `
+                    + `· 최근 매입 ${fxCost.cny}위안 기준`}
+              </p>}
+              {unit.source !== "stock_avg" && <CostForm vendorItemId={option.vendorItemId} unitCost={option.unitCost} today={today}
                 monthStart={today.slice(0, 8) + "01"} />}
             </div>
 

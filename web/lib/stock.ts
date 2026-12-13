@@ -38,7 +38,11 @@ export const MOVEMENT_NAMES: Record<string, string> = {
 export type StockProduct = { sku: string; name: string; safety_stock: number };
 export type StockOption = {
   vendor_item_id: string; sku: string; channel: Channel;
-  sale_price_won: number | null; platform_fee_pct: number; selling_cost_won: number;
+  sale_price_won: number | null;
+  /** 옛 비교용 비용 칸. cost_basis.sql 이 option_cost_rules 로 옮겼고 화면은 더 읽지 않는다. */
+  platform_fee_pct: number; selling_cost_won: number;
+  /** cost_basis.sql 실행 뒤에 생기는 등급(새상품·최상·상·중·하) */
+  grade?: "new" | "best" | "good" | "fair" | "poor";
 };
 export type WeekRate = { valid_from: string; valid_to: string; krw_per_cny: number; source: string };
 export type Purchase = {

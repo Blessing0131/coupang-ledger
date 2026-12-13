@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/app/actions";
 import { LOCATION_NAMES, STOCK_ROUTES } from "@/lib/stock";
+import { GRADE_NAMES } from "@/lib/unit-cost";
 import { signedInClient } from "@/lib/supabase/server";
 
 function checked(value: string, valid: boolean, label: string) {
@@ -50,12 +51,13 @@ function stockRequest(form: FormData) {
       return ["stock_save_product", { p_sku: sku(), p_name: text("name", "상품명"), p_safety: number("safety", "안전재고", 0, 1_000_000) }] as const;
     case "option": {
       const price = text("price", "판매가", 20, true);
-      return ["stock_save_option", {
+      const grade = text("grade", "등급", 10, true) || "new";
+      // 판매비용(수수료율·물류비)은 판매비용 화면(option_cost_rules)에서 넣는다. 여기서는 연결과 등급만 저장한다.
+      return ["stock_link_option", {
         p_id: checked(text("vendor_item_id", "쿠팡 옵션 ID"), /^\d{1,30}$/.test(String(form.get("vendor_item_id")).trim()), "쿠팡 옵션 ID"),
         p_sku: sku(), p_channel: text("channel", "판매방식"),
         p_price: price ? integer(price, "판매가", 1) : null,
-        p_fee: decimal(text("fee", "플랫폼 비용률"), "플랫폼 비용률", 0, 100),
-        p_selling_cost: number("selling_cost", "판매 배송비"),
+        p_grade: checked(grade, Object.hasOwn(GRADE_NAMES, grade), "등급"),
       }] as const;
     }
     case "rate":
@@ -138,7 +140,9 @@ export async function applyStock(form: FormData): Promise<FormState> {
   const { error } = await db.rpc(request[0], request[1]);
   if (error) {
     const message = error.code === "P0001" ? error.message
-      : error.code === "PGRST202" ? "Supabase에서 매입·재고 SQL을 먼저 실행해 주세요."
+      : error.code === "PGRST202" ? (request[0] === "stock_link_option"
+        ? "Supabase SQL Editor에서 cost_basis.sql을 먼저 실행해 주세요."
+        : "Supabase에서 매입·재고 SQL을 먼저 실행해 주세요.")
       : error.code === "23503" ? "등록한 상품이나 남해운송 주문이 있는지 확인해 주세요."
       : error.code === "23514" ? "입력값과 날짜의 범위를 확인해 주세요."
       : "저장하지 못했어요. 입력 내용과 장부 서버 연결을 확인해 주세요.";

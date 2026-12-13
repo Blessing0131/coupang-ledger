@@ -4,7 +4,7 @@
  * 쿠팡 API로 받을 수 없어 사람이 넣어야 하는 것:
  * - Wing 상품별 판매 파일, 광고센터 광고비 CSV (날짜별 업로드)
  * - 옵션별 판매비용(로켓그로스 물류비, 택배비, API에 없는 수수료율), 개당 원가
- * - 매입 2차 결제·운임(원가 확정), 주간 적용환율
+ * - 매입 2차 결제·운임(원가 확정), 주간 적용환율, 그날 적용 환율(시장 환율 자동 수집이 멈췄을 때 직접 입력)
  * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
  *
  * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
@@ -32,7 +32,13 @@ export type AttentionInput = {
   /** 직접 입력한 원가가 있거나 재고 상품에 연결된 옵션 ID */
   optionsWithCost: string[];
   /** 매입·재고 표가 없으면 null */
-  stock: { unfinalizedPurchases: number; purchases: number; rateCoversToday: boolean } | null;
+  stock: {
+    unfinalizedPurchases: number; purchases: number; rateCoversToday: boolean;
+    /** 재고 상품에 연결한 쿠팡 옵션 수(생략하면 0으로 봄) */
+    linkedOptions?: number;
+    /** 오늘이나 어제 적용 환율(직접 입력·남해운송 주간·시장 환율)이 있는지. cost_basis.sql 실행 전이면 null, 확인 안 했으면 생략 */
+    appliedRateRecent?: boolean | null;
+  } | null;
   keyExpiresOn: string | null;
 };
 
@@ -137,7 +143,22 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         detail: "2차 결제(운임·기타 입고비)를 입력하고 원가를 확정해 주세요.", href: "/purchases", action: "매입·환율",
       });
     }
-    if (input.stock.purchases > 0 && !input.stock.rateCoversToday) {
+    const fxMissing = input.stock.purchases > 0 && input.stock.appliedRateRecent === false;
+    if ((input.stock.purchases > 0 || (input.stock.linkedOptions ?? 0) > 0) && input.stock.appliedRateRecent === null) {
+      items.push({
+        key: "setup-cost-basis", level: "urgent", title: "원가 기준·일별 환율 표가 아직 없어요",
+        detail: "Supabase SQL Editor에서 cost_basis.sql을 한 번 실행해 주세요. 매입 평균 원가와 일별 환율이 계산돼요.",
+        href: "/purchases", action: "매입·환율",
+      });
+    }
+    if (fxMissing) {
+      items.push({
+        key: "fx-daily", level: "warn", title: "오늘 적용 환율이 없어요",
+        detail: "PC 프로그램이 매일 시장 환율을 가져와요. 꺼져 있었다면 매입·환율 화면의 일별 환율에서 오늘 환율을 직접 넣어 주세요.",
+        href: "/purchases#fx-daily", action: "환율 넣기",
+      });
+    }
+    if (input.stock.purchases > 0 && !input.stock.rateCoversToday && !fxMissing) {
       items.push({
         key: "weekly-rate", level: "warn", title: "이번 주 적용환율이 없어요",
         detail: "남해운송에 표시된 이번 주 적용환율을 넣으면 재매입 예상 원가가 계산돼요.", href: "/purchases", action: "환율 넣기",
