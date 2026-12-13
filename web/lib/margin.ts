@@ -1,0 +1,272 @@
+/**
+ * 상품별 판매 마진(ROADMAP 단계 2).
+ *
+ * 마진 = 매출 − 판매비용(수수료 + 물류비 + 포장비) − 매입원가(개당 원가 × 수량). 광고비는 빼지 않는다(그날 합계에서만 뺀다, D3).
+ *
+ * - 금액은 모두 부가세 포함(D1). 수수료·물류비의 부가세 처리는 selling-costs.ts 의 sellingCostWon 을 따른다
+ *   (쿠팡 수수료율은 부가세 별도라 ×1.1, '부가세 별도'로 넣은 물류비도 ×1.1). 매입원가는 수입 때 낸 금액 그대로.
+ * - 수수료율·물류비·원가 중 하나라도 모르면 0원으로 계산하지 않는다. 그 줄은 margin = null(마진 계산 대기)이고
+ *   그날 합계에서 빠지며 pendingCount 로 센다. 합계는 '일부'로 표시한다.
+ * - 반품·취소로 수량·매출이 음수인 줄은 같은 식으로 계산한다(수수료·물류비·원가도 음수 = 되돌려 받은 것으로 봄).
+ *   실제로는 반품 물류비가 따로 들 수 있어 어림값이다.
+ * - 부가세 제외 보기(vat = "ex", 화면 ?vat=ex): 매출·수수료·물류비·포장비·원가·광고비를 모두 1.1로 나눠 원 단위로 반올림한다.
+ *   마진은 나눈 금액끼리 다시 빼서 맞춘다. 원가처럼 부가세가 없는 금액도 나누므로 어림값이다.
+ *
+ * 이 파일은 타입 말고는 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
+ * 그날 적용 판매비용·개당 원가를 찾는 함수는 MarginContext 로 받는다(margin-context.ts 가 selling-costs.ts·unit-cost.ts 로 만든다).
+ */
+import type { OrderChannel, ReportSaleItem } from "./daily-reports";
+import type { SellingCost } from "./selling-costs";
+import type { Grade, UnitCost } from "./unit-cost";
+
+export type VatView = "in" | "ex";
+export type MissingPart = "fee" | "logistics" | "cost";
+export type CostWon = { fee: number | null; logistics: number | null; packing: number; total: number | null };
+
+export type MarginContext = {
+  /** 그날 적용 판매비용(selling-costs.ts sellingCostOn) */
+  sellingCost: (vendorItemId: string, day: string) => SellingCost;
+  /** 매출·수량에 대한 판매비용 금액(selling-costs.ts sellingCostWon) */
+  sellingCostWon: (revenue: number, quantity: number, cost: SellingCost) => CostWon;
+  /** 그날 적용 개당 원가(unit-cost.ts unitCostOn) */
+  unitCost: (vendorItemId: string, day: string) => UnitCost;
+  /** 재고 상품 연결 등급(반품 재판매 최상·상·중·하). 모르면 null */
+  grade?: (vendorItemId: string) => Grade | null;
+  vat?: VatView;
+};
+
+export type MarginInput = Pick<ReportSaleItem, "vendorItemId" | "amount" | "quantity">;
+
+export type MarginBreakdown = {
+  quantity: number;
+  /** 수수료율(%, 부가세 별도). 금액은 매출 × 율 × 1.1 */
+  feePct: number | null;
+  /** 개당 물류비(입력한 값). logisticsVatAdded 면 금액에 ×1.1 */
+  logisticsPerUnit: number | null;
+  logisticsVatAdded: boolean;
+  packingPerUnit: number;
+  /** 개당 원가(원). 부가세 제외 보기에서는 ÷1.1 */
+  unitCost: number | null;
+  costFrom: string | null;
+  sku: string | null;
+  ruleFrom: string | null;
+  vat: VatView;
+};
+
+export type ItemMargin = {
+  revenue: number;
+  fee: number | null;
+  logistics: number | null;
+  packing: number;
+  /** 개당 원가(원) */
+  unitCost: number | null;
+  /** 매입원가 = 개당 원가 × 수량(원 단위 반올림) */
+  cost: number | null;
+  margin: number | null;
+  /** 마진 ÷ 매출. 매출이 0 이하이면 null */
+  marginRate: number | null;
+  missing: MissingPart[];
+  costSource: UnitCost["source"];
+  feeSource: SellingCost["feeSource"];
+  breakdown: MarginBreakdown;
+};
+
+const VAT = 1.1;
+
+/** 부가세 제외 보기면 ÷1.1 후 원 단위 반올림 */
+export function vatAmount(value: number, vat: VatView = "in") {
+  return vat === "ex" ? Math.round(value / VAT) : value;
+}
+
+export function vatView(value: unknown): VatView {
+  return value === "ex" ? "ex" : "in";
+}
+
+const sub = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+const rate = (margin: number | null, revenue: number) => (margin === null || revenue <= 0 ? null : margin / revenue);
+
+export function itemMargin(item: MarginInput, day: string, ctx: MarginContext): ItemMargin {
+  const vat = ctx.vat ?? "in";
+  const quantity = Number(item.quantity);
+  const revenueIn = Number(item.amount);
+  const selling = ctx.sellingCost(item.vendorItemId, day);
+  const unit = ctx.unitCost(item.vendorItemId, day);
+  const won = ctx.sellingCostWon(revenueIn, quantity, selling);
+  // 판 것이 없는 줄(매출 0원·수량 0개)은 비용도 0원이라 확실히 0원이다.
+  const nothingSold = quantity === 0 && revenueIn === 0;
+  const fee = nothingSold ? 0 : won.fee;
+  const logistics = nothingSold ? 0 : won.logistics;
+  const unitCost = unit.won === null ? null : Number(unit.won);
+  const costIn = nothingSold ? 0 : unitCost === null ? null : Math.round(unitCost * quantity);
+  const missing: MissingPart[] = [];
+  if (fee === null) missing.push("fee");
+  if (logistics === null) missing.push("logistics");
+  if (costIn === null) missing.push("cost");
+
+  const scale = (value: number | null) => (value === null ? null : vatAmount(value, vat));
+  const revenue = vatAmount(revenueIn, vat);
+  const feeV = scale(fee);
+  const logisticsV = scale(logistics);
+  const packing = vatAmount(won.packing, vat);
+  const cost = scale(costIn);
+  const margin = missing.length ? null : revenue - feeV! - logisticsV! - packing - cost!;
+  const per = (value: number | null) => (value === null ? null : vat === "ex" ? value / VAT : value);
+  return {
+    revenue, fee: feeV, logistics: logisticsV, packing, unitCost: per(unitCost), cost,
+    margin, marginRate: rate(margin, revenue), missing,
+    costSource: unit.source, feeSource: selling.feeSource,
+    breakdown: {
+      quantity, feePct: selling.feePct, logisticsPerUnit: per(selling.logisticsWon),
+      logisticsVatAdded: selling.vatExcluded, packingPerUnit: per(selling.packingWon)!,
+      unitCost: per(unitCost), costFrom: unit.effectiveFrom, sku: unit.sku, ruleFrom: selling.ruleFrom, vat,
+    },
+  };
+}
+
+export type MarginRow<T extends MarginInput = MarginInput> = T & ItemMargin & {
+  /** 원래(부가세 포함) 매출. 묶기·정렬에는 쓰지 않는다 */
+  amount: number;
+  grade: Grade | null;
+  /** 옵션명이 8자리 숫자 = 로켓그로스 반품 재판매 옵션으로 보임 */
+  resale: boolean;
+};
+
+export type DayMargin<T extends MarginInput = MarginInput> = {
+  rows: MarginRow<T>[];
+  revenue: number;
+  /** 마진을 아는 줄의 마진 합계. 아는 줄이 하나도 없으면 null(판 것이 없으면 0) */
+  margin: number | null;
+  /** 마진을 아는 줄의 매출 합계(마진율 계산용) */
+  knownRevenue: number;
+  marginRate: number | null;
+  pendingCount: number;
+  pendingRevenue: number;
+};
+
+export function isResaleOption(item: { name?: string; productName?: string }) {
+  return /^\d{8}$/.test(String(item.name ?? "").trim());
+}
+
+export function dayMargin<T extends MarginInput>(items: T[], day: string, ctx: MarginContext): DayMargin<T> {
+  const rows = items.map((item) => ({
+    ...item, ...itemMargin(item, day, ctx), amount: item.amount,
+    grade: ctx.grade?.(item.vendorItemId) ?? null,
+    resale: isResaleOption(item as { name?: string }),
+  }));
+  const known = rows.filter((row) => row.margin !== null);
+  const pending = rows.filter((row) => row.margin === null);
+  const margin = known.length ? known.reduce((sum, row) => sum + row.margin!, 0) : rows.length ? null : 0;
+  const knownRevenue = known.reduce((sum, row) => sum + row.revenue, 0);
+  return {
+    rows, revenue: rows.reduce((sum, row) => sum + row.revenue, 0),
+    margin, knownRevenue, marginRate: rate(margin, knownRevenue),
+    pendingCount: pending.length,
+    pendingRevenue: pending.reduce((sum, row) => sum + row.revenue, 0),
+  };
+}
+
+/** dailySales()(daily-sales.ts) 결과 중 마진 계산에 쓰는 부분 */
+export type SalesForMargin<T extends MarginInput = MarginInput> = {
+  revenue: number | null;
+  advertising: number | null;
+  tentative: boolean;
+  waiting: OrderChannel[];
+  items: T[];
+};
+
+export type SalesMargin<T extends MarginInput = MarginInput> = DayMargin<T> & {
+  /** 판매 마진. 모르면 null */
+  margin: number | null;
+  advertising: number | null;
+  /** 판매 마진 − 광고비. 둘 다 있을 때만 */
+  afterAdvertising: number | null;
+  /** 마진 계산 대기 줄이 있거나 아직 안 들어온 판매방식이 있어 합계가 일부만인지 */
+  partial: boolean;
+  tentative: boolean;
+  /** 매출은 있는데 상품별 내역이 없어(요약 파일 등) 마진을 못 구한 날 */
+  noItems: boolean;
+};
+
+/** 하루 매출 자료(dailySales 결과)에 상품별 마진과 그날 합계를 붙인다. */
+export function salesMargin<T extends MarginInput>(sales: SalesForMargin<T>, day: string, ctx: MarginContext): SalesMargin<T> {
+  const vat = ctx.vat ?? "in";
+  const base = dayMargin(sales.items, day, ctx);
+  const noItems = sales.revenue !== null && sales.revenue !== 0 && sales.items.length === 0;
+  const margin = sales.revenue === null || noItems ? null : base.margin;
+  const advertising = sales.advertising === null ? null : vatAmount(sales.advertising, vat);
+  return {
+    ...base, margin, advertising,
+    afterAdvertising: margin === null || advertising === null ? null : margin - advertising,
+    partial: margin !== null && (base.pendingCount > 0 || sales.waiting.length > 0),
+    tentative: sales.tentative,
+    noItems,
+  };
+}
+
+export type PeriodAmount = { amount: number | null; partial: boolean; tentative: boolean };
+
+/** 여러 날(주차·월) 합계. 마진을 아는 날만 더하고, 모르는 날이나 일부인 날이 있으면 partial. 매출이 없는 날은 건너뛴다. */
+export function marginPeriod(days: { margin: number | null; afterAdvertising: number | null; partial: boolean; tentative: boolean;
+  hasSales: boolean; advertising: number | null }[]) {
+  const total = (key: "margin" | "afterAdvertising"): PeriodAmount => {
+    const relevant = days.filter((d) => d.hasSales || (key === "afterAdvertising" && d.advertising !== null));
+    const known = relevant.filter((d) => d[key] !== null);
+    return {
+      amount: known.length ? known.reduce((sum, d) => sum + d[key]!, 0) : null,
+      partial: known.length < relevant.length || known.some((d) => d.partial),
+      tentative: known.some((d) => d.tentative),
+    };
+  };
+  return { margin: total("margin"), afterAdvertising: total("afterAdvertising") };
+}
+
+export type ProductGroup<T extends MarginInput> = {
+  key: string;
+  name: string;
+  sku: string | null;
+  rows: MarginRow<T>[];
+  quantity: number;
+  revenue: number;
+  margin: number | null;
+  marginRate: number | null;
+  pendingCount: number;
+};
+
+export type MarginSort = "margin" | "revenue";
+
+function byMargin(a: { margin: number | null; revenue: number }, b: { margin: number | null; revenue: number }) {
+  if (a.margin === null || b.margin === null) return Number(a.margin === null) - Number(b.margin === null) || b.revenue - a.revenue;
+  return a.margin - b.margin || b.revenue - a.revenue;
+}
+const byRevenue = (a: { revenue: number }, b: { revenue: number }) => b.revenue - a.revenue;
+
+/**
+ * 같은 재고 상품(SKU)에 연결된 옵션(새상품·반품 재판매 등급)은 한 상품 아래로, 연결 안 된 옵션은 상품명으로 묶는다.
+ * sort: margin = 마진 낮은 순(대기 줄은 뒤), revenue = 매출 높은 순.
+ */
+export function groupByProduct<T extends MarginInput & { name?: string; productName?: string }>(
+  rows: MarginRow<T>[], sort: MarginSort = "margin",
+): ProductGroup<T>[] {
+  const groups = new Map<string, MarginRow<T>[]>();
+  for (const row of rows) {
+    const sku = row.breakdown.sku;
+    const label = (row.productName || row.name || "").trim();
+    const key = sku ? `sku:${sku}` : label ? `name:${label}` : `option:${row.vendorItemId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const compare = sort === "revenue" ? byRevenue : byMargin;
+  return [...groups.entries()].map(([key, list]) => {
+    const known = list.filter((row) => row.margin !== null);
+    const margin = known.length ? known.reduce((sum, row) => sum + row.margin!, 0) : null;
+    const knownRevenue = known.reduce((sum, row) => sum + row.revenue, 0);
+    const main = list.find((row) => !row.resale && (row.grade ?? "new") === "new" && row.productName) ?? list.find((row) => row.productName) ?? list[0];
+    return {
+      key, name: (main.productName || main.name || "").trim() || "상품명 자료 없음", sku: list[0].breakdown.sku,
+      rows: [...list].sort(compare),
+      quantity: list.reduce((sum, row) => sum + row.quantity, 0),
+      revenue: list.reduce((sum, row) => sum + row.revenue, 0),
+      margin, marginRate: rate(margin, knownRevenue),
+      pendingCount: list.filter((row) => row.margin === null).length,
+    };
+  }).sort(compare);
+}
