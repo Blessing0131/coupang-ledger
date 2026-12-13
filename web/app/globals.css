@@ -966,3 +966,22 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .cost-rule-form > .check-label input { width: auto; margin-top: 3px; }
 .cost-rule-form .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
   font-weight: 650; min-height: 44px; }
+
+/* 입력이 필요해요 알림 */
+.attention { background: var(--amber-wash); border: 1px solid #f0d49b; border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
+.attention-urgent { background: var(--red-wash); border-color: #efc2bd; }
+.attention h2 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.attention-count { background: var(--amber); color: white; border-radius: 999px; font-size: 13px; min-width: 22px; padding: 1px 7px; text-align: center; }
+.attention-urgent .attention-count { background: var(--red); }
+.attention-lead { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.attention ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.attention-item { background: var(--card); border-radius: 10px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.attention-item strong { display: block; font-size: 15px; }
+.attention-item p { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
+.attention-urgent .attention-item.attention-urgent strong { color: var(--red); }
+.attention-action { flex: none; background: var(--ink); color: white; border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 650; text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; }
+.unit-cost-box { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 8px 0; display: grid; gap: 6px; }
+.attention-more summary { cursor: pointer; font-size: 14px; font-weight: 650; color: var(--ink-soft); min-height: 32px; display: flex; align-items: center; }
+.attention-more[open] summary { margin-bottom: 8px; }
+.attention-more summary::before { content: "▸"; margin-inline-end: 6px; }
+.attention-more[open] summary::before { content: "▾"; }

@@ -1,9 +1,11 @@
+import AttentionPanel from "@/components/AttentionPanel";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
 import type { RawDailyReport } from "@/lib/daily-reports";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
+import { loadAttention } from "@/lib/supabase/attention";
 import { missingRelation } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 import DailyReportForm from "./DailyReportForm";
@@ -33,6 +35,7 @@ export default async function DailyPage({ searchParams }: Props) {
   const month = pickMonth(snapshot, params.month);
   const connected = supabaseEnabled();
   const reports = connected ? await loadDailyReports(month, snapshot.today) : null;
+  const attention = connected ? await loadAttention() : [];
   const days = reports === null
     ? snapshot.dailyMargins?.[month] ?? salesMonthDays(month, [])
     : salesMonthDays(month, reports);
@@ -51,6 +54,7 @@ export default async function DailyPage({ searchParams }: Props) {
   return (
     <main className="daily-ledger-page">
       <PageHeader snapshot={{ ...snapshot, months: periods }} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath="/daily" />
+      <AttentionPanel items={attention} />
       {selectedDay && <>
         <section className="panel calendar-ledger-panel" aria-label="판매와 광고비">
           <dl className="ledger-month-summary sales-month-summary" aria-label="월 합계">

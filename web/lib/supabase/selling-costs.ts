@@ -3,7 +3,11 @@ import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 
 export type CostChannel = "seller" | "growth";
-export type CostOption = { vendorItemId: string; name: string; lastSeen: string | null; channels: CostChannel[] };
+export type CostOption = {
+  vendorItemId: string; name: string; lastSeen: string | null; channels: CostChannel[];
+  /** 오늘 적용되는 직접 입력 원가 */ unitCost: number | null;
+  /** 재고 상품(SKU)에 연결돼 매입 원가를 쓰는지 */ stockSku: string | null;
+};
 
 const RECENT_DAYS = 180;
 
@@ -28,7 +32,9 @@ export async function loadSellingCosts() {
   const orders = await fetchAll<{ vendor_item_id: string; source: string }>((from, to) =>
     db.from("orders").select("vendor_item_id,source").in("source", ["api", "mock", "rocket_growth_api"])
       .gte("ordered_at", since).order("order_item_key").range(from, to));
-  const stockOptions = await db.from("stock_options").select("vendor_item_id,channel");
+  const stockOptions = await db.from("stock_options").select("vendor_item_id,channel,sku");
+  const unitCosts = await fetchAll<{ vendor_item_id: string; unit_cost: number; effective_from: string }>((from, to) =>
+    db.from("product_costs").select("vendor_item_id,unit_cost,effective_from").order("vendor_item_id").range(from, to));
   if (stockOptions.error && !missingRelation(stockOptions.error)) throw stockOptions.error;
 
   const channels = new Map<string, Set<CostChannel>>();
@@ -51,6 +57,10 @@ export async function loadSellingCosts() {
     name: names.get(id)?.product_name || "상품명 자료 없음",
     lastSeen: names.get(id)?.last_seen ?? null,
     channels: [...(channels.get(id) ?? [])].sort(),
+    unitCost: unitCosts.filter((c) => c.vendor_item_id === id && String(c.effective_from).slice(0, 10) <= today)
+      .sort((a, b) => String(b.effective_from).localeCompare(String(a.effective_from)))
+      .map((c) => Number(c.unit_cost))[0] ?? null,
+    stockSku: (stockOptions.data ?? []).find((o) => o.vendor_item_id === id)?.sku ?? null,
   }));
   return { today, options, rules: costRules, rates };
 }

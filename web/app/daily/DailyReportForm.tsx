@@ -1,12 +1,21 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { delimitedReport, parseDailyReport, type DailyReportSource } from "@/lib/daily-reports";
 import { importDailyReport } from "./actions";
 
 export default function DailyReportForm() {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  // 알림의 '파일 올리기'로 들어오면 펼쳐서 보여 준다.
+  useEffect(() => {
+    const openFromLink = () => { if (window.location.hash === "#daily-upload") setOpen(true); };
+    openFromLink();
+    window.addEventListener("hashchange", openFromLink);
+    return () => window.removeEventListener("hashchange", openFromLink);
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,7 +48,7 @@ export default function DailyReportForm() {
   }
 
   return (
-    <details className="panel">
+    <details id="daily-upload" className="panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Wing 매출·광고센터 자료 올리기</summary>
       <form className="entry-form" onSubmit={save}>
         <label>

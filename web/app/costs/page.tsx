@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CostForm from "@/components/CostForm";
 import { sellingCostOn } from "@/lib/selling-costs";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { loadSellingCosts, type CostChannel } from "@/lib/supabase/selling-costs";
@@ -28,7 +29,8 @@ export default async function CostsPage() {
     const cost = sellingCostOn(option.vendorItemId, today, rules, rates);
     const history = rules.filter((r) => r.vendor_item_id === option.vendorItemId)
       .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
-    return { option, cost, history, pending: cost.missing.length > 0 };
+    const noUnitCost = option.unitCost === null && option.stockSku === null;
+    return { option, cost, history, noUnitCost, pending: cost.missing.length > 0 || noUnitCost };
   }).sort((a, b) => Number(b.pending) - Number(a.pending)
     || (b.option.lastSeen ?? "").localeCompare(a.option.lastSeen ?? "")
     || a.option.name.localeCompare(b.option.name, "ko"));
@@ -39,7 +41,7 @@ export default async function CostsPage() {
       <header className="page-header"><div className="header-row"><h1>판매비용</h1></div></header>
       <section className="panel">
         <p>
-          옵션마다 <strong>판매수수료율</strong>, <strong>개당 물류비</strong>, <strong>포장비</strong>를 정해 두면 일별 장부에서 상품별 마진을 계산해요.
+          옵션마다 <strong>판매수수료율</strong>, <strong>개당 물류비</strong>, <strong>포장비</strong>, <strong>개당 원가</strong>를 정해 두면 일별 장부에서 상품별 마진을 계산해요.
         </p>
         <ul className="costs-help">
           <li><strong>수수료율</strong>은 쿠팡 매출내역 자료에서 옵션별로 자동으로 가져와요(구매확정된 판매가 있어야 들어와요). 다르면 직접 고칠 수 있어요.</li>
@@ -47,13 +49,13 @@ export default async function CostsPage() {
           <li><strong>판매자배송 택배비</strong>는 실제 택배 계약 금액을 넣어 주세요.</li>
         </ul>
         <p className={pendingCount ? "costs-summary warn" : "costs-summary"}>
-          {pendingCount ? `입력이 필요한 옵션 ${pendingCount}개` : "모든 옵션의 판매비용이 입력돼 있어요."} · 전체 {rows.length}개
+          {pendingCount ? `입력이 필요한 옵션 ${pendingCount}개` : "모든 옵션의 판매비용과 원가가 입력돼 있어요."} · 전체 {rows.length}개
         </p>
       </section>
 
       {rows.length === 0 && <p className="empty">최근 180일에 판매된 옵션이 아직 없어요. 수집기가 주문을 가져오면 여기에 나타나요.</p>}
 
-      {rows.map(({ option, cost, history, pending }) => {
+      {rows.map(({ option, cost, history, noUnitCost, pending }) => {
         const growth = option.channels.includes("growth");
         return (
           <details key={option.vendorItemId} className={pending ? "panel cost-card needs-cost" : "panel cost-card"} open={pending}>
@@ -68,6 +70,8 @@ export default async function CostsPage() {
                 수수료 {cost.feePct === null ? <b className="cost-missing">입력 필요</b> : `${cost.feePct}% (${cost.feeSource === "manual" ? "직접 입력" : "쿠팡 자료"})`}
                 {" · "}물류비 {cost.logisticsWon === null ? <b className="cost-missing">입력 필요</b> : `${num(cost.logisticsWon)}원`}
                 {cost.packingWon > 0 && ` · 포장비 ${num(cost.packingWon)}원`}
+                {" · "}원가 {option.stockSku ? `재고 상품 ${option.stockSku}` : option.unitCost === null
+                  ? <b className="cost-missing">입력 필요</b> : `${num(option.unitCost)}원`}
               </span>
             </summary>
 
@@ -97,6 +101,16 @@ export default async function CostsPage() {
                 ))}
               </ul>
             )}
+
+            <div className="unit-cost-box">
+              <p className="panel-note">
+                {option.stockSku
+                  ? `개당 원가는 재고 상품 ${option.stockSku}의 매입 원가를 써요. 매입·환율에서 원가를 확정해 주세요.`
+                  : noUnitCost ? "개당 원가가 없어요. 매입·재고에 연결하기 전까지 쓸 원가를 넣어 주세요." : `개당 원가 ${num(option.unitCost!)}원 (직접 입력)`}
+              </p>
+              {!option.stockSku && <CostForm vendorItemId={option.vendorItemId} unitCost={option.unitCost} today={today}
+                monthStart={today.slice(0, 8) + "01"} />}
+            </div>
 
             <CostRuleForm vendorItemId={option.vendorItemId} today={today} hasRules={history.length > 0} growth={growth}
               coupangFeePct={cost.coupangFee?.pct ?? null}
