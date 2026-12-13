@@ -425,7 +425,25 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
       { expense_date: first + "5", category: "기타", amount: 33_000, memo: "택배 프린터 라벨" },
     );
   }
+  // 단계 3 월 손익: 외부 광고비, 예전 방식 쿠팡 광고비(광고센터 광고비가 있는 달이라 줄이 그어짐),
+  // 지난달 자동차 보험은 매달 항목과 같은 이름으로 다른 금액을 넣어 '직접 넣은 금액'이 쓰이게 한다.
+  const thisMonth = today.slice(0, 7);
+  const lastMonth = addDays(`${thisMonth}-01`, -1).slice(0, 7);
+  expenses.push(
+    { expense_date: `${thisMonth}-02`, category: "외부 광고비", amount: 150_000, memo: "네이버 검색광고" },
+    { expense_date: `${lastMonth}-04`, category: "외부 광고비", amount: 120_000, memo: "네이버 검색광고" },
+    { expense_date: `${thisMonth}-01`, category: "광고비", amount: 80_000, memo: "쿠팡 광고 (예전 방식으로 직접 입력)" },
+    { expense_date: `${lastMonth}-25`, category: "보험료", amount: 131_500, memo: "자동차 보험" },
+  );
   const expenseRows = expenses.filter((e) => String(e.expense_date) <= today);
+
+  // 매달 나가는 돈(recurring_expenses.sql): 보험료·대출이자, 지난달로 끝난 화재보험
+  const monthBack = (n: number) => addDays(`${thisMonth}-01`, -1 - 31 * (n - 1)).slice(0, 7);
+  const recurringExpenses: Row[] = [
+    { category: "보험료", name: "자동차 보험", amount: 128_000, start_month: monthBack(3), end_month: null, day_of_month: 25, memo: "카드 자동이체" },
+    { category: "대출이자", name: "사업자 대출 이자", amount: 412_000, start_month: monthBack(3), end_month: null, day_of_month: 10, memo: null },
+    { category: "보험료", name: "창고 화재보험", amount: 35_000, start_month: monthBack(3), end_month: lastMonth, day_of_month: 5, memo: null },
+  ];
 
   const namhae: Row[] = [
     { order_no: "NH26110041", order_status: "배송완료", shipping_amount: 185_000, shipping_payment_status: "Y", updated_at: updatedAt },
@@ -455,7 +473,7 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
     ["orders", orders], ["claims", claims], ["sales", sales], ["payouts", payouts], ["products", products],
     ["rg_inventory", rgInventory], ["option_fee_rates", [...feeRates.values()]], ["option_cost_rules", costRules],
     ["product_costs", productCosts], ["expenses", expenseRows], ["namhae_orders", namhae], ["daily_reports", dailyReports],
-    ["sync_runs", runs], ["app_state", appState],
+    ["sync_runs", runs], ["app_state", appState], ["recurring_expenses", recurringExpenses],
   ];
 
   async function* stockCalls(lotsOf: (purchase: string) => Promise<{ id: string; sku: string }[]>,
