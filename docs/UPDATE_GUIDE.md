@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 1 | 개발자 | GitHub에서 PR #1 → #8 → 마무리 PR 순서로 합치기 | 10분 |
 | 2 | 사용자 | 내 포크에서 **Sync fork** (장부 화면이 자동으로 새로 올라감) | 1분 + 기다리기 5분 |
-| 3 | 사용자 | Supabase SQL Editor에서 SQL 파일 8개를 순서대로 실행 | 10분 |
+| 3 | 사용자 | Supabase SQL Editor에서 SQL 파일 9개를 순서대로 실행 | 10분 |
 | 4 | 사용자 | 새 `CoupangLedger.exe`로 바꾸기 | 5분 |
 | 5 | 사용자 | (선택) 아침 요약 알림 켜기 | 5분 |
 | 6 | 둘 다 | 바꾼 뒤 확인 | 10분 |
@@ -57,6 +57,7 @@ Supabase → 내 프로젝트 → **SQL Editor** → New query에 파일 내용�
 6. [daily_reports_ads_products.sql](../supabase/daily_reports_ads_products.sql) — 광고센터 상세 보고서의 상품별 광고비(2번을 새로 실행했다면 이미 들어 있지만 다시 실행해도 된다)
 7. [rg_settlement.sql](../supabase/rg_settlement.sql) — 로켓그로스 정산 리포트 저장(개발 중 메뉴)
 8. [recurring_expenses.sql](../supabase/recurring_expenses.sql) — 매달 나가는 돈(보험료·대출이자 등), 비용 고치기 권한
+9. [namhae_stock.sql](../supabase/namhae_stock.sql) — 남해운송 주문으로 매입 만들기·상태로 재고 옮기기 제안(남해운송 상품 연결, 상태 → 재고 위치 규칙). 3번 다음이면 언제 실행해도 된다
 
 - 아주 예전 장부(일별 자료에 판매방식이 없던 때)라면 2번 대신 [daily_reports_order_sources.sql](../supabase/daily_reports_order_sources.sql)을 실행해도 된다. 2번·6번과 같은 규칙이라 어느 쪽을 먼저 해도 결과가 같다.
 - 실행 중 빨간 오류가 나면 그 파일만 다시 실행해 본다. 그래도 나면 오류 글을 복사해 개발자에게 보낸다.

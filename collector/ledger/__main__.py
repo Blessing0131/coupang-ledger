@@ -9,6 +9,8 @@
   python -m ledger runs                  최근 수집 이력
   python -m ledger supabase-check        Supabase 연결 확인
   python -m ledger diagnose                      첫 실제 연결 진단(판매자 PC에서)
+  python -m ledger namhae-inspect --file 응답.json   (개발자) 남해운송 응답의 칸 점검, 개인정보는 가림
+  python -m ledger namhae-inspect --order 주문번호   (개발자) 저장한 남해운송 키로 한 건 조회해서 점검
 """
 
 from __future__ import annotations
@@ -68,10 +70,19 @@ def main(argv: list[str] | None = None) -> int:
     p_diag = sub.add_parser("diagnose", help="첫 실제 연결 진단")
     p_diag.add_argument("--out", default="diagnostics")
 
+    p_nh = sub.add_parser("namhae-inspect", help="(개발자) 남해운송 응답 칸 점검")
+    source = p_nh.add_mutually_exclusive_group(required=True)
+    source.add_argument("--file", help="사용자가 보낸 남해운송 응답 JSON 파일(개인정보 지운 것)")
+    source.add_argument("--order", help="저장한 남해운송 아이디·API 키로 이 주문번호를 조회")
+    p_nh.add_argument("--doc", help="새로 쓸 문서(기본 docs/reference/namhae-api.md)")
+    p_nh.add_argument("--no-doc", action="store_true", help="문서를 고치지 않고 화면에만 보여 줌")
+
     args = parser.parse_args(argv)
     if args.log_file:
         redirect_output_to_log(args.log_file)
     config = load_config(args.env)
+    if args.command == "namhae-inspect":
+        return _namhae_inspect(args, config)
     if args.command == "run":
         try:
             with RunLock(Path(config.db_path).with_name("ledger.lock")):
@@ -168,6 +179,30 @@ def _main(args, config) -> int:
             return 0
     finally:
         store.close()
+    return 0
+
+
+def _namhae_inspect(args, config) -> int:
+    """응답 원문은 저장하지 않고, 가린 결과만 출력하고 문서에 적는다."""
+    from .namhae_client import NamhaeClient, NamhaeError
+    from .namhae_inspect import DEFAULT_DOC, run_inspect
+    if args.file:
+        try:
+            data = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            print(f"파일을 읽지 못했어요: {exc}", file=sys.stderr)
+            return 2
+        source = "사용자가 보낸 응답 파일"
+    else:
+        try:
+            data = NamhaeClient(config.namhae_member_id, config.namhae_api_key).fetch_raw(args.order)
+        except NamhaeError as exc:
+            print(f"조회하지 못했어요: {exc}", file=sys.stderr)
+            return 2
+        source = "실시간 조회(EX_301)"
+    doc = None if args.no_doc else Path(args.doc) if args.doc else DEFAULT_DOC
+    _, text = run_inspect(data, source, doc)
+    print(text)
     return 0
 
 

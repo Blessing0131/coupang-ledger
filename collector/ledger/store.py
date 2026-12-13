@@ -24,6 +24,13 @@ PRIMARY_KEYS = {
 
 PRIMARY_KEYS["rg_inventory"] = "vendor_item_id"   # 로켓그로스 재고
 
+# 예전 버전이 만든 PC 장부 파일에 나중에 더한 칸(CREATE TABLE IF NOT EXISTS 는 칸을 더하지 않으므로 여기서 더한다).
+ADDED_COLUMNS = {
+    "namhae_orders": (("ordered_on", "TEXT"), ("status_changed_at", "TEXT")),
+    "namhae_order_items": (("quantity", "INTEGER"), ("unit_price_cny", "TEXT"), ("price_from_total", "INTEGER"),
+                           ("option_text", "TEXT"), ("item_url", "TEXT"), ("status_changed_at", "TEXT")),
+}
+
 
 class Store:
     def __init__(self, path: str) -> None:
@@ -31,6 +38,15 @@ class Store:
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        for table, columns in ADDED_COLUMNS.items():
+            have = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns:
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
@@ -59,9 +75,12 @@ class Store:
                 "shipping_payment_status": order.shipping_payment_status,
                 "updated_at": updated_at,
                 "pending_upload": 1,
+                "ordered_on": order.ordered_on,
+                "status_changed_at": order.status_changed_at,
             }])
             self.upsert("namhae_order_items", [
-                {**item, "order_no": order.order_no, "updated_at": updated_at}
+                {**item, "price_from_total": None if item.get("price_from_total") is None else int(item["price_from_total"]),
+                 "order_no": order.order_no, "updated_at": updated_at}
                 for item in order.items
             ])
 

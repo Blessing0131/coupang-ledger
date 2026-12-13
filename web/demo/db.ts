@@ -15,6 +15,7 @@ import { buildDemoSeed, type DemoPlan, type Row } from "./seed.ts";
 export const DEMO_SQL_FILES = [
   "schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql",
   "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql", "recurring_expenses.sql",
+  "namhae_stock.sql",
 ];
 
 export const DEMO_USER: DemoUser = { id: "00000000-0000-4000-8000-00000000d3e0", email: "demo@example.invalid" };

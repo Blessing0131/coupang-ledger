@@ -573,6 +573,12 @@ class SettingsWindow:
             button = ttk.Button(row, text=label, command=command)
             button.pack(side="left", padx=(0, 6))
             self.namhae_buttons.append(button)
+        row2 = tk.Frame(frame, bg=CARD)
+        row2.pack(fill="x", pady=(3, 3))
+        button = ttk.Button(row2, text="개발자에게 보낼 응답 점검 복사", command=self.inspect_namhae)
+        button.pack(side="left")
+        self.namhae_buttons.append(button)
+        self._note(frame, "첫 주문의 남해운송 응답에 어떤 칸이 있는지 복사해요. 받는 사람 이름·주소·전화·통관번호·송장번호는 가려져요.")
         with closing(Store(config.db_path)) as store:
             last_result = store.get_state("last_namhae_result")
         self.namhae_feedback = self._note(frame, last_result or "")
@@ -607,6 +613,22 @@ class SettingsWindow:
 
         self._run_namhae(work, "첫 주문을 조회하는 중…")
 
+    def inspect_namhae(self) -> None:
+        """개발자가 칸 이름을 맞출 수 있게 응답의 칸 목록(개인정보 가림)을 복사한다. 응답 원문은 저장하지 않는다."""
+        numbers = split_order_numbers(self.namhae_numbers.get("1.0", "end"))
+        if not numbers:
+            self._namhae_done((False, "조회할 남해운송 주문번호를 입력해 주세요."))
+            return
+        member_id = str(self.vars["NAMHAE_MEMBER_ID"].get()).strip()
+        api_key = str(self.vars["NAMHAE_API_KEY"].get()).strip()
+
+        def work():
+            from .namhae_inspect import run_inspect
+            data = NamhaeClient(member_id, api_key).fetch_raw(numbers[0])
+            return {"inspect": run_inspect(data, "설정 창 응답 점검", None)[1]}
+
+        self._run_namhae(work, "첫 주문의 응답을 점검하는 중…")
+
     def sync_namhae(self) -> None:
         config = self.save_namhae()
         if config is None:
@@ -635,7 +657,14 @@ class SettingsWindow:
             if result.order_status:
                 text += f" · {result.order_status}"
             text += f" · 배송비 {result.shipping_amount:,}원" if result.shipping_amount is not None else " · 배송비 미확정"
+            known = sum(1 for item in result.items if item.get("quantity") and item.get("unit_price_cny") is not None)
+            text += (f" · 수량·위안 단가를 읽은 상품 {known}개" if known
+                     else " · 수량·위안 단가는 남해운송 자료에 없어요(장부 화면에서 직접 넣거나 남해운송 엑셀을 올려요)")
             ok = True
+        elif isinstance(result, dict) and "inspect" in result:
+            self.app.root.clipboard_clear()
+            self.app.root.clipboard_append(result["inspect"])
+            ok, text = True, "점검 결과를 복사했어요. 개발자에게 붙여 넣어 보내 주세요(개인정보는 가려져 있어요)."
         elif isinstance(result, tuple):
             ok, text = result
         elif isinstance(result, (NamhaeError, AlreadyRunning)):

@@ -259,7 +259,8 @@ class RunCollectionTest(unittest.TestCase):
 
 class SupabaseCheckTest(unittest.TestCase):
     NEWER = ("option_fee_rates", "option_cost_rules", "fx_daily", "rg_inventory", "rg_settlement_lines",
-             "rg_settlement_uploads", "recurring_expenses", "daily_reports")
+             "rg_settlement_uploads", "recurring_expenses", "daily_reports", "namhae_product_links",
+             "namhae_status_rules", "namhae_purchase_lines")
 
     def test_lists_every_table_the_web_needs(self):
         listed = {t for _, tables in SQL_TABLES for t in tables}
@@ -267,7 +268,7 @@ class SupabaseCheckTest(unittest.TestCase):
         files = [f for f, _ in SQL_TABLES]
         self.assertEqual(files, ["schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql",
                                  "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql",
-                                 "recurring_expenses.sql"])
+                                 "recurring_expenses.sql", "namhae_stock.sql"])
 
     def test_sql_order_matches_readme_demo_and_update_guide(self):
         import re

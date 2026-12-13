@@ -320,6 +320,7 @@ exe 로 실행하면 설정과 데이터는 `%LOCALAPPDATA%\CoupangLedger` 에 �
 6. [daily_reports_ads_products.sql](supabase/daily_reports_ads_products.sql) — 광고센터 일별 상세 보고서의 상품별 광고비
 7. [rg_settlement.sql](supabase/rg_settlement.sql) — 로켓그로스 정산 리포트(개발 중 메뉴)
 8. [recurring_expenses.sql](supabase/recurring_expenses.sql) — 매달 나가는 돈(보험료·대출이자 등 고정지출 자동 넣기)
+9. [namhae_stock.sql](supabase/namhae_stock.sql) — 남해운송 주문 → 매입·재고(수량·단가 칸, 남해운송 상품 연결, 상태 → 재고 위치 규칙)
 
 PC 수집기도 이 버전으로 업데이트해야 시장 환율이 쌓인다. 5번 실행 전에도 수집기는 정상 동작한다(환율 올리기만 건너뛰고 다음에 다시 올림).
 

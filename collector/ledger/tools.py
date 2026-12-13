@@ -72,6 +72,7 @@ SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("daily_reports_ads_products.sql", ()),
     ("rg_settlement.sql", ("rg_settlement_uploads", "rg_settlement_lines")),
     ("recurring_expenses.sql", ("recurring_expenses",)),
+    ("namhae_stock.sql", ("namhae_product_links", "namhae_status_rules", "namhae_purchase_lines")),
 ]
 
 
