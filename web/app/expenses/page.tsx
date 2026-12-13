@@ -83,8 +83,8 @@ export default async function ExpensesPage({ searchParams }: Props) {
           </ul>
         )}
       </section>
-      <Link href={`/?month=${month}`} className="more">
-        이번 달 장부로 돌아가기
+      <Link href={`/daily?month=${month}`} className="more">
+        일별 장부로 돌아가기
       </Link>
     </main>
   );

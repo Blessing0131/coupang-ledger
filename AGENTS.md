@@ -12,6 +12,7 @@
 - 월 흐름: 매출 → 매입원가·판매비용 → 판매 마진 → 광고비·보험료·대출이자 등 고정지출 → 순수익.
 - 원가나 판매비용이 없는 옵션은 0원으로 계산하지 말고 `마진 계산 대기`로 따로 보여 준다.
 - 광고비를 두 번 빼지 않는다. 매출 기준 장부와 정산 기준 화면을 섞지 않는다.
+- 쿠팡 정산·지급은 메인과 하단 메뉴에 보여 주지 않는다(사용자가 헷갈린다고 함). 수집은 계속하고 화면은 숨은 '개발 중' 메뉴(`web/app/lab/`)에만 둔다.
 - 사용자 요구가 바뀌면 `docs/REQUIREMENTS.md`를 먼저 고친다.
 
 ## 구조
@@ -20,7 +21,7 @@
   - `ledger/app.py` 트레이 아이콘·상태 창·설정 창(tkinter)
   - `ledger/runner.py` 수집 한 번, `ledger/normalize.py` 쿠팡 응답 → 장부 한 줄
   - `ledger/coupang_client.py` 쿠팡 Open API(서명, 오류 분류). **읽기(GET)만** 한다
-- `web/` 장부 화면(Next.js, Cloudflare Workers). `lib/ledger-core.ts`의 계산은 `collector`의 계산과 같아야 한다
+- `web/` 장부 화면(Next.js, Cloudflare Workers). 첫 화면은 `app/daily`, 정산·지급 화면은 `app/lab/`(개발 중 메뉴). `lib/ledger-core.ts`의 계산은 `collector`의 계산과 같아야 한다
 - `supabase/schema.sql` 데이터베이스 구조
 
 ## 반드시 지킬 것

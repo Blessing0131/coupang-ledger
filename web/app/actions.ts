@@ -68,7 +68,7 @@ export async function signIn(_prev: FormState, form: FormData): Promise<FormStat
     password: String(form.get("password") ?? ""),
   });
   if (error) return { ok: false, message: "이메일 또는 비밀번호가 맞지 않아요." };
-  redirect("/");
+  redirect("/daily");
 }
 
 export async function signOut(): Promise<void> {

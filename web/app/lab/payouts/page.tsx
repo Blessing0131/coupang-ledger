@@ -17,7 +17,7 @@ export default async function PayoutsPage() {
 
   return (
     <main>
-      <PageHeader snapshot={snapshot} title="지급" />
+      <PageHeader snapshot={snapshot} title="지급 (개발 중)" />
       <p className="lead">
         앞으로 들어올 돈 <strong>{won(upcomingTotal)}</strong> ({upcoming.length}회)
       </p>

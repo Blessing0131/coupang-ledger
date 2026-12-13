@@ -938,3 +938,8 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
   .sales-month-summary > div:last-child { border-block-start: 0; }
   .sales-calendar thead th:first-child { width: 79px; }
 }
+
+/* 개발 중 메뉴 (/lab) */
+.lab-note { margin: 0 0 12px; }
+.lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.lab-list .panel-note { margin: 4px 0 0; }

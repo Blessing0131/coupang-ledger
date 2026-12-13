@@ -26,7 +26,7 @@ export function StockSetup({ title, enabled }: { title: string; enabled: boolean
     <StockHeader title={title} />
     <section className="panel">
       <p>{enabled ? "Supabase SQL Editor에서 매입·재고 SQL을 먼저 실행해 주세요." : "장부 서버(Supabase)를 연결하면 이 화면에서 입력하고 저장할 수 있어요."}</p>
-      <Link href="/" className="more">장부로 돌아가기</Link>
+      <Link href="/daily" className="more">장부로 돌아가기</Link>
     </section>
   </main>;
 }

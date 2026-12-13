@@ -19,7 +19,7 @@ export default async function ProductsPage({ searchParams }: Props) {
 
   return (
     <main>
-      <PageHeader snapshot={snapshot} title="상품별 이익" month={month} basePath="/products" />
+      <PageHeader snapshot={snapshot} title="상품별 이익 (정산 기준, 개발 중)" month={month} basePath="/lab/products" />
       {supabaseEnabled() && <p className="lead"><Link className="inline-link" href="/purchases">매입 차수별 원가와 환율별 마진 비교</Link></p>}
       <p className="lead">
         {monthLabel(month)}에 매출이 확정된 상품 {products.length}개
