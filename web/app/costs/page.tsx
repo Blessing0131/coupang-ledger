@@ -69,7 +69,7 @@ export default async function CostsPage() {
       {rows.map(({ option, cost, history, unit, fxCost, pending }) => {
         const growth = option.channels.includes("growth");
         return (
-          <details key={option.vendorItemId} className={pending ? "panel cost-card needs-cost" : "panel cost-card"} open={pending}>
+          <details key={option.vendorItemId} id={`option-${option.vendorItemId}`} className={pending ? "panel cost-card needs-cost" : "panel cost-card"} open={pending}>
             <summary>
               <span className="cost-card-name">{option.name}</span>
               <span className="cost-card-meta">

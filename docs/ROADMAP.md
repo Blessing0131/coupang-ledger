@@ -106,7 +106,20 @@ DB (새 SQL 파일, README에 실행 순서 추가):
 
 완료 기준: 사용자가 실제 판매 옵션 전부의 비용을 붙여넣기로 입력할 수 있다. 같은 표를 다시 붙여도 중복이 생기지 않는다.
 
-### 단계 2. 일별 상품 마진 (사용자 핵심 요청) — 대기, M
+### 단계 2. 일별 상품 마진 (사용자 핵심 요청) — 완료 (2026-12-13, 브랜치 `stage2-daily-margin`, 사용자 엑셀 7일 대조는 남음), M
+
+**완료 (2026-12-13)**
+
+- 계산: `web/lib/margin.ts`(타입만 가져옴) — `itemMargin(item, day, ctx)` = `{ revenue, fee, logistics, packing, unitCost, cost, margin, marginRate, missing, costSource, feeSource, breakdown }`, `dayMargin`, `salesMargin`(dailySales 결과 + 광고비 뺀 마진·일부·잠정), `marginPeriod`(주차·월 합계), `groupByProduct`(같은 SKU → 한 상품, 아니면 상품명). 그날 적용 판매비용·원가 함수는 `ctx`로 받는다(`web/lib/margin-context.ts`가 `sellingCostOn`·`sellingCostWon`·`unitCostOn`으로 만들고 (옵션, 날짜)별로 한 번만 계산).
+- 자료: `web/lib/supabase/margin.ts` `loadMarginData` — 화면마다 한 번(`loadCostRules` + `loadCostBasis`). 표가 없으면 빈 목록 → 모든 줄 대기(설치 안내는 기존 알림).
+- 규칙: 수수료율·물류비·원가 중 하나라도 없으면 `margin = null`(대기), 합계에서 빼고 `pendingCount`. 매출 0·수량 0 줄은 0원. 반품(음수)은 같은 식(비용도 음수, 어림값). 마진율은 매출 0 이하이면 없음. 원가 × 수량은 원 단위 반올림.
+- 부가세 제외 보기(`?vat=ex`, D1): 매출·수수료·물류비·포장비·원가·광고비를 **모두 ÷1.1** 후 원 단위 반올림, 마진은 나눈 금액끼리 다시 뺀다. 원가처럼 부가세가 없는 금액도 나누므로 **어림값**(화면에 안내).
+- 화면: 달력에 `판매 마진`·`광고비 뺀 마진` 줄(주차·월 합계, 일부·잠정·대기), 날짜 상세는 카드형 상품 → 옵션(등급·판매방식·반품 재판매 표시), 눌러서 내역, 적자 빨간색, 대기 줄은 `/costs#option-옵션ID`로 연결, 정렬(마진 낮은 순·매출 높은 순).
+- 테스트: `web/tests/margin.test.ts`(원가 있음/없음, 적용일 전후, 등급 옵션 SKU 공유, 반올림, 적자, 반품, 부가세 제외, 잠정 주문·대기 판매방식·요약 파일만 있는 날, 주차 합계).
+- 남은 것: 사용자 엑셀 하루치 상품별 마진 7일 대조(아래 대조 기록). Wing 파일에만 있고 주문·상품 목록에 없는 옵션은 `/costs` 카드가 없어 붙여넣기에서 '모르는 옵션'이 된다.
+
+**원래 계획**
+
 
 - `dailySales`(`web/lib/daily-sales.ts`) 결과의 각 상품 줄에 `itemMargin`을 붙이고, 하루 합계 `marginKnown`, `pendingCount`를 계산.
 - 달력(`SalesCalendar.tsx`)에 줄 추가: `판매 마진`, `광고비 뺀 마진`. 대기 옵션이 있으면 `일부` 표시. 주차 합계도 같은 규칙.

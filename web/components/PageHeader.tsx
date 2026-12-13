@@ -31,7 +31,7 @@ export default function PageHeader({ snapshot, title, month, basePath = "/" }: P
           {snapshot.months.map((m) => (
             <Link
               key={m}
-              href={`${basePath}?month=${m}`}
+              href={`${basePath}${basePath.includes("?") ? "&" : "?"}month=${m}`}
               className={m === month ? "month active" : "month"}
               aria-current={m === month ? "true" : undefined}
             >

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AttentionPanel from "@/components/AttentionPanel";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
@@ -5,11 +6,15 @@ import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
 import type { RawDailyReport } from "@/lib/daily-reports";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
+import { groupByProduct, marginPeriod, salesMargin, vatAmount, vatView, type MarginSort } from "@/lib/margin";
+import { EMPTY_MARGIN_DATA, marginContext } from "@/lib/margin-context";
 import { loadAttention } from "@/lib/supabase/attention";
+import { loadMarginData } from "@/lib/supabase/margin";
 import { missingRelation } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 import DailyReportForm from "./DailyReportForm";
-import SalesCalendar from "./SalesCalendar";
+import MarginItems from "./MarginItems";
+import SalesCalendar, { type CalendarMargin } from "./SalesCalendar";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +41,11 @@ export default async function DailyPage({ searchParams }: Props) {
   const connected = supabaseEnabled();
   const reports = connected ? await loadDailyReports(month, snapshot.today) : null;
   const attention = connected ? await loadAttention() : [];
+  const vat = vatView(params.vat);
+  const sort: MarginSort = params.sort === "revenue" ? "revenue" : "margin";
+  // 마진 계산 자료(판매비용·수수료율·원가)는 화면마다 한 번만 읽는다. 표가 없으면 모든 줄이 '마진 계산 대기'.
+  const marginData = connected ? await loadMarginData(await signedInClient(), month + "-01") : EMPTY_MARGIN_DATA;
+  const ctx = marginContext(marginData, vat);
   const days = reports === null
     ? snapshot.dailyMargins?.[month] ?? salesMonthDays(month, [])
     : salesMonthDays(month, reports);
@@ -48,40 +58,82 @@ export default async function DailyPage({ searchParams }: Props) {
   const salesTotals = salesPeriod(calendarDays, snapshot.today, orders);
   const selectedSales = dailySales(selectedDay, selectedDay ? orders[selectedDay.date] : undefined);
   const soldItems = selectedSales.items;
+  const margins: Record<string, CalendarMargin> = {};
+  for (const day of elapsed) {
+    const sales = dailySales(day, orders[day.date]);
+    const m = salesMargin(sales, day.date, ctx);
+    margins[day.date] = { margin: m.margin, afterAdvertising: m.afterAdvertising, partial: m.partial, tentative: m.tentative,
+      pendingCount: m.pendingCount, noItems: m.noItems, hasSales: sales.revenue !== null, advertising: m.advertising };
+  }
+  const marginTotals = marginPeriod(Object.values(margins));
+  const selectedMargin = selectedDay ? salesMargin(selectedSales, selectedDay.date, ctx) : null;
+  const shown = (value: number | null) => (value === null ? null : vatAmount(value, vat));
+  const query = (patch: { vat?: string; sort?: string } = {}) => {
+    const next = { vat: patch.vat ?? vat, sort: patch.sort ?? sort };
+    return (next.vat === "ex" ? "&vat=ex" : "") + (next.sort === "revenue" ? "&sort=revenue" : "");
+  };
+  const dayHref = (patch: { vat?: string; sort?: string }, hash = "") =>
+    `/daily?month=${month}${selectedDay ? `&day=${selectedDay.date}` : ""}${query(patch)}${hash}`;
+  const summaryMetrics = [
+    ...salesMetrics.map(({ key, label }) => ({ key, label, ...salesTotals[key], amount: shown(salesTotals[key].amount) })),
+    { key: "margin", label: "판매 마진", ...marginTotals.margin },
+    { key: "marginAfterAds", label: "광고비 뺀 마진", ...marginTotals.afterAdvertising },
+  ];
+  const pendingDays = Object.values(margins).filter((m) => m.pendingCount > 0).length;
   const lastRun = snapshot.runs[0];
   const periods = [...snapshot.months].sort();
 
   return (
     <main className="daily-ledger-page">
-      <PageHeader snapshot={{ ...snapshot, months: periods }} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath="/daily" />
+      <PageHeader snapshot={{ ...snapshot, months: periods }} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath={vat === "ex" ? "/daily?vat=ex" : "/daily"} />
       <AttentionPanel items={attention} />
       {selectedDay && <>
         <section className="panel calendar-ledger-panel" aria-label="판매와 광고비">
+          <nav className="vat-toggle" aria-label="부가세 기준">
+            <Link href={dayHref({ vat: "in" })} aria-current={vat === "in" ? "true" : undefined}>부가세 포함</Link>
+            <Link href={dayHref({ vat: "ex" })} aria-current={vat === "ex" ? "true" : undefined}>부가세 제외(÷1.1)</Link>
+          </nav>
+          {vat === "ex" && <p className="panel-note">부가세 제외는 모든 금액(매출·수수료·물류비·포장비·원가·광고비)을 1.1로 나눈 어림값이에요. 원가처럼 부가세가 없는 금액도 함께 나눠요.</p>}
           <dl className="ledger-month-summary sales-month-summary" aria-label="월 합계">
-            {salesMetrics.map(({ key, label }) => {
-              const { amount, partial, tentative } = salesTotals[key];
-              return <div key={key}><dt>{label}</dt><dd className={amount !== null && amount < 0 ? "loss" : undefined}>
+            {summaryMetrics.map(({ key, label, amount, partial, tentative }) =>
+              <div key={key}><dt>{label}</dt><dd className={amount !== null && amount < 0 ? "loss" : undefined}>
                 {amount === null ? "—" : won(amount)}{amount !== null && (partial || tentative) && <small>{tentative ? "잠정" : "일부"}</small>}
-              </dd></div>;
-            })}
+              </dd></div>)}
           </dl>
-          <SalesCalendar month={month} days={calendarDays} selected={selectedDay.date} today={snapshot.today} orders={orders} />
+          <SalesCalendar month={month} days={calendarDays} selected={selectedDay.date} today={snapshot.today} orders={orders}
+            margins={margins} vat={vat} query={query()} />
           {lastRun?.rocketGrowth === "failed" && <p className="panel-note">최근 로켓그로스 주문을 가져오지 못했습니다. 이전 자료로 표시하고 다음 수집 때 다시 시도합니다.</p>}
           {lastRun && ["failed", "interrupted"].includes(lastRun.status) && <p className="panel-note">최근 주문 수집이 끝나지 않았습니다. 이전에 가져온 자료를 표시합니다.</p>}
           {salesTotals.afterAdvertising.partial && <p className="panel-note">차감액 합계는 매출과 광고비가 모두 있는 날짜만 더한 금액입니다.</p>}
+          {(marginTotals.margin.partial || pendingDays > 0) && <p className="panel-note">판매 마진은 판매비용과 원가를 아는 상품만 더한 금액이에요(<b>일부</b>).
+            {pendingDays > 0 && <> 마진 계산 대기 상품이 있는 날 {pendingDays}일. <Link href="/costs">판매비용·원가 넣기</Link></>}</p>}
+          {!connected && <p className="panel-note">장부 서버를 연결하면 판매비용과 원가로 상품별 마진을 계산해요.</p>}
         </section>
 
         <section id="daily-items" className="panel" aria-labelledby="daily-items-title">
           <h2 id="daily-items-title">{dayLabel(selectedDay.date)} 판매 상품</h2>
           <dl className="daily-metrics sales-day-metrics">
             <div><dt>{selectedSales.tentative ? "매출·주문금액 (잠정)" : "Wing 순매출"}</dt>
-              <dd>{selectedSales.revenue === null ? "매출 자료 없음" : won(selectedSales.revenue)}</dd></div>
+              <dd>{selectedSales.revenue === null ? "매출 자료 없음" : won(shown(selectedSales.revenue)!)}</dd></div>
             <div><dt>{selectedDay.advertisingSource === "ads_archive" ? "집행 광고비 (엑셀 보관값)"
               : selectedDay.advertisingSource === "ads_detail" ? "집행 광고비 (광고 보고서)" : "집행 광고비"}</dt>
-              <dd>{selectedSales.advertising === null ? "광고비 자료 없음" : won(selectedSales.advertising)}</dd></div>
+              <dd>{selectedSales.advertising === null ? "광고비 자료 없음" : won(shown(selectedSales.advertising)!)}</dd></div>
             <div><dt>광고비 차감액{selectedSales.tentative && " (잠정)"}</dt><dd className={(selectedSales.afterAdvertising ?? 0) < 0 ? "loss" : undefined}>
-              {selectedSales.afterAdvertising === null ? "계산 대기" : won(selectedSales.afterAdvertising)}
+              {selectedSales.afterAdvertising === null ? "계산 대기" : won(shown(selectedSales.afterAdvertising)!)}
             </dd></div>
+            {selectedMargin && <>
+              <div className="day-margin"><dt>판매 마진{selectedMargin.tentative ? " (잠정)" : selectedMargin.partial ? " (일부)" : ""}</dt>
+                <dd className={selectedMargin.margin === null ? "pending" : selectedMargin.margin < 0 ? "loss" : undefined}>
+                  {selectedMargin.margin === null ? (selectedMargin.noItems ? "상품별 파일 필요" : selectedSales.revenue === null ? "매출 자료 없음" : "계산 대기") : won(selectedMargin.margin)}
+                  {selectedMargin.marginRate !== null && <small> {(selectedMargin.marginRate * 100).toFixed(1)}%</small>}
+                </dd></div>
+              <div className="day-margin"><dt>광고비 뺀 마진{selectedMargin.tentative ? " (잠정)" : selectedMargin.partial ? " (일부)" : ""}</dt>
+                <dd className={selectedMargin.afterAdvertising === null ? "pending" : selectedMargin.afterAdvertising < 0 ? "loss" : undefined}>
+                  {selectedMargin.afterAdvertising === null ? "계산 대기" : won(selectedMargin.afterAdvertising)}
+                </dd></div>
+              {selectedMargin.pendingCount > 0 && <div className="day-pending"><dt>마진 계산 대기</dt>
+                <dd><Link href="/costs">{selectedMargin.pendingCount}개 · 넣으러 가기</Link></dd></div>}
+            </>}
           </dl>
           {selectedDay.advertisingCsvIgnored && <p className="panel-note">이 날은 광고센터 일별 광고 보고서 값을 썼어요. 같은 날 올린 화면 CSV 광고비는 더하지 않았어요.</p>}
           {selectedSales.tentative && <p className="panel-note">‘주문 기준 잠정’은 수집된 주문입니다. Wing 파일을 올리면 해당 판매방식의 금액과 수량이 Wing 기준으로 바뀝니다.</p>}
@@ -90,25 +142,10 @@ export default async function DailyPage({ searchParams }: Props) {
           {selectedSales.needsNewFullReport && <p className="panel-note">이전에 올린 자료에 판매방식별 내역이 없습니다. Wing 전체 판매방식 파일을 다시 올려 주세요.</p>}
           {soldItems.some((item) => (item.cancelAmount ?? 0) !== 0 || (item.cancelQuantity ?? 0) !== 0) && <p className="panel-note">
             취소 반영 여부 확인 전: Wing 파일에 취소 금액이 있어요. 금액은 파일의 매출(원) 그대로이고, 취소가 이미 빠진 값인지는 확인 중이에요.</p>}
-          {soldItems.length > 0 ? <div className="calendar-scroll">
-            <table className="daily-items-table wing-sales-items" aria-label="상품별 판매와 주문">
-              <thead><tr><th scope="col">상품·옵션</th><th scope="col">수량</th><th scope="col">금액</th></tr></thead>
-              <tbody>{soldItems.map((item) => <tr key={`${item.channel ?? ""}|${item.vendorItemId}`}>
-                <th scope="row">{item.productName || item.name || "상품명 자료 없음"}
-                  {item.productName && <small>{item.name}</small>}
-                  <small>옵션 {item.vendorItemId}</small>
-                  <small>{item.channel && `${channelNames[item.channel]} · `}{item.origin === "wing" ? "Wing" : "주문 기준 잠정"}</small>
-                  {((item.cancelAmount ?? 0) !== 0 || (item.cancelQuantity ?? 0) !== 0) && <small>
-                    취소 {(item.cancelQuantity ?? 0).toLocaleString("ko-KR")}개 · {won(item.cancelAmount ?? 0)} (취소 반영 여부 확인 전)</small>}
-                </th>
-                <td>{item.quantity.toLocaleString("ko-KR")}개</td><td>{won(item.amount)}</td>
-              </tr>)}</tbody>
-              <tfoot><tr><th scope="row">합계</th>
-                <td>{selectedSales.quantity === null ? "—" : `${selectedSales.quantity.toLocaleString("ko-KR")}개`}</td>
-                <td>{selectedSales.revenue === null ? "—" : won(selectedSales.revenue)}</td>
-              </tr></tfoot>
-            </table>
-          </div> : <p className="panel-note">{selectedDay.wingSource === "wing_products"
+          {soldItems.length > 0 && selectedMargin ? <MarginItems groups={groupByProduct(selectedMargin.rows, sort)}
+            sort={sort} sortHref={(next) => dayHref({ sort: next }, "#daily-items")}
+            totals={{ quantity: selectedSales.quantity, revenue: shown(selectedSales.revenue), margin: selectedMargin.margin,
+              partial: selectedMargin.partial }} /> : <p className="panel-note">{selectedDay.wingSource === "wing_products"
             ? "이 날짜의 Wing 판매 파일에 상품 내역이 없습니다."
             : "이 날짜의 Wing 상품별 판매 파일을 올리면 상품과 옵션을 볼 수 있습니다."}</p>}
         </section>
