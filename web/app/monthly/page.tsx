@@ -71,6 +71,10 @@ function Receipt({ p, vatLabel }: { p: MonthProfit; vatLabel: string }) {
         <div className="line"><dt>쿠팡 광고비{marks(false, p.adMissingDays.length > 0 && p.coupangAds !== null)}
           {p.adMissingDays.length > 0 && <small>광고비 자료 없는 날 {p.adMissingDays.length}일</small>}</dt>
           <dd>{p.coupangAds === null ? <span className="pending">광고비 자료 없음</span> : minus(p.coupangAds)}</dd></div>
+        {p.coupangAds !== null && p.adSplit.hasOptions && <div className="line muted ad-split">
+          <dt><small>상품별로 나눈 광고비 {won(p.adSplit.allocated)} · 미배분 {won(p.adSplit.unallocated)}
+            {p.adSplit.overDays.length + p.adSplit.noTotalDays.length > 0 && ` · 확인 필요한 날 ${p.adSplit.overDays.length + p.adSplit.noTotalDays.length}일`}
+            {" "}(보기만, 위 금액에 이미 들어 있어요)</small></dt><dd /></div>}
         <div className="line"><dt>외부 광고비<OneEntry line={p.externalAds} /></dt><dd>{minus(p.externalAds.amount)}</dd></div>
         <CostLines line={p.externalAds} />
         {p.fixed.map((line) => <div key={line.category} className="line-group">

@@ -1145,3 +1145,12 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .ledger-list li.not-counted .ledger-date { color: var(--ink-faint); }
 .profit-partial { color: var(--amber) !important; }
 .profit-receipt .edit-costs a { font-size: 13px; color: var(--blue); }
+
+/* ---------- 상품별 광고(단계 5) ---------- */
+.profit-ad-line { color: var(--ink-soft) !important; font-size: 12.5px; }
+.profit-ad-line b { font-weight: 700; }
+.profit-ad-line .loss, .profit-ad-split .loss { color: var(--red); }
+.profit-ad-split { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.profit-ad-warn { margin: 6px 0 0; font-size: 13px; color: var(--red); font-weight: 600; }
+.margin-row-ad { color: var(--ink-soft) !important; font-size: 12.5px; }
+.receipt-lines .line.ad-split dt { font-weight: 400; }

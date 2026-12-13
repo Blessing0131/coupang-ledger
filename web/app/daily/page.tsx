@@ -4,7 +4,8 @@ import AttentionPanel from "@/components/AttentionPanel";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
-import type { RawDailyReport } from "@/lib/daily-reports";
+import { adReturn, dayAds } from "@/lib/ad-allocation";
+import type { AdProductsReport, RawDailyReport } from "@/lib/daily-reports";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
 import { groupByProduct, marginPeriod, salesMargin, vatAmount, vatView, type MarginSort } from "@/lib/margin";
@@ -22,17 +23,18 @@ export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-async function loadDailyReports(month: string, through: string): Promise<RawDailyReport[] | null> {
+async function loadDailyReports(month: string, through: string): Promise<(RawDailyReport | AdProductsReport)[] | null> {
   const db = await signedInClient();
   const [year, monthNumber] = month.split("-").map(Number);
   const nextMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10);
   const { data, error } = await db.from("daily_reports").select("report_date,source,amount,quantity,sales_items,saved_at")
-    .in("source", ["wing_products", "wing_seller", "wing_growth", "wing_summary", "ads_growth", "ads_archive", "ads_pa", "ads_nca"])
+    .in("source", ["wing_products", "wing_seller", "wing_growth", "wing_summary", "ads_growth", "ads_archive", "ads_pa", "ads_nca",
+      "ads_products_pa", "ads_products_nca"])
     .gte("report_date", month + "-01").lt("report_date", nextMonth).lte("report_date", through)
     .order("report_date").order("source");
   if (missingRelation(error)) return null;
   if (error) throw error;
-  return (data ?? []) as RawDailyReport[];
+  return (data ?? []) as (RawDailyReport | AdProductsReport)[];
 }
 
 export default async function DailyPage({ searchParams }: Props) {
@@ -78,6 +80,11 @@ export default async function DailyPage({ searchParams }: Props) {
   }
   const marginTotals = marginPeriod(Object.values(margins));
   const selectedMargin = selectedDay ? salesMargin(selectedSales, selectedDay.date, ctx) : null;
+  // 상품별 광고비는 보여 주기만 한다. 광고비 뺀 마진은 위처럼 그날 합계(selectedSales.advertising)로 한 번만 뺀다.
+  const selectedAds = selectedDay ? dayAds(selectedDay.date, selectedSales.advertising, selectedDay.adItems ?? [], vat) : null;
+  const soldIds = new Set(soldItems.filter((item) => item.quantity !== 0 || item.amount !== 0).map((item) => item.vendorItemId));
+  const adOnlyOptions = selectedAds?.options.filter((o) => o.amount > 0 && !soldIds.has(o.vendorItemId)) ?? [];
+  const adByOption = Object.fromEntries((selectedAds?.options ?? []).map((o) => [o.vendorItemId, { amount: o.amount, adReturn: adReturn(o) }]));
   const shown = (value: number | null) => (value === null ? null : vatAmount(value, vat));
   const query = (patch: { vat?: string; sort?: string } = {}) => {
     const next = { vat: patch.vat ?? vat, sort: patch.sort ?? sort };
@@ -157,6 +164,12 @@ export default async function DailyPage({ searchParams }: Props) {
                 <dd><Link href="/costs">{selectedMargin.pendingCount}개 · 넣으러 가기</Link></dd></div>}
             </>}
           </dl>
+          {selectedAds && selectedAds.options.length > 0 && <p className="panel-note">
+            광고비 중 상품별로 나눈 광고비 {won(selectedAds.allocated)}
+            {selectedAds.unallocated !== null && <> · 상품 미배분 {won(selectedAds.unallocated)}</>}. 광고비 뺀 마진은 그날 합계로 한 번만 뺐어요.
+            {adOnlyOptions.length > 0 && <> 판매 없이 광고한 옵션: {adOnlyOptions.map((o) => `${o.name || `옵션 ${o.vendorItemId}`} ${won(o.amount)}`).join(", ")}.</>}</p>}
+          {selectedAds?.status === "over" && <p className="alert alert-danger">상품별 광고비 합이 그날 광고비보다 {won(selectedAds.excess)} 많아요. 그날 광고 보고서를 다시 올려 주세요.</p>}
+          {selectedAds?.status === "no_total" && <p className="alert alert-danger">상품별 광고비는 있는데 그날 광고비 합계가 없어요. 그날 광고 보고서를 다시 올려 주세요.</p>}
           {selectedDay.advertisingCsvIgnored && <p className="panel-note">이 날은 광고센터 일별 광고 보고서 값을 썼어요. 같은 날 올린 화면 CSV 광고비는 더하지 않았어요.</p>}
           {selectedSales.tentative && <p className="panel-note">‘주문 기준 잠정’은 수집된 주문입니다. Wing 파일을 올리면 해당 판매방식의 금액과 수량이 Wing 기준으로 바뀝니다.</p>}
           {selectedSales.waiting.length > 0 && <p className="panel-note">{selectedSales.waiting.map((channel) => channelNames[channel]).join(" · ")} 자료 대기.
@@ -164,7 +177,7 @@ export default async function DailyPage({ searchParams }: Props) {
           {selectedSales.needsNewFullReport && <p className="panel-note">이전에 올린 자료에 판매방식별 내역이 없습니다. Wing 전체 판매방식 파일을 다시 올려 주세요.</p>}
           {soldItems.some((item) => (item.cancelAmount ?? 0) !== 0 || (item.cancelQuantity ?? 0) !== 0) && <p className="panel-note">
             취소 반영 여부 확인 전: Wing 파일에 취소 금액이 있어요. 금액은 파일의 매출(원) 그대로이고, 취소가 이미 빠진 값인지는 확인 중이에요.</p>}
-          {soldItems.length > 0 && selectedMargin ? <MarginItems groups={groupByProduct(selectedMargin.rows, sort)}
+          {soldItems.length > 0 && selectedMargin ? <MarginItems groups={groupByProduct(selectedMargin.rows, sort)} ads={adByOption}
             sort={sort} sortHref={(next) => dayHref({ sort: next }, "#daily-items")}
             totals={{ quantity: selectedSales.quantity, revenue: shown(selectedSales.revenue), margin: selectedMargin.margin,
               partial: selectedMargin.partial, tentative: selectedMargin.tentative }} /> : <p className="panel-note">{selectedDay.wingSource === "wing_products"
