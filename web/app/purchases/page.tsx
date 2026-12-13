@@ -2,14 +2,23 @@ import Link from "next/link";
 import StockForm, { StockField } from "@/components/StockForm";
 import { StockHeader, StockSetup } from "@/components/StockHeader";
 import { unitWon, won } from "@/lib/format";
+import { sellingCostOn, sellingCostWon } from "@/lib/selling-costs";
 import { currentStockCost, daysAfter, type Lot } from "@/lib/stock";
+import { appliedRate, RATE_SOURCE_NAMES, skuCostOn } from "@/lib/unit-cost";
+import { loadCostBasis } from "@/lib/supabase/cost-basis";
+import { loadCostRules } from "@/lib/supabase/selling-costs";
 import { todayKst } from "@/lib/supabase/read";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { loadPurchases, loadStock } from "@/lib/supabase/stock";
-import MarginComparison from "./MarginComparison";
+import { deleteFxOverride } from "./fx-actions";
+import FxOverrideForm from "./FxOverrideForm";
+import MarginComparison, { type OptionSelling } from "./MarginComparison";
 import { FinalizePurchase, PurchaseForm } from "./PurchaseForms";
 
 export const dynamic = "force-dynamic";
+
+const FX_DAYS = 14;
+const num = (value: number) => Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 4 });
 
 export default async function PurchasesPage({ searchParams }: {
   searchParams: Promise<{ sku?: string }>;
@@ -23,7 +32,18 @@ export default async function PurchasesPage({ searchParams }: {
   const today = todayKst();
   const weekStart = daysAfter(today, -new Date(today + "T00:00:00Z").getUTCDay());
   const { purchases, rates, namhae } = await loadPurchases(db);
-  const rate = rates.find((r) => r.valid_from <= today && r.valid_to >= today);
+  const fxDays = Array.from({ length: FX_DAYS }, (_, i) => daysAfter(today, -i));
+  const [basis, costRules] = await Promise.all([loadCostBasis(db, fxDays[FX_DAYS - 1]), loadCostRules(db)]);
+  const todayRate = { ...appliedRate(today, basis), today };
+  const selling: Record<string, OptionSelling> = {};
+  for (const option of options) {
+    const cost = sellingCostOn(option.vendor_item_id, today, costRules.rules, costRules.rates);
+    const perUnit = sellingCostWon(0, 1, cost);
+    selling[option.vendor_item_id] = {
+      feePct: cost.feePct, perUnitWon: perUnit.logistics === null ? null : perUnit.logistics + perUnit.packing, from: cost.ruleFrom,
+    };
+  }
+  const average = product ? skuCostOn(product.sku, today, basis.skuCosts) : null;
   const purchasesById = new Map(purchases.map((p) => [p.id, p]));
   const namhaeFreight = new Map<string, { paid: number; drafts: number }>();
   for (const purchase of purchases) {
@@ -52,11 +72,46 @@ export default async function PurchasesPage({ searchParams }: {
     <StockHeader title="매입·환율" href="/purchases" products={products} selected={product?.sku} />
     <section className="panel" aria-labelledby="comparison-title">
       <h2 id="comparison-title">상품별 원가와 마진</h2>
-      {product ? <MarginComparison key={product.sku} options={options.filter((o) => o.sku === product.sku)} rate={rate}
+      {product ? <MarginComparison key={product.sku} options={options.filter((o) => o.sku === product.sku)} rate={todayRate}
+        selling={selling} average={average ? { won: Number(average.unit_cost_won), effectiveFrom: String(average.effective_from).slice(0, 10) } : null}
         actual={{ domestic: currentStockCost(productBalances, allLots, "domestic"), growth: currentStockCost(productBalances, allLots, "growth") }}
         recent={recent ? { id: recent.id, cny: Number(recent.unit_cny), fee: Number(recent.purchase_fee_won) / recent.quantity,
           shipping: (Number(recent.freight_won) + Number(recent.other_won)) / recent.quantity } : undefined} />
         : <p>먼저 <Link href="/inventory">재고의 상품 등록</Link>에서 내부 상품코드를 저장해 주세요.</p>}
+    </section>
+
+    <section className="panel" id="fx-daily" aria-labelledby="fx-title">
+      <h2 id="fx-title">일별 환율 (원/위안)</h2>
+      {!basis.installed ? <p className="panel-note">Supabase SQL Editor에서 cost_basis.sql을 한 번 실행하면 시장 환율이 매일 쌓이고 여기서 확인·수정할 수 있어요.</p> : <>
+        <p className="panel-note">그날 쓰는 환율은 <strong>직접 입력 → 남해운송 주간 환율 → 시장 환율</strong> 순서로 정해요.
+          시장 환율은 PC 프로그램이 매일 가져와요(주말·공휴일은 그 전 영업일 값). 이 환율은 오늘 환율 기준 원가와 재매입 예상에만 쓰고, 이미 확정한 매입 원가는 바뀌지 않아요.</p>
+        <ul className="ledger-list fx-list">{fxDays.map((day) => {
+          const applied = appliedRate(day, basis);
+          const manual = basis.fx.find((r) => r.day === day && r.source === "manual");
+          const market = basis.fx.find((r) => r.day === day && r.source === "market");
+          return <li key={day}>
+            <div>
+              <strong>{day}</strong>
+              <p className="ledger-sub">
+                {applied.source ? RATE_SOURCE_NAMES[applied.source] : "환율 없음"}
+                {applied.source === "market" && applied.rateDay !== day && ` (${applied.rateDay} 값)`}
+                {applied.source === "weekly" && ` (${applied.rateDay} 시작 주)`}
+                {applied.source !== "market" && market && ` · 시장 환율 ${num(market.krw_per_cny)}원`}
+                {market?.provider === "mock" && " · 연습용 가짜 환율"}
+              </p>
+              {manual && <form action={deleteFxOverride}>
+                <input type="hidden" name="day" value={day} />
+                <button type="submit" className="link-button">직접 입력 지우기</button>
+              </form>}
+            </div>
+            <span>{applied.rate === null ? "—" : `${num(applied.rate)}원`}</span>
+          </li>;
+        })}</ul>
+        <details className="stock-details">
+          <summary>환율 직접 입력(그날 환율 고정)</summary>
+          <FxOverrideForm today={today} suggested={todayRate.rate} />
+        </details>
+      </>}
     </section>
 
     <details className="panel stock-details">
@@ -100,6 +155,13 @@ export default async function PurchasesPage({ searchParams }: {
           {order && <p className="panel-note">남해운송 {order.order_no} · {order.shipping_amount === null ? "운임 미확정" : won(Number(order.shipping_amount))}
             {order.shipping_payment_status === "Y" ? " · 결제 완료" : ""}
             {!p.finalized_at && freightBalance !== null && ` · 배분 가능액 ${won(freightBalance)}`}</p>}
+          {p.finalized_at && (() => {
+            const day = new Date(Date.parse(p.finalized_at) + 9 * 3_600_000).toISOString().slice(0, 10);
+            const avg = skuCostOn(product.sku, day, basis.skuCosts);
+            return avg && String(avg.effective_from).slice(0, 10) === day ? <p className="panel-note">
+              {day}에 원가 확정 → 이날 판매부터 {product.sku} 매입 평균 원가 {unitWon(Math.round(Number(avg.unit_cost_won)))} 적용
+            </p> : null;
+          })()}
           {p.finalized_at && <p className="panel-note">2차 결제 {p.second_paid_on} · 운임 {won(Number(p.freight_won))}
             {" · "}기타 입고비 {won(Number(p.other_won))} · {p.freight_basis === "value" ? "상품가 비례" : "수량 비례"}</p>}
           <div className="stock-table-wrap">

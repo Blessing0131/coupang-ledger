@@ -3,6 +3,7 @@ import StockForm, { StockField } from "@/components/StockForm";
 import { StockHeader, StockSetup } from "@/components/StockHeader";
 import { LOCATION_NAMES, MOVEMENT_NAMES, stockSummary, type Location } from "@/lib/stock";
 import { supabaseEnabled } from "@/lib/supabase/server";
+import { GRADE_NAMES, GRADES } from "@/lib/unit-cost";
 import { loadStock, loadStockActivity } from "@/lib/supabase/stock";
 import { LocationMove, ReceiveReturn, SaleIssue } from "./InventoryForms";
 
@@ -50,7 +51,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           </tr>)}</tbody>
         </table>
       </div>
-      {linked.length > 0 && <p className="panel-note">연결한 옵션 {linked.map((o) => `${o.vendor_item_id} (${o.channel === "growth" ? "로켓그로스" : "판매자 배송"})`).join(", ")}</p>}
+      {linked.length > 0 && <p className="panel-note">연결한 옵션 {linked.map((o) => `${o.vendor_item_id} (${o.channel === "growth" ? "로켓그로스" : "판매자 배송"}`
+        + `${o.grade ? ` · ${GRADE_NAMES[o.grade]}` : ""})`).join(", ")}</p>}
     </section>}
 
     <details className="panel stock-details" open={!product}>
@@ -73,10 +75,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <div className="stock-grid">
             <StockField label="쿠팡 옵션 ID"><input name="vendor_item_id" pattern="[0-9]{1,30}" inputMode="numeric" required /></StockField>
             <StockField label="판매방식"><select name="channel"><option value="domestic">판매자 배송</option><option value="growth">로켓그로스</option></select></StockField>
+            <StockField label="등급 (반품 재판매)"><select name="grade" defaultValue="new">
+              {GRADES.map((grade) => <option key={grade} value={grade}>{GRADE_NAMES[grade]}</option>)}
+            </select></StockField>
             <StockField label="비교용 판매가 (원, 선택)"><input name="price" type="number" min={1} /></StockField>
-            <StockField label="플랫폼 비용률 (%)"><input name="fee" type="number" min={0} max={100} step="0.0001" defaultValue={0} required /></StockField>
-            <StockField label="판매 배송비 (원)"><input name="selling_cost" type="number" min={0} defaultValue={0} required /></StockField>
           </div>
+          <p className="panel-note">로켓그로스 반품 재판매 옵션(최상·상·중·하)도 같은 재고 상품에 연결하고 등급을 골라 주세요. 같은 상품의 매입 평균 원가를 함께 써요.
+            수수료율·물류비는 <Link href="/costs">판매비용</Link> 화면에서 넣어요. 이미 연결한 옵션 ID를 다시 넣으면 판매방식·등급이 바뀌어요.</p>
         </StockForm>
       </details>
       <details className="panel stock-details">

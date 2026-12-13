@@ -1,5 +1,7 @@
 import { attentionItems, type AttentionInput } from "@/lib/attention";
 import { sellingCostOn, type CostRule, type FeeRate } from "@/lib/selling-costs";
+import { appliedRate, unitCostOn } from "@/lib/unit-cost";
+import { loadCostBasis } from "@/lib/supabase/cost-basis";
 import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 
@@ -45,6 +47,7 @@ export async function loadAttention() {
     db.from("product_costs").select("vendor_item_id").order("vendor_item_id").range(from, to));
   const stockOptions = await db.from("stock_options").select("vendor_item_id");
   let stock: AttentionInput["stock"] = null;
+  let linkedWithCost: string[] | null = null;
   if (!missingRelation(stockOptions.error)) {
     if (stockOptions.error) throw stockOptions.error;
     const [purchases, rate] = await Promise.all([
@@ -53,11 +56,23 @@ export async function loadAttention() {
     ]);
     if (purchases.error) throw purchases.error;
     if (rate.error) throw rate.error;
+    const basis = await loadCostBasis(db, shift(today, -1));
     stock = {
       purchases: purchases.data.length,
       unfinalizedPurchases: purchases.data.filter((p) => !p.finalized_at).length,
       rateCoversToday: rate.data.length > 0,
+      appliedRateRecent: basis.installed
+        ? appliedRate(today, basis).rate !== null || appliedRate(shift(today, -1), basis).rate !== null : null,
     };
+    if (basis.installed) {
+      // 재고 상품에 연결만 하고 확정 매입도 직접 입력 원가도 없는 옵션은 '원가 없음'으로 알린다.
+      // 원가 확정을 기다리는 매입이 있는 상품은 위 '원가 확정 대기' 알림으로 충분하므로 제외한다.
+      const lots = await db.from("stock_lots").select("sku,purchase_id").not("purchase_id", "is", null).limit(5000);
+      if (lots.error) throw lots.error;
+      const purchased = new Set((lots.data ?? []).map((l) => l.sku));
+      linkedWithCost = basis.options.filter((o) => purchased.has(o.sku)
+        || unitCostOn(o.vendor_item_id, today, basis).won !== null).map((o) => o.vendor_item_id);
+    }
   }
 
   return attentionItems({
@@ -66,7 +81,8 @@ export async function loadAttention() {
     dailyReports: reports.error ? null : reports.data ?? [],
     soldOptions,
     missingSellingCost,
-    optionsWithCost: [...costs.map((c) => c.vendor_item_id), ...(stockOptions.data ?? []).map((o) => o.vendor_item_id)],
+    optionsWithCost: [...costs.map((c) => c.vendor_item_id),
+      ...(linkedWithCost ?? (stockOptions.data ?? []).map((o) => o.vendor_item_id))],
     stock,
     keyExpiresOn: value("key_expires_on"),
   });
