@@ -51,7 +51,7 @@ export default async function CostsPage() {
           <li><strong>수수료율</strong>은 쿠팡 매출내역 자료에서 옵션별로 자동으로 가져와요(구매확정된 판매가 있어야 들어와요). 다르면 직접 고칠 수 있어요.</li>
           <li><strong>로켓그로스 입출고비·배송비</strong>는 쿠팡이 API로 주지 않아요. Wing → 정산 → 로켓그로스 정산현황 → 로켓그로스 수수료 &amp; 비용 가이드의 입출고/배송 비용 계산기에서 확인해 넣어 주세요. 반품 재판매 등급(최상·상·중·하) 옵션도 옵션마다 따로 넣어요.</li>
           <li><strong>판매자배송 택배비</strong>는 실제 택배 계약 금액을 넣어 주세요.</li>
-          <li><strong>개당 원가</strong>는 옵션을 재고 상품에 연결하고 매입 원가를 확정하면 <strong>매입 평균</strong>을 자동으로 써요(확정한 날 판매부터). 그 전에는 직접 넣은 원가를 써요. 중국 매입 상품은 <strong>오늘 환율 기준 원가</strong>도 함께 보여 줘요.</li>
+          <li><strong>개당 원가</strong>는 옵션을 재고 상품에 연결하고 매입 원가를 확정하면 <strong>매입 평균</strong>(확정된 매입 전체의 평균 원가, 판매로 줄어든 재고는 빼지 않음)을 자동으로 써요(확정한 날 판매부터). 그 전에는 직접 넣은 원가를 써요. 중국 매입 상품은 <strong>오늘 환율 기준 원가</strong>도 함께 보여 줘요.</li>
           <li>옵션이 많으면 아래 <strong>붙여넣기 일괄 입력</strong>으로 엑셀 표를 한 번에 넣을 수 있어요.</li>
         </ul>
         <p className={pendingCount ? "costs-summary warn" : "costs-summary"}>
@@ -63,7 +63,7 @@ export default async function CostsPage() {
 
       <details className="panel bulk-panel" id="bulk-paste">
         <summary><strong>붙여넣기 일괄 입력</strong> <span className="cost-card-meta">엑셀에서 여러 옵션을 한 번에</span></summary>
-        <BulkPaste knownIds={knownIds} today={today} />
+        <BulkPaste knownIds={knownIds} today={today} rules={rules} costs={basis.manualCosts} />
       </details>
 
       {rows.map(({ option, cost, history, unit, fxCost, pending }) => {

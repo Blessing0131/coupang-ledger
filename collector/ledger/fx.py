@@ -2,7 +2,7 @@
 
 - 출처: Frankfurter(유럽중앙은행 공시 환율, 키 없음, 무료). 받기만 하고 장부 데이터는 보내지 않는다.
 - 영업일 값만 있다. 주말·공휴일은 화면이 그 전 영업일 값을 쓴다(web/lib/unit-cost.ts).
-- 처음에는 최근 30일을 한 번에 받고, 그다음부터는 마지막으로 받은 날 며칠 전부터 다시 받는다.
+- 하루 한 번만 묻는다. 처음에는 최근 30일을 한 번에 받고, 그다음부터는 마지막으로 받은 날 며칠 전부터 다시 받는다.
 - 사이트가 멈춰도 수집은 실패로 두지 않는다(기록만 남김). 사용자는 장부 화면에서 직접 넣을 수 있다.
 - 연습 모드는 인터넷에 연결하지 않고 190~200원 사이의 가짜 환율을 만든다.
 - 장부 서버의 fx_daily 에는 source='market' 으로만 올린다. 사용자가 직접 넣은 'manual' 줄은 건드리지 않는다.
@@ -83,7 +83,10 @@ def mock_rates(start: date, end: date) -> dict[str, float]:
 
 
 def collect_fx(store: Store, today: date, mode: str, opener: Opener | None = None) -> tuple[int, str | None]:
-    """환율을 가져와 이 PC 장부에 저장한다. (저장한 날 수, 오류 문장)을 돌려주고 예외는 올리지 않는다."""
+    """환율을 가져와 이 PC 장부에 저장한다. (저장한 날 수, 오류 문장)을 돌려주고 예외는 올리지 않는다.
+    수집은 30분마다 돌지만 환율 사이트에는 하루 한 번만 묻는다(그날 이미 받았으면 건너뜀, 실패했으면 다음 수집 때 다시)."""
+    if store.get_state(f"fx_fetched_on:{mode}") == today.isoformat():
+        return 0, None
     latest = store.conn.execute(
         "SELECT max(day) FROM fx_daily WHERE provider = ?", ("mock" if mode == "mock" else "frankfurter",)).fetchone()[0]
     start = today - timedelta(days=BACKFILL_DAYS)
@@ -101,4 +104,5 @@ def collect_fx(store: Store, today: date, mode: str, opener: Opener | None = Non
         return 0, message
     saved = store.record_fx(rates, provider, stamp)
     store.set_state("last_fx_error", "", stamp)
+    store.set_state(f"fx_fetched_on:{mode}", today.isoformat(), stamp)
     return saved, None

@@ -36,7 +36,7 @@
 
 - 반영 방식: 단계별 브랜치 + PR. 기준 저장소는 개발자 저장소 `Blessing0131/coupang-ledger`, 친구 포크는 Sync fork로 받는다(친구 포크 main은 Cloudflare 자동 배포).
 - D1 부가세: 화면 금액은 모두 **부가세 포함**, 화면에서 **부가세 제외로도 볼 수 있게** 전환 제공.
-- D2 원가: 기본은 **확정 매입 이동평균**. 함께 **'오늘 환율 기준 원가'**(위안 단가 × 그날 환율 + 수수료·운임)를 보여 준다. 중국 수입 상품은 환율에 따라 원화 원가가 매일 달라지기 때문.
+- D2 원가: 기본은 **확정 매입 이동평균**(구현: 확정된 매입 전체의 평균 원가, 판매로 줄어든 재고는 빼지 않음). 함께 **'오늘 환율 기준 원가'**(위안 단가 × 그날 환율 + 수수료·운임)를 보여 준다. 중국 수입 상품은 환율에 따라 원화 원가가 매일 달라지기 때문.
 - 일별 환율: **시장 환율 자동 수집 + 남해운송 주간 적용환율이 있으면 우선**, 사용자가 확인하고 수정할 수 있게.
 - 범위: 단계 0~7 전부.
 - 개발자 검토 기능: 쿠팡 API 키가 없는 개발자가 더미 데이터로 모든 화면과 업로드·계산 흐름을 확인하는 모드(로켓그로스 포함).
@@ -77,9 +77,9 @@
 
 **완료 (2026-12-13, 브랜치 `stage1-4-cost-basis`)**
 
-- `supabase/cost_basis.sql`(inventory.sql·selling_costs.sql 다음에 실행): `stock_options.grade`(new·best·good·fair·poor)와 `stock_link_option` RPC(예전 `stock_save_option`도 그대로 동작), 옛 `platform_fee_pct`·`selling_cost_won`을 `option_cost_rules` 2000-01-01 줄로 옮김(규칙이 없는 옵션만, 둘 다 0이면 기본값으로 보고 건너뜀, 0인 칸은 비움), `sku_unit_costs` 뷰, `fx_daily` 표와 `fx_applied_rates` 함수.
+- `supabase/cost_basis.sql`(inventory.sql·selling_costs.sql 다음에 실행): `stock_options.grade`(new·best·good·fair·poor)와 `stock_link_option` RPC(예전 `stock_save_option`도 그대로 동작), 옛 `selling_cost_won`→물류비, `platform_fee_pct`÷1.1→수수료율(부가세 포함 비율이었으므로, 쿠팡 수수료율이 있는 옵션은 제외)을 `option_cost_rules` 2000-01-01 줄로 한 번만 옮김(`app_state` 'migrated_stock_option_costs' 표시, 규칙이 없는 옵션만, 0인 칸은 비움), `sku_unit_costs` 뷰, `fx_daily` 표와 `fx_applied_rates` 함수.
 - 계산: `unitCostOn`·`appliedRate`·`fxUnitCost`는 `web/lib/margin.ts` 대신 `web/lib/unit-cost.ts`에 두었다(다른 파일을 가져오지 않음). `itemMargin`은 단계 2에서 이 파일과 `selling-costs.ts`를 묶어 만든다.
-- 화면: `/costs` 원가 출처(매입 평균·직접 입력)·오늘 환율 기준 원가·등급, **붙여넣기 일괄 입력**(`web/lib/bulk-costs.ts`, 찾음·모르는 옵션·값 오류 → 적용 시작일 골라 저장, 빈칸은 그날 적용 값 유지, 다시 붙여도 중복 없음). `/inventory` 옵션 연결에 등급.
+- 화면: `/costs` 원가 출처(매입 평균·직접 입력)·오늘 환율 기준 원가·등급, **붙여넣기 일괄 입력**(`web/lib/bulk-costs.ts`, 찾음·모르는 옵션·값 오류 → 적용 시작일 골라 저장. '모든 기간'은 넣은 칸을 이후 날짜 기록에도 함께 넣음. 빈칸은 적용 중인 값 유지, 다시 붙여도 중복 없음). `/inventory` 옵션 연결에 등급.
 - 테스트: `web/tests/cost-basis.test.ts`(PGlite), `web/tests/unit-cost.test.ts`.
 
 **원래 계획** (위 구현으로 끝난 항목. 표 이름은 `option_cost_rules`):
@@ -136,8 +136,8 @@ DB (새 SQL 파일, README에 실행 순서 추가):
 
 **완료 (2026-12-13)**
 
-- D2 원가 기준: 확정 매입 이동평균(`sku_unit_costs`, 원가 확정한 서울 날짜부터 적용) → 없으면 직접 입력 원가 → 없으면 대기.
-- 일별 환율: 수집기 `collector/ledger/fx.py`가 Frankfurter(`api.frankfurter.dev`, 키 없음)에서 위안→원 시장 환율을 매일(처음 30일) 가져와 `fx_daily`(source `market`)에 올림. 사이트가 멈춰도 수집은 계속(기록만). 연습 모드는 190~200원 가짜 값. 우선순위 직접 입력 > 남해운송 주간 > 시장 환율(주말·공휴일은 7일 안 이전 영업일). 수집기는 `manual` 줄을 건드리지 못한다(RLS + 다른 기본 키).
+- D2 원가 기준: 확정된 매입 전체의 평균 원가(판매로 줄어든 재고는 빼지 않음, `sku_unit_costs`, 원가 확정한 서울 날짜부터 적용) → 없으면 직접 입력 원가 → 없으면 대기. '오늘 환율 기준 원가'는 가장 최근 확정 매입 한 건(같은 상품 여러 줄은 수량 가중 평균)의 위안 단가를 쓴다.
+- 일별 환율: 수집기 `collector/ledger/fx.py`가 Frankfurter(`api.frankfurter.dev`, 키 없음)에서 위안→원 시장 환율을 하루 한 번(처음 30일) 가져와 `fx_daily`(source `market`)에 올림. 사이트가 멈춰도 수집은 계속(기록만). 연습 모드는 190~200원 가짜 값. 우선순위 직접 입력 > 남해운송 주간 > 시장 환율(주말·공휴일은 7일 안 이전 영업일). 수집기는 `manual` 줄을 건드리지 못한다(RLS + 다른 기본 키).
 - `/purchases`: 일별 환율 칸(최근 14일, 하루 고정·지우기), 마진 비교가 판매비용 이력(`sellingCostOn`, 부가세 포함)·등급·확정 매입 평균·오늘 적용 환율을 씀, 원가 확정 카드에 "이날 판매부터 매입 평균 n원 적용" 표시.
 - 알림: 매입이 있는데 오늘·어제 적용 환율이 없으면 '오늘 적용 환율이 없어요', cost_basis.sql 미설치 안내.
 

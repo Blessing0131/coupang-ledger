@@ -72,3 +72,11 @@ test("cost_basis.sql 실행 전이면 설치 안내를 긴급으로 보여 준�
     stock: { unfinalizedPurchases: 0, purchases: 1, rateCoversToday: true, appliedRateRecent: null } });
   assert.deepEqual(items.map((i) => [i.key, i.level]), [["setup-cost-basis", "urgent"]]);
 });
+
+test("매입이 없어도 재고에 옵션을 연결했으면 cost_basis.sql 설치를 안내한다", () => {
+  const filled = { dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")] };
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, linkedOptions: 3, rateCoversToday: false,
+    appliedRateRecent: null } }), ["setup-cost-basis"]);
+  assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, linkedOptions: 0, rateCoversToday: false,
+    appliedRateRecent: null } }), []);
+});

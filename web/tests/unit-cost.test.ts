@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appliedRate, fxUnitCost, unitCostOn, type CostContext, type SkuUnitCost } from "../lib/unit-cost.ts";
-import { ALL_PERIODS, bulkRule, parseBulkCosts } from "../lib/bulk-costs.ts";
+import { ALL_PERIODS, bulkCostRows, bulkRule, bulkRuleRows, laterRecordCount, parseBulkCosts } from "../lib/bulk-costs.ts";
+import { ruleOn } from "../lib/selling-costs.ts";
 
 const avg = (from: string, won: number, patch: Partial<SkuUnitCost> = {}): SkuUnitCost => ({
   sku: "BAG", effective_from: from, unit_cost_won: won, total_quantity: 10,
@@ -112,4 +113,47 @@ test("붙여넣기: 빈칸은 그날 적용 중인 값을 이어 쓰고, 다시 
   assert.equal(bulkRule(onlyCost, existing, ALL_PERIODS, true), null, "원가만 있으면 판매비용 규칙은 건드리지 않음");
   const feeOnly = bulkRule(parseBulkCosts("222\t7.5", ["222"]).rows[0], existing, ALL_PERIODS, true)!;
   assert.deepEqual([feeOnly.fee_pct, feeOnly.logistics_won, feeOnly.vat_excluded, feeOnly.memo], [7.5, 2000, false, "처음 입력"]);
+});
+
+test("붙여넣기 '모든 기간': 이후 날짜 규칙에도 넣은 칸이 들어가 오늘 값이 바뀌고, 빈칸은 오늘 값을 지킨다", () => {
+  // 리뷰에서 재현한 경우: 6/1부터 물류비 2600(수수료 8%, 포장 300)인 옵션에 물류비 3,000원만 '모든 기간'으로 붙임
+  const rules = [{ vendor_item_id: "111", effective_from: "2026-06-01", fee_pct: 8, logistics_won: 2600, packing_won: 300,
+    vat_excluded: true, memo: "6월 인상" }];
+  const [row] = parseBulkCosts("111\t\t3,000원", ["111"]).rows;
+  const saved = bulkRuleRows(row, rules, ALL_PERIODS, false, "2026-12-13");
+  assert.deepEqual(saved.map((r) => [r.effective_from, r.fee_pct, r.logistics_won, r.packing_won, r.vat_excluded, r.memo]), [
+    [ALL_PERIODS, 8, 3000, 300, false, "붙여넣기 일괄 입력"],
+    ["2026-06-01", 8, 3000, 300, false, "6월 인상"],
+  ]);
+  const after = [...saved];
+  const today = ruleOn(after.map((r) => ({ ...r })), "111", "2026-12-13")!;
+  assert.deepEqual([today.fee_pct, today.logistics_won, today.packing_won], [8, 3000, 300]);
+  assert.equal(laterRecordCount(row, rules, [], ALL_PERIODS, "2026-12-13", false), 1);
+  assert.equal(laterRecordCount(row, after, [], ALL_PERIODS, "2026-12-13", false), 0, "다시 붙이면 바뀔 이후 기록 없음");
+  assert.deepEqual(bulkRuleRows(row, after, ALL_PERIODS, false, "2026-12-13").slice(1), [], "다시 붙여도 같은 줄");
+  // 날짜를 고르면 그 날짜 줄 하나만, 빈칸은 그 날짜에 적용 중인 값
+  const dated = bulkRuleRows(row, rules, "2026-12-01", false, "2026-12-13");
+  assert.deepEqual(dated.map((r) => [r.effective_from, r.fee_pct, r.logistics_won, r.packing_won]), [["2026-12-01", 8, 3000, 300]]);
+  assert.equal(laterRecordCount(row, rules, [], "2026-12-01", "2026-12-13"), 0);
+});
+
+test("붙여넣기 '모든 기간' 원가: 이후에 넣어 둔 원가도 같은 값으로 바꾼다", () => {
+  const costs = [{ vendor_item_id: "111", unit_cost: 7000, effective_from: ALL_PERIODS },
+    { vendor_item_id: "111", unit_cost: 7500, effective_from: "2026-09-01" },
+    { vendor_item_id: "222", unit_cost: 1000, effective_from: "2026-09-01" }];
+  const [row] = parseBulkCosts("111\t\t\t\t7,200", ["111"]).rows;
+  assert.deepEqual(bulkCostRows(row, costs, ALL_PERIODS), [
+    { vendor_item_id: "111", unit_cost: 7200, effective_from: ALL_PERIODS },
+    { vendor_item_id: "111", unit_cost: 7200, effective_from: "2026-09-01" },
+  ]);
+  assert.deepEqual(bulkCostRows(row, costs, "2026-12-01"), [{ vendor_item_id: "111", unit_cost: 7200, effective_from: "2026-12-01" }]);
+  assert.equal(laterRecordCount(row, [], costs, ALL_PERIODS, "2026-12-13"), 1);
+  assert.equal(bulkRule(row, [], ALL_PERIODS, true), null);
+});
+
+test("붙여넣기: 0.11 처럼 비율로 적은 수수료율은 값 오류", () => {
+  const rows = parseBulkCosts("111\t0.11\n222\t0\t2600\n333\t.5", ["111", "222", "333"]).rows;
+  assert.deepEqual(rows.map((r) => r.status), ["invalid", "found", "invalid"]);
+  assert.match(rows[0].problem!, /수수료율은 % 숫자로 적어요 \(예: 10\.8\)/);
+  assert.equal(rows[1].feePct, 0);
 });

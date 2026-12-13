@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { signedInClient } from "@/lib/supabase/server";
-import { ALL_PERIODS, bulkRule, parseBulkCosts } from "@/lib/bulk-costs";
+import { ALL_PERIODS, bulkCostRows, bulkRuleRows, parseBulkCosts, type UnitCostRow } from "@/lib/bulk-costs";
 import type { CostRule } from "@/lib/selling-costs";
-import { fetchAll, missingRelation } from "@/lib/supabase/read";
+import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
 import { knownOptionIds } from "@/lib/supabase/selling-costs";
 
 export type RuleState = { ok: boolean; message: string } | null;
@@ -85,20 +85,27 @@ export async function saveBulkCosts(_prev: BulkState, form: FormData): Promise<B
   if (!found.length) return { ok: false, message: "저장할 수 있는 줄이 없어요. 표의 '모르는 옵션'·'값 오류'를 확인해 주세요." };
 
   let rules: CostRule[];
+  let costs: UnitCostRow[];
   try {
-    rules = await fetchAll<CostRule>((a, b) => db.from("option_cost_rules")
-      .select("vendor_item_id,effective_from,fee_pct,logistics_won,packing_won,vat_excluded,memo")
-      .order("vendor_item_id").order("effective_from").range(a, b));
+    [rules, costs] = await Promise.all([
+      fetchAll<CostRule>((a, b) => db.from("option_cost_rules")
+        .select("vendor_item_id,effective_from,fee_pct,logistics_won,packing_won,vat_excluded,memo")
+        .order("vendor_item_id").order("effective_from").range(a, b)),
+      fetchAll<UnitCostRow>((a, b) => db.from("product_costs").select("vendor_item_id,unit_cost,effective_from")
+        .order("vendor_item_id").order("effective_from").range(a, b)),
+    ]);
   } catch (error) {
     return { ok: false, message: missingRelation(error)
       ? "장부 서버에 판매비용 표가 없어요. Supabase SQL Editor에서 selling_costs.sql을 실행해 주세요."
       : "저장하지 못했어요. 다시 시도해 주세요." };
   }
+  const today = todayKst();
   const savedAt = new Date().toISOString();
-  const ruleRows = found.map((r) => bulkRule(r, rules, from, vatExcluded)).filter((r) => r !== null)
-    .map((r) => ({ ...r, saved_at: savedAt }));
-  const costRows = found.filter((r) => r.unitCost !== null)
-    .map((r) => ({ vendor_item_id: r.vendorItemId, unit_cost: r.unitCost!, effective_from: from }));
+  const ruleRows = found.flatMap((r) => bulkRuleRows(r, rules, from, vatExcluded, today)).map((r) => ({ ...r, saved_at: savedAt }));
+  const costRows = found.flatMap((r) => bulkCostRows(r, costs, from));
+  const ruleOptions = new Set(ruleRows.map((r) => r.vendor_item_id)).size;
+  const costOptions = new Set(costRows.map((r) => r.vendor_item_id)).size;
+  const later = ruleRows.filter((r) => r.effective_from !== from).length + costRows.filter((r) => r.effective_from !== from).length;
 
   if (ruleRows.length) {
     const { error } = await db.from("option_cost_rules").upsert(ruleRows, { onConflict: "vendor_item_id,effective_from" });
@@ -106,7 +113,7 @@ export async function saveBulkCosts(_prev: BulkState, form: FormData): Promise<B
   }
   if (costRows.length) {
     const { error } = await db.from("product_costs").upsert(costRows, { onConflict: "vendor_item_id,effective_from" });
-    if (error) return { ok: false, message: `판매비용 ${ruleRows.length}줄은 저장했지만 원가를 저장하지 못했어요. 같은 내용으로 다시 눌러 주세요.` };
+    if (error) return { ok: false, message: `판매비용 ${ruleOptions}개는 저장했지만 원가를 저장하지 못했어요. 같은 내용으로 다시 눌러 주세요.` };
   }
   revalidatePath("/costs");
   revalidatePath("/daily");
@@ -114,7 +121,8 @@ export async function saveBulkCosts(_prev: BulkState, form: FormData): Promise<B
   return {
     ok: true,
     message: `${found.length}개 옵션을 ${from === ALL_PERIODS ? "모든 기간" : `${from}부터`}에 적용했어요 `
-      + `(판매비용 ${ruleRows.length}개, 원가 ${costRows.length}개).`
+      + `(판매비용 ${ruleOptions}개, 원가 ${costOptions}개).`
+      + (later ? ` 이후 기록 ${later}개도 같은 값으로 바꿨어요.` : "")
       + (skipped ? ` 모르는 옵션·값 오류 ${skipped}줄은 건너뛰었어요.` : ""),
   };
 }

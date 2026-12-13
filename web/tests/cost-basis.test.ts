@@ -29,22 +29,35 @@ test("cost_basis.sql: 등급·비용 옮기기·매입 평균 원가·일별 환
   await rpc("stock_save_option", "1002", "BAG", "growth", 20000, 0, 2600);        // 수수료 0 → 비움(쿠팡 값)
   await rpc("stock_save_option", "1003", "BAG", "growth", 18000, 0, 0);           // 기본값 → 옮기지 않음
   await rpc("stock_save_option", "1004", "BAG", "domestic", 20000, 11, 2500);     // 이미 규칙 있음 → 그대로
+  await rpc("stock_save_option", "1007", "BAG", "domestic", 20000, 11, 2800);     // 쿠팡 수수료율 있음 → 물류비만
   await db.exec(`insert into option_cost_rules (vendor_item_id, effective_from, fee_pct, logistics_won) values ('1004', '2026-01-01', 9, 1000)`);
   await db.exec("reset role");
+  await db.exec(`insert into option_fee_rates values ('1007', 10.8, '2026-11-01', '2026-11-30', 'api', now())`);
 
   await t.test("두 번 실행해도 안전하고 기존 비용은 판매비용 이력 첫 줄로 한 번만 옮긴다", async () => {
     await db.exec(sql("cost_basis"));
     await db.exec(sql("cost_basis"));
     const rules = await db.query<{ vendor_item_id: string; effective_from: string; fee_pct: string | null; logistics_won: string | null; vat_excluded: boolean }>(
       "select vendor_item_id, effective_from::text, fee_pct, logistics_won, vat_excluded from option_cost_rules order by 1, 2");
-    assert.deepEqual(rules.rows.map((r) => [r.vendor_item_id, r.effective_from, r.fee_pct === null ? null : Number(r.fee_pct),
-      r.logistics_won === null ? null : Number(r.logistics_won), r.vat_excluded]), [
-      ["1001", "2000-01-01", 10.8, 3000, false],
+    const shape = (rows: typeof rules.rows) => rows.map((r) => [r.vendor_item_id, r.effective_from,
+      r.fee_pct === null ? null : Number(r.fee_pct), r.logistics_won === null ? null : Number(r.logistics_won), r.vat_excluded]);
+    // 옛 비용률은 부가세 포함 비율 → ÷1.1 (10.8 → 9.82). 쿠팡 수수료율이 있는 옵션(1007)은 수수료를 옮기지 않음.
+    assert.deepEqual(shape(rules.rows), [
+      ["1001", "2000-01-01", 9.82, 3000, false],
       ["1002", "2000-01-01", null, 2600, false],
       ["1004", "2026-01-01", 9, 1000, true],
+      ["1007", "2000-01-01", null, 2800, false],
     ]);
+    const memo = await db.query<{ memo: string }>("select memo from option_cost_rules where vendor_item_id = '1001'");
+    assert.equal(memo.rows[0].memo, "재고 화면에서 옮긴 값");
+    // 옮긴 줄을 지우고 SQL을 다시 실행해도 되살아나지 않는다(한 번만 옮김).
+    await db.exec("delete from option_cost_rules where vendor_item_id = '1001'");
+    await db.exec(sql("cost_basis"));
+    const again = await db.query<{ vendor_item_id: string }>("select vendor_item_id from option_cost_rules where vendor_item_id = '1001'");
+    assert.equal(again.rows.length, 0);
+    assert.equal((await db.query("select 1 from app_state where key = 'migrated_stock_option_costs'")).rows.length, 1);
     const grades = await db.query<{ grade: string }>("select grade from stock_options order by vendor_item_id");
-    assert.deepEqual(grades.rows.map((r) => r.grade), ["new", "new", "new", "new"]);
+    assert.deepEqual(grades.rows.map((r) => r.grade), ["new", "new", "new", "new", "new"]);
   });
 
   await t.test("옵션 연결에 등급을 저장하고 예전 저장 함수도 등급을 지우지 않는다", async () => {
@@ -84,6 +97,23 @@ test("cost_basis.sql: 등급·비용 옮기기·매입 평균 원가·일별 환
       ["2026-11-06", 10, 4300, 20, 100, 200, 200],
       ["2026-11-25", 40, (43000 + 135000) / 40, 22, 100, 220, 190],
     ]);
+    await db.exec("reset role");
+  });
+
+  await t.test("sku_unit_costs: 최근 매입에 같은 상품이 여러 줄이면 그 매입 전체로 가중 평균", async () => {
+    await signedIn();
+    const third = randomUUID();
+    // 같은 상품 BAG 두 줄: 10개 × 20위안, 30개 × 24위안 → 평균 23위안. 상품 92000 + 수수료 4000, 운임 4000 → 줄별 수량 배분
+    await rpc("stock_create_purchase", third, "공급처", "2026-12-05", null, null, "2026-12-05", "100", 92000, 4000,
+      JSON.stringify([{ sku: "BAG", quantity: 10, unit_cny: "20" }, { sku: "BAG", quantity: 30, unit_cny: "24" }]));
+    await rpc("stock_finalize_purchase", third, "2026-12-06", 4000, 0, "quantity");
+    await db.exec("reset role");
+    await db.query("update purchase_orders set finalized_at = $2 where id = $1", [third, "2026-12-06T03:00:00Z"]);
+    await signedIn();
+    const row = (await db.query<Record<string, string>>(
+      "select total_quantity, latest_unit_cny, latest_fee_per_unit, latest_freight_per_unit, latest_purchase_rate from sku_unit_costs where effective_from = '2026-12-06'")).rows[0];
+    assert.deepEqual([Number(row.total_quantity), Number(row.latest_unit_cny), Number(row.latest_fee_per_unit),
+      Number(row.latest_freight_per_unit), Number(row.latest_purchase_rate)], [80, 23, 100, 100, 100]);
     await db.exec("reset role");
   });
 

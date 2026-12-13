@@ -34,6 +34,8 @@ export type AttentionInput = {
   /** 매입·재고 표가 없으면 null */
   stock: {
     unfinalizedPurchases: number; purchases: number; rateCoversToday: boolean;
+    /** 재고 상품에 연결한 쿠팡 옵션 수(생략하면 0으로 봄) */
+    linkedOptions?: number;
     /** 오늘이나 어제 적용 환율(직접 입력·남해운송 주간·시장 환율)이 있는지. cost_basis.sql 실행 전이면 null, 확인 안 했으면 생략 */
     appliedRateRecent?: boolean | null;
   } | null;
@@ -142,7 +144,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       });
     }
     const fxMissing = input.stock.purchases > 0 && input.stock.appliedRateRecent === false;
-    if (input.stock.purchases > 0 && input.stock.appliedRateRecent === null) {
+    if ((input.stock.purchases > 0 || (input.stock.linkedOptions ?? 0) > 0) && input.stock.appliedRateRecent === null) {
       items.push({
         key: "setup-cost-basis", level: "urgent", title: "원가 기준·일별 환율 표가 아직 없어요",
         detail: "Supabase SQL Editor에서 cost_basis.sql을 한 번 실행해 주세요. 매입 평균 원가와 일별 환율이 계산돼요.",

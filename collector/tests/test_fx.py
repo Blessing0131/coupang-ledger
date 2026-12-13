@@ -13,7 +13,8 @@ from unittest.mock import patch
 from ledger.alerts import MemoryNotifier
 from ledger.config import Config
 from ledger.fx import FX_HOST, collect_fx, mock_rates, parse_rates, range_url
-from ledger.jobs import run_collection
+from ledger.jobs import push_fx_safely, run_collection, sync_with_supabase
+from ledger.runner import RunResult
 from ledger.mock_coupang import MockCoupangClient
 from ledger.store import Store
 from ledger.supabase_sync import SupabaseError, SupabaseSync
@@ -115,7 +116,48 @@ class CollectTest(unittest.TestCase):
             self.assertEqual(result.status, "success")
 
 
+class OncePerDayTest(unittest.TestCase):
+    def test_site_is_asked_once_a_day_and_retried_after_a_failure(self):
+        store = fresh_store()
+
+        def down(url, timeout):
+            raise urllib.error.URLError("blocked")
+
+        collect_fx(store, TODAY, "live", down)
+        ok = frankfurter({"2026-12-11": 196.5})
+        self.assertEqual(collect_fx(store, TODAY, "live", ok), (1, None), "실패한 날은 다음 수집 때 다시 물음")
+
+        def forbidden(url, timeout):
+            raise AssertionError("같은 날 두 번 묻지 않음")
+
+        self.assertEqual(collect_fx(store, TODAY, "live", forbidden), (0, None))
+        self.assertEqual(collect_fx(store, date(2026, 12, 14), "live", frankfurter({"2026-12-14": 197.0}))[0], 1)
+
+
 class PushTest(unittest.TestCase):
+    def test_fx_upload_error_does_not_block_the_rest_of_the_sync(self):
+        store = fresh_store()
+        collect_fx(store, TODAY, "mock")
+        calls = []
+
+        def rest(method, path, params, body, headers):
+            calls.append((method, path))
+            if path == "fx_daily":
+                raise SupabaseError("Supabase 500: boom")
+            return []
+
+        self.assertEqual(push_fx_safely(SupabaseSync(rest), store), 0)
+        self.assertIn("올리지 못했어요", store.get_state("last_fx_error"))
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = Config(db_path=str(Path(folder) / "x.sqlite3"), supabase_url="https://example.invalid",
+                         supabase_secret_key="k")
+            with patch("ledger.jobs.supabase", return_value=SupabaseSync(rest)):
+                error = sync_with_supabase(cfg, store, RunResult("r", "success", started_at="2026-12-13T10:00:00+09:00"),
+                                           "mock", MemoryNotifier())
+        self.assertIsNone(error)
+        self.assertIsNotNone(store.get_state("supabase_pushed"), "환율 실패와 상관없이 올리기 완료를 기록")
+        self.assertIn(("GET", "product_costs"), calls, "원가 내려받기도 계속")
+
     def test_market_rows_upload_once_and_never_as_manual(self):
         store = fresh_store()
         collect_fx(store, TODAY, "live", frankfurter({"2026-12-10": 196.1, "2026-12-11": 196.5}))
@@ -129,7 +171,7 @@ class PushTest(unittest.TestCase):
         self.assertEqual(sent[0][:3], ("POST", "fx_daily", "day,source"))
         self.assertEqual({row["source"] for row in sent[0][3]}, {"market"})
         self.assertEqual(sync.push_fx(store), 0, "바뀐 날이 없으면 다시 올리지 않음")
-        collect_fx(store, TODAY, "live", frankfurter({"2026-12-10": 196.1, "2026-12-11": 196.9}))
+        collect_fx(store, date(2026, 12, 14), "live", frankfurter({"2026-12-10": 196.1, "2026-12-11": 196.9}))
         self.assertEqual(sync.push_fx(store), 1, "값이 바뀐 날만 다시 올림")
 
     def test_server_without_the_table_is_skipped_and_retried_later(self):

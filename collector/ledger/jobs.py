@@ -70,6 +70,16 @@ def collect_namhae(config: Config, store: Store) -> tuple[bool, str]:
     return first_error is None and upload_ok, message
 
 
+def push_fx_safely(sync: SupabaseSync, store: Store) -> int:
+    """시장 환율 올리기. 실패해도 기록만 남기고 다른 올리기·내려받기는 계속한다(다음 수집 때 다시 올림)."""
+    try:
+        return sync.push_fx(store)
+    except SupabaseError as exc:
+        store.set_state("last_fx_error", f"환율을 장부 서버에 올리지 못했어요: {str(exc)[:200]}", now_kst().isoformat())
+        print(f"환율 올리기 건너뜀: {exc}")
+        return 0
+
+
 def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: str,
                        notifier: Notifier) -> str | None:
     """수집 결과를 올리고 화면에서 입력한 원가·비용을 내려받는다. 실패하면 오류 문장을 돌려준다."""
@@ -80,12 +90,12 @@ def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: st
         if result.status == "success":
             counts = sync.push(store, result.started_at)
             counts["option_fee_rates"] = sync.push_fee_rates(store)
-            counts["fx_daily"] = sync.push_fx(store)
+            counts["fx_daily"] = push_fx_safely(sync, store)
             store.set_state("supabase_pushed", result.started_at, now_kst().isoformat())
             print(f"Supabase 올리기: {counts}")
         else:
             sync.push_runs(store)
-            sync.push_fx(store)   # 환율은 쿠팡 수집 결과와 상관없이 올린다
+            push_fx_safely(sync, store)   # 환율은 쿠팡 수집 결과와 상관없이 올린다
         expires = (config.key_issued_at + timedelta(days=KEY_LIFETIME_DAYS)).isoformat() \
             if config.key_issued_at else ""
         sync.push_state({"mode": mode, "key_expires_on": expires}, now_kst().isoformat())
