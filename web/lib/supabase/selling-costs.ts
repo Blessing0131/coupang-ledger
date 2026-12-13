@@ -43,7 +43,8 @@ export async function loadSellingCosts() {
   const state = await db.from("app_state").select("value").eq("key", "mode").maybeSingle();
   const source = state.data?.value === "mock" ? "mock" : "api";
   const rates = await fetchAll<FeeRate>((from, to) => db.from("option_fee_rates")
-    .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", source).order("vendor_item_id").range(from, to));
+    .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", source)
+    .order("vendor_item_id").order("fee_pct").order("source").range(from, to));
   const products = await fetchAll<{ vendor_item_id: string; product_name: string; last_seen: string }>((from, to) =>
     db.from("products").select("vendor_item_id,product_name,last_seen").order("vendor_item_id").range(from, to));
   const orders = await fetchAll<{ vendor_item_id: string; source: string }>((from, to) =>
@@ -92,6 +93,7 @@ export async function loadCostRules(db: Client) {
   const state = await db.from("app_state").select("value").eq("key", "mode").maybeSingle();
   const source = state.data?.value === "mock" ? "mock" : "api";
   const rates = await fetchAll<FeeRate>((from, to) => db.from("option_fee_rates")
-    .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", source).order("vendor_item_id").range(from, to));
+    .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", source)
+    .order("vendor_item_id").order("fee_pct").order("source").range(from, to));
   return { installed: true, rules, rates };
 }

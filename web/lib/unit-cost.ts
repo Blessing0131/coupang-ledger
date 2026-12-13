@@ -5,7 +5,9 @@
  * 1. 옵션이 재고 상품(SKU)에 연결돼 있고 판매일까지 원가를 확정한 매입이 있으면
  *    → 확정 매입 이동평균(supabase/cost_basis.sql 의 sku_unit_costs). 원가를 확정한 날부터 적용.
  * 2. 없으면 사용자가 직접 넣은 원가 이력(product_costs, 옵션별 적용 시작일).
- * 3. 둘 다 없으면 null(화면에서 '원가 입력 필요'). 0원으로 계산하지 않는다.
+ * 3. 그것도 없고 판매일이 그 SKU의 첫 원가 확정보다 앞이면 → 첫 확정 매입의 원가를 소급해 쓴다(stock_first,
+ *    '첫 확정 매입 원가(소급)'). 그때 판 물건도 그 매입분에서 나갔다고 본다(2026-12-13 개발자 결정, D2 보완).
+ * 4. 모두 없으면 null(화면에서 '원가 입력 필요' 또는 연결된 SKU면 '매입 원가 확정 전'). 0원으로 계산하지 않는다.
  *
  * 그날 적용 환율: 직접 입력 > 남해운송 주간 적용환율 > 시장 환율(없는 날은 7일 안의 가장 가까운 이전 날).
  * '오늘 환율 기준 원가' = 최근 확정 매입의 위안 단가 × 그날 환율 + 개당 구매수수료 + 개당 운임·기타 입고비.
@@ -46,7 +48,7 @@ export type CostContext = {
 
 export type UnitCost = {
   won: number | null;
-  source: "stock_avg" | "manual" | null;
+  source: "stock_avg" | "manual" | "stock_first" | null;
   sku: string | null;
   effectiveFrom: string | null;
 };
@@ -90,6 +92,14 @@ export function unitCostOn(vendorItemId: string, day: string, ctx: CostContext):
     if (!manual || from > day10(manual.effective_from)) manual = row;
   }
   if (manual) return { won: Number(manual.unit_cost), source: "manual", sku, effectiveFrom: day10(manual.effective_from) };
+  if (sku) {
+    let first: SkuUnitCost | null = null;
+    for (const row of ctx.skuCosts) {
+      if (row.sku !== sku) continue;
+      if (!first || day10(row.effective_from) < day10(first.effective_from)) first = row;
+    }
+    if (first) return { won: Number(first.unit_cost_won), source: "stock_first", sku, effectiveFrom: day10(first.effective_from) };
+  }
   return { won: null, source: null, sku, effectiveFrom: null };
 }
 

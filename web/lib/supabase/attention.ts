@@ -40,7 +40,8 @@ export async function loadAttention() {
   let missingSellingCost: string[] | null = null;
   if (rules !== null) {
     const rates = await fetchAll<FeeRate>((from, to) => db.from("option_fee_rates")
-      .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", mock ? "mock" : "api").order("vendor_item_id").range(from, to));
+      .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", mock ? "mock" : "api")
+      .order("vendor_item_id").order("fee_pct").order("source").range(from, to));
     missingSellingCost = soldOptions.map((o) => o.vendorItemId)
       .filter((id) => sellingCostOn(id, today, rules, rates).missing.length > 0);
   }

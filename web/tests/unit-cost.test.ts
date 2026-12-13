@@ -32,8 +32,17 @@ test("첫 확정 매입 전에는 직접 입력 원가, 확정한 날부터는 �
   assert.deepEqual(unitCostOn("4", "2026-12-01", ctx), { won: 3000, source: "manual", sku: null, effectiveFrom: "2026-11-01" });
 });
 
+test("첫 원가 확정 전 판매는 직접 입력 원가가 없으면 첫 확정 매입 원가를 소급해 쓴다", () => {
+  // 옵션 2(등급 최상)는 직접 입력 원가가 없고, BAG 첫 확정은 11/10(6,500원)
+  assert.deepEqual(unitCostOn("2", "2026-11-01", ctx), { won: 6500, source: "stock_first", sku: "BAG", effectiveFrom: "2026-11-10" });
+  // 직접 입력 원가가 그날 적용되면 그것이 먼저
+  assert.deepEqual(unitCostOn("1", "2026-11-01", ctx).source, "manual");
+  // 확정 매입이 아예 없는 SKU는 null(매입 원가 확정 전)
+  const none = { ...ctx, options: [{ vendor_item_id: "7", sku: "NEW" }] };
+  assert.deepEqual(unitCostOn("7", "2026-12-01", none), { won: null, source: null, sku: "NEW", effectiveFrom: null });
+});
+
 test("원가가 하나도 없으면 0이 아니라 null(원가 입력 필요)", () => {
-  assert.deepEqual(unitCostOn("2", "2026-11-01", ctx), { won: null, source: null, sku: "BAG", effectiveFrom: null });
   assert.deepEqual(unitCostOn("4", "2026-10-31", ctx), { won: null, source: null, sku: null, effectiveFrom: null });
   assert.equal(unitCostOn("999", "2026-12-01", ctx).won, null);
 });
