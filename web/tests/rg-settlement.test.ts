@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { findHeader, observedRgCosts, parseRgSettlement, validRgLine, type RgSettlementLine } from "../lib/rg-settlement.ts";
+import { findHeader, incompleteRgOptions, latestCycleEnd, observedRgCosts, parseRgSettlement, usableRgSuggestions, validRgLine, validRgUpload,
+  type RgSettlementLine, type RgUpload } from "../lib/rg-settlement.ts";
 import { readSheets, xlsxBuffer, type FixtureCell } from "./fixtures/xlsx.ts";
 
 // 조사 자료 3-B: 판매 수수료 리포트(CATEGORY_TR), 머리글 3행.
@@ -88,7 +89,7 @@ test("옵션별 실제 수수료율과 개당 물류비(기간 필터, 취소 �
   // 옵션 1: 판매 2+1-1=2개, 판매액 29800, 수수료(별도) 3000, 포함 3300.
   assert.deepEqual(first, { vendorItemId: "93000000001", name: "티셔츠 블랙,FREE", quantity: 2, salesAmount: 29800,
     feePctVatExcluded: 10.07, feePctVatIncluded: 11.07, warehousingPerUnitVatExcluded: 1500, shippingPerUnitVatExcluded: 2200,
-    logisticsPerUnitVatExcluded: 3700, lines: 7 });
+    logisticsPerUnitVatExcluded: 3700, lines: 7, complete: true });
   // 옵션 2: 물류 리포트가 없으면 물류비는 비워 둔다(0원으로 보지 않음).
   assert.equal(second.vendorItemId, "93000000002");
   assert.equal(second.feePctVatExcluded, 11.11);
@@ -132,4 +133,90 @@ test("rg_settlement.sql: 다시 실행해도 안전하고, 같은 파일을 다�
   await assert.rejects(save([{ ...fee[0], seq: 1, vendor_item_id: "abc" }]), /check constraint/);
   await db.exec("reset role; set role anon");
   await assert.rejects(db.query("select * from rg_settlement_lines"), /permission denied/);
+});
+
+// ---- 리뷰 후 고친 점(회귀 테스트) ----
+
+test("필수 숫자 칸(판매수수료·판매액·발생비용·판매수량)이 비었거나 '-'면 0원으로 보지 않고 읽지 못한 줄로 센다", async () => {
+  const fee = parseRgSettlement([{ sheet: "판매", data: [FEE_HEADERS,
+    feeRow(1, 11, "주문 정산", 10000, 1, 1000, 100, "2026-12-01"),
+    feeRow(2, 22, "주문 정산", 10000, 1, "-", 0, "2026-12-01"),
+    feeRow(3, 22, "주문 정산", 10000, 1, 900, 90, "2026-12-01"),
+    feeRow(4, 33, "주문 정산", 10000, 1, "", 0, "2026-12-01")] }]);
+  assert.deepEqual([fee.lines.length, fee.skipped, fee.incompleteOptions], [2, 2, ["22", "33"]]);
+  assert.deepEqual(fee.skippedExamples, ["'판매' 시트 3번째 줄", "'판매' 시트 5번째 줄"]);
+
+  const sheets = await readSheets(await xlsxBuffer([{ sheet: "입출고비", rows: [...intro("입출고비"), merged(LOG_TOP), LOG_BOTTOM,
+    logRow(1, 1, 44, "입출고비 정산", 1, "-", 0, 0),
+    [...logRow(2, 2, 55, "입출고비 정산", 1, 1650, 0, 0).slice(0, 13), "", 1650, null, null, "2026-12-01", "2026-12-02", "2026-12-07"],
+    // 할인가·추가비용이 비면 0원으로 본다.
+    [...logRow(3, 3, 66, "입출고비 정산", 1, 1650, 0, 0).slice(0, 15), null, "-", "2026-12-01", "2026-12-02", "2026-12-07"]] }]));
+  const logistics = parseRgSettlement(sheets);
+  assert.deepEqual(logistics.lines.map((l) => [l.vendor_item_id, l.cost_won]), [["66", 1650]]);
+  assert.deepEqual([logistics.skipped, logistics.incompleteOptions], [2, ["44", "55"]]);
+
+  // 읽지 못한 줄이 있던 옵션은 추천값을 만들지 않는다.
+  const costs = observedRgCosts(fee.lines, "2026-12-01", "2026-12-31", fee.incompleteOptions);
+  assert.deepEqual(costs.map((o) => [o.vendorItemId, o.complete]), [["11", true], ["22", false]]);
+  assert.deepEqual(usableRgSuggestions(costs).map((o) => o.vendorItemId), ["11"]);
+  assert.throws(() => parseRgSettlement([{ sheet: "판매", data: [FEE_HEADERS, feeRow(1, 1, "주문 정산", 1, 1, "-", 0, "2026-12-01")] }]),
+    /읽지 못한 줄 1개.*2번째 줄/);
+});
+
+test("일부만 저장된 업로드의 옵션은 추천에서 빠지고, 업로드 기록 형식을 확인한다", () => {
+  const base = { report_type: "fee", order_id: "1", shipment_id: "", transaction_type: "주문 정산", recognized_on: "2026-12-02", seq: 0,
+    settlement_type: null, product_name: "", option_name: "", quantity: 1, sales_amount: 10000, fee_won: 1100, fee_vat_won: 100,
+    cost_won: null, size_tier: null, cycle_end: "2026-12-07" } as const;
+  const lines: RgSettlementLine[] = [{ ...base, vendor_item_id: "1", upload_id: "a" }, { ...base, vendor_item_id: "2", upload_id: "b" },
+    { ...base, vendor_item_id: "3", upload_id: "c", cycle_end: "2026-12-14" }];
+  const upload = (id: string, saved: number, incomplete: string[] = []): RgUpload => ({ upload_id: id, report_kind: "fee", cycle_end: "2026-12-07",
+    file_hash: "0".repeat(64), file_name: "a.xlsx", expected_lines: 10, saved_lines: saved, skipped_lines: incomplete.length, incomplete_options: incomplete });
+  const incomplete = incompleteRgOptions(lines, [upload("a", 10), upload("b", 4), upload("c", 10, ["3"])]);
+  assert.deepEqual([...incomplete].sort(), ["2", "3"]);
+  assert.deepEqual(usableRgSuggestions(observedRgCosts(lines, "2026-12-01", "2026-12-31", incomplete)).map((o) => o.vendorItemId), ["1"]);
+  assert.equal(latestCycleEnd(lines), "2026-12-14");
+  const start = { report_kind: "fee" as const, cycle_end: "2026-12-07", file_hash: "a".repeat(64), file_name: "a.xlsx",
+    expected_lines: 3, skipped_lines: 0, incomplete_options: [] };
+  assert.equal(validRgUpload(start), true);
+  assert.equal(validRgUpload({ ...start, file_hash: "xyz" }), false);
+  assert.equal(validRgUpload({ ...start, expected_lines: 0 }), false);
+  assert.equal(validRgUpload({ ...start, incomplete_options: ["옵션"] }), false);
+});
+
+test("rg_settlement.sql: 업로드 기록을 지우면 그 업로드의 줄도 지워지고(다시 올리기), 예전 표에 다시 실행해도 안전하다", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create table auth.users (id uuid);
+    create function auth.uid() returns uuid language sql as $$ select null::uuid $$;`);
+  // 업로드 기록이 없던 예전 표를 먼저 만든 뒤 지금 파일을 실행한다.
+  const sql = readFileSync(new URL("../../supabase/rg_settlement.sql", import.meta.url), "utf8");
+  const old = sql.slice(0, sql.indexOf("create table if not exists public.rg_settlement_uploads"))
+    + sql.slice(sql.indexOf("create table if not exists public.rg_settlement_lines"), sql.indexOf("alter table public.rg_settlement_lines add column"))
+    + "commit;";
+  await db.exec(readFileSync(new URL("../../supabase/schema.sql", import.meta.url), "utf8"));
+  await db.exec(old);
+  await db.exec(`insert into rg_settlement_lines (report_type, order_id, vendor_item_id, transaction_type, recognized_on, quantity,
+    sales_amount, fee_won, fee_vat_won) values ('fee', '9', '9', '주문 정산', '2026-11-01', 1, 1000, 110, 10)`);
+  await db.exec(sql);
+  await db.exec(sql);
+  await db.exec("set role authenticated");
+  const hash = "b".repeat(64);
+  const upload = async () => (await db.query<{ upload_id: string }>(`insert into rg_settlement_uploads (report_kind, cycle_end, file_hash, expected_lines)
+    values ('fee', '2026-12-07', $1, 2) returning upload_id`, [hash])).rows[0].upload_id;
+  const first = await upload();
+  for (const order of ["1", "2"]) {
+    await db.query(`insert into rg_settlement_lines (report_type, order_id, vendor_item_id, transaction_type, recognized_on, quantity,
+      sales_amount, fee_won, fee_vat_won, upload_id) values ('fee', $1, '5', '주문 정산', '2026-12-02', 1, 1000, 110, 10, $2)`, [order, first]);
+  }
+  // 같은 파일을 다시 올리면: 예전 기록 삭제 → 줄도 함께 삭제 → 새로 넣은 줄만 남는다.
+  await db.query("delete from rg_settlement_uploads where report_kind = 'fee' and file_hash = $1 and cycle_end = '2026-12-07'", [hash]);
+  const second = await upload();
+  await db.query(`insert into rg_settlement_lines (report_type, order_id, vendor_item_id, transaction_type, recognized_on, quantity,
+    sales_amount, fee_won, fee_vat_won, upload_id) values ('fee', '1', '5', '주문 정산', '2026-12-02', 1, 1000, 110, 10, $1)`, [second]);
+  const left = await db.query<{ order_id: string; upload_id: string | null }>("select order_id, upload_id from rg_settlement_lines order by order_id");
+  assert.deepEqual(left.rows, [{ order_id: "1", upload_id: second }, { order_id: "9", upload_id: null }]);
+  await assert.rejects(db.query("insert into rg_settlement_uploads (report_kind, file_hash, expected_lines) values ('fee', 'nothex', 1)"), /check constraint/);
+  await db.exec("reset role; set role anon");
+  await assert.rejects(db.query("select * from rg_settlement_uploads"), /permission denied/);
 });

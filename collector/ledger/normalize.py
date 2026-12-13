@@ -161,7 +161,8 @@ def fee_rate_rows(record: dict, source: str, updated_at: str) -> list[dict]:
     반품(REFUND) 줄과 비율을 알 수 없는 줄은 건너뛴다.
 
     serviceFeeRatio 가 응답에 없으면(공개 자료로는 이 필드가 확인되지 않음) 추정값으로
-    serviceFee(부가세 별도) / saleAmount × 100 을 소수 둘째 자리까지 반올림해 쓴다.
+    serviceFee(부가세 별도) / saleAmount × 100 을 소수 첫째 자리까지 반올림해 쓴다
+    (원 단위 반올림 때문에 10.79·10.80처럼 줄이 갈라지지 않게).
     saleAmount 가 0 이하이면 계산하지 않는다. 추정값도 같은 표에 같은 방식으로 저장한다."""
     if str(record.get("saleType", "SALE")).upper() != "SALE":
         return []
@@ -190,11 +191,13 @@ def _plain_number(value):
 
 
 def _derived_fee_ratio(item: dict):
-    """추정: serviceFee / saleAmount × 100. 둘 중 하나라도 숫자가 아니거나 판매액이 0 이하면 None."""
+    """추정값(쿠팡이 준 비율이 아님): serviceFee / saleAmount × 100, 소수 첫째 자리.
+    수수료가 원 단위로 반올림돼 있어 둘째 자리까지 쓰면 같은 옵션이 10.79·10.80 두 줄로 갈라진다.
+    둘 중 하나라도 숫자가 아니거나 판매액이 0 이하면 None."""
     fee, amount = item.get("serviceFee"), item.get("saleAmount")
     if not _plain_number(fee) or not _plain_number(amount) or amount <= 0:
         return None
-    return round(fee / amount * 100, 2)
+    return round(fee / amount * 100, 1)
 
 
 def payout_row(record: dict, source: str, updated_at: str) -> dict:

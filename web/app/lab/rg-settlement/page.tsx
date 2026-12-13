@@ -1,6 +1,6 @@
 import { supabaseEnabled } from "@/lib/data";
-import { observedRgCosts, validDay, type RgSettlementLine } from "@/lib/rg-settlement";
-import { won } from "@/lib/format";
+import { incompleteRgOptions, observedRgCosts, partialUpload, usableRgSuggestions, validDay, type RgSettlementLine, type RgUpload } from "@/lib/rg-settlement";
+import { dayLabel, won } from "@/lib/format";
 import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 import RgSettlementForm from "./RgSettlementForm";
@@ -18,7 +18,7 @@ async function loadLines(from: string, to: string): Promise<RgSettlementLine[] |
   const db = await signedInClient();
   try {
     return await fetchAll<RgSettlementLine>((start, end) => db.from("rg_settlement_lines")
-      .select("report_type,order_id,shipment_id,vendor_item_id,transaction_type,recognized_on,seq,settlement_type,product_name,option_name,quantity,sales_amount,fee_won,fee_vat_won,cost_won,size_tier,cycle_end")
+      .select("report_type,order_id,shipment_id,vendor_item_id,transaction_type,recognized_on,seq,settlement_type,product_name,option_name,quantity,sales_amount,fee_won,fee_vat_won,cost_won,size_tier,cycle_end,upload_id")
       .gte("recognized_on", from).lte("recognized_on", to)
       .order("recognized_on").order("report_type").order("order_id").order("vendor_item_id").order("seq").range(start, end));
   } catch (error) {
@@ -26,6 +26,20 @@ async function loadLines(from: string, to: string): Promise<RgSettlementLine[] |
     throw error;
   }
 }
+
+async function loadUploads(): Promise<RgUpload[]> {
+  const db = await signedInClient();
+  const { data, error } = await db.from("rg_settlement_uploads")
+    .select("upload_id,report_kind,cycle_end,file_hash,file_name,expected_lines,saved_lines,skipped_lines,incomplete_options,uploaded_at")
+    .order("uploaded_at", { ascending: false }).limit(200);
+  if (error) {
+    if (missingRelation(error)) return [];
+    throw error;
+  }
+  return (data ?? []) as RgUpload[];
+}
+
+const KIND = { fee: "판매 수수료 리포트", warehousing_shipping: "입출고비/배송비 리포트" } as const;
 
 /** 로켓그로스 정산 리포트 업로드와 옵션별 실제 수수료율·물류비 (개발 중 메뉴) */
 export default async function RgSettlementPage({ searchParams }: Props) {
@@ -38,8 +52,10 @@ export default async function RgSettlementPage({ searchParams }: Props) {
   const to = pick(params.to, today);
   const from = pick(params.from, shift(to, -30));
   const lines = await loadLines(from, to);
-  const options = lines ? observedRgCosts(lines, from, to) : [];
-  const suggested = options.filter((o) => o.feePctVatExcluded !== null || o.logisticsPerUnitVatExcluded !== null);
+  const uploads = lines ? await loadUploads() : [];
+  const options = lines ? observedRgCosts(lines, from, to, incompleteRgOptions(lines, uploads)) : [];
+  const suggested = usableRgSuggestions(options);
+  const withheld = options.filter((o) => !o.complete).length;
 
   return (
     <main>
@@ -48,6 +64,17 @@ export default async function RgSettlementPage({ searchParams }: Props) {
       {lines === null
         ? <p className="panel-note">정산 리포트 저장 표가 아직 없어요. Supabase SQL Editor에서 rg_settlement.sql을 한 번 실행해 주세요.</p>
         : <RgSettlementForm />}
+
+      {uploads.length > 0 && <section className="panel" aria-labelledby="rg-uploads-title">
+        <h2 id="rg-uploads-title">올린 파일</h2>
+        <ul className="lab-list">{uploads.slice(0, 20).map((u) => <li key={u.upload_id}>
+          <strong>{KIND[u.report_kind]}</strong> {u.file_name}
+          <small> · {u.cycle_end ? `정산주기 ~${dayLabel(u.cycle_end)}` : "정산주기 없음"}</small>
+          <br /><small>저장 {u.saved_lines.toLocaleString("ko-KR")} / {u.expected_lines.toLocaleString("ko-KR")}줄</small>
+          {partialUpload(u) && <strong className="rg-warn"> 일부만 저장됨 — 같은 파일을 다시 올려 주세요</strong>}
+          {u.skipped_lines > 0 && <small> · 읽지 못한 줄 {u.skipped_lines.toLocaleString("ko-KR")}개</small>}
+        </li>)}</ul>
+      </section>}
 
       <form className="panel entry-form" method="get">
         <h2>기간 (매출인식일)</h2>
@@ -62,7 +89,8 @@ export default async function RgSettlementPage({ searchParams }: Props) {
           <table className="daily-items-table">
             <thead><tr><th scope="col">옵션</th><th scope="col">판매수량</th><th scope="col">판매수수료율</th><th scope="col">개당 물류비</th></tr></thead>
             <tbody>{options.map((o) => <tr key={o.vendorItemId}>
-              <th scope="row">{o.name || "상품명 자료 없음"}<small>옵션 {o.vendorItemId}</small><small>리포트 {o.lines.toLocaleString("ko-KR")}줄</small></th>
+              <th scope="row">{o.name || "상품명 자료 없음"}<small>옵션 {o.vendorItemId}</small><small>리포트 {o.lines.toLocaleString("ko-KR")}줄</small>
+                {!o.complete && <small className="rg-warn">자료 일부 빠짐</small>}</th>
               <td>{o.quantity.toLocaleString("ko-KR")}개</td>
               <td>{pct(o.feePctVatExcluded)}<small>부가세 별도</small>{pct(o.feePctVatIncluded)}<small>부가세 포함</small></td>
               <td>{perUnit(o.logisticsPerUnitVatExcluded)}<small>부가세 별도(리포트 금액)</small>
@@ -89,6 +117,7 @@ export default async function RgSettlementPage({ searchParams }: Props) {
         </div>
         <p className="panel-note">판매비용 화면에서 이 옵션의 수수료율과 개당 물류비(‘부가세 별도’ 체크)로 넣을 수 있어요. 판매가 적은 옵션은 값이 흔들릴 수 있어요.</p>
       </section>}
+      {withheld > 0 && <p className="panel-note">읽지 못한 줄이 있거나 일부만 저장된 파일에 든 옵션 {withheld}개는 값이 모자랄 수 있어 판매비용에 쓸 값을 만들지 않았어요.</p>}
     </main>
   );
 }

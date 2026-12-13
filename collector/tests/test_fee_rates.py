@@ -51,7 +51,14 @@ class FeeRateRowsTest(unittest.TestCase):
                  {"vendorItemId": 4, "serviceFee": "100", "saleAmount": 1000},
                  {"vendorItemId": 5, "serviceFeeRatio": 9.5, "serviceFee": 1, "saleAmount": 1000}]
         rows = fee_rate_rows(record(items=items), "api", AT)
-        self.assertEqual([(r["vendor_item_id"], r["fee_pct"]) for r in rows], [("1", 10.8), ("2", 3.33), ("5", 9.5)])
+        self.assertEqual([(r["vendor_item_id"], r["fee_pct"]) for r in rows], [("1", 10.8), ("2", 3.3), ("5", 9.5)])
+
+    def test_estimated_ratio_does_not_split_on_rounding(self):
+        # 1079/10000 = 10.79%, 1081/10010 = 10.799…% → 둘 다 10.8 로 한 줄
+        items = [{"vendorItemId": 1, "serviceFee": 1079, "saleAmount": 10000},
+                 {"vendorItemId": 1, "serviceFee": 1081, "saleAmount": 10010}]
+        rows = fee_rate_rows(record(items=items), "api", AT)
+        self.assertEqual([(r["vendor_item_id"], r["fee_pct"]) for r in rows], [("1", 10.8)])
 
     def test_store_widens_seen_dates_without_duplicates(self):
         store = fresh_store()

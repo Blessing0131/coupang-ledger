@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { parseRgSettlement } from "@/lib/rg-settlement";
-import { importRgSettlementLines } from "./actions";
+import { latestCycleEnd, parseRgSettlement } from "@/lib/rg-settlement";
+import { importRgSettlementLines, startRgUpload } from "./actions";
 
 const CHUNK = 800;
 const KIND = { fee: "판매 수수료 리포트", warehousing_shipping: "입출고비/배송비 리포트" } as const;
@@ -21,17 +21,26 @@ export default function RgSettlementForm() {
     setPending(true);
     setMessage("파일을 읽는 중…");
     try {
+      const bytes = await file.arrayBuffer();
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
       const readXlsxFile = (await import("read-excel-file/browser")).default;
-      const { kind, lines } = parseRgSettlement(await readXlsxFile(file));
+      const { kind, lines, skipped, skippedExamples, incompleteOptions } = parseRgSettlement(await readXlsxFile(bytes));
+      const started = await startRgUpload({ report_kind: kind, cycle_end: latestCycleEnd(lines), file_hash: hash,
+        file_name: file.name.slice(0, 200), expected_lines: lines.length, skipped_lines: skipped, incomplete_options: incompleteOptions });
+      if (!started.ok) {
+        setMessage(started.message);
+        return;
+      }
       for (let start = 0; start < lines.length; start += CHUNK) {
         setMessage(`${KIND[kind]} 저장 중… ${start.toLocaleString("ko-KR")} / ${lines.length.toLocaleString("ko-KR")}줄`);
-        const result = await importRgSettlementLines(lines.slice(start, start + CHUNK));
+        const result = await importRgSettlementLines(started.uploadId, lines.slice(start, start + CHUNK));
         if (!result.ok) {
-          setMessage(start > 0 ? `${result.message} (앞의 ${start.toLocaleString("ko-KR")}줄은 저장됐어요. 같은 파일을 다시 올리면 이어서 덮어써요.)` : result.message);
+          setMessage(start > 0 ? `${result.message} 일부만 저장됨: ${start.toLocaleString("ko-KR")}줄까지 저장됐어요. 같은 파일을 다시 올리면 처음부터 다시 저장해요.` : result.message);
           return;
         }
       }
-      setMessage(`${KIND[kind]} ${lines.length.toLocaleString("ko-KR")}줄을 저장했어요.`);
+      const unread = skipped ? ` 읽지 못한 줄 ${skipped.toLocaleString("ko-KR")}개(${skippedExamples.join(", ")}${skipped > skippedExamples.length ? " 등" : ""})는 빼고 저장했어요. 이 줄이 있던 옵션은 추천값을 만들지 않아요.` : "";
+      setMessage(`${KIND[kind]} ${lines.length.toLocaleString("ko-KR")}줄을 저장했어요.${unread}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "파일을 읽지 못했어요.");
     } finally {

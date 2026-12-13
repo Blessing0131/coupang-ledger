@@ -43,9 +43,37 @@ export type RgSettlementLine = {
   cost_won: number | null;
   size_tier: string | null;
   cycle_end: string | null;
+  /** 어느 업로드로 들어온 줄인지(rg_settlement_uploads). 화면에서 읽을 때만 채운다 */
+  upload_id?: string | null;
 };
 
-export type RgParseResult = { kind: "fee" | "warehousing_shipping"; lines: RgSettlementLine[]; sheets: string[] };
+/** 파일 하나를 올린 기록. 예상 줄 수와 저장된 줄 수가 다르면 '일부만 저장됨'. */
+export type RgUpload = {
+  upload_id: string;
+  report_kind: "fee" | "warehousing_shipping";
+  /** 파일 안 정산주기(종료일) 중 가장 늦은 날 */
+  cycle_end: string | null;
+  /** 파일 내용의 SHA-256(16진수 64자). 같은 종류·같은 정산주기·같은 내용이면 같은 파일로 본다 */
+  file_hash: string;
+  file_name: string;
+  expected_lines: number;
+  saved_lines: number;
+  skipped_lines: number;
+  incomplete_options: string[];
+  uploaded_at?: string;
+};
+
+export type RgParseResult = {
+  kind: "fee" | "warehousing_shipping";
+  lines: RgSettlementLine[];
+  sheets: string[];
+  /** 읽지 못해 건너뛴 줄 수(필수 숫자 칸이 비었거나 '-', 옵션ID·날짜 오류 등) */
+  skipped: number;
+  /** 건너뛴 줄 위치 예시(앞 5개), 예: "'입출고비' 시트 12번째 줄" */
+  skippedExamples: string[];
+  /** 건너뛴 줄이 있었던 옵션ID. 이 옵션은 자료가 모자라 '판매비용에 쓸 수 있는 값'을 만들지 않는다 */
+  incompleteOptions: string[];
+};
 
 const clean = (value: Cell) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "")).trim().replace(/^﻿/, "");
 const header = (value: Cell) => clean(value).toLowerCase().replace(/[\s()]/g, "");
@@ -56,6 +84,14 @@ function digits(value: Cell) {
   return /^\d{1,30}$/.test(text) ? text : null;
 }
 
+/** 꼭 있어야 하는 숫자 칸(판매수수료·판매액·발생비용·판매수량): 빈칸이나 "-"면 null(그 줄은 읽지 못한 줄). */
+function requiredAmount(value: Cell) {
+  const text = clean(value);
+  if (!text || text === "-") return null;
+  return amount(value);
+}
+
+/** 없으면 0으로 보는 숫자 칸(할인가·추가비용). */
 function amount(value: Cell) {
   if (typeof value === "number") return Number.isFinite(value) ? Math.round(value) : null;
   const text = clean(value).replace(/[,₩￦\s원]/g, "");
@@ -113,6 +149,8 @@ export function parseRgSettlement(sheets: { sheet: string; data: Cell[][] }[]): 
   const used: string[] = [];
   let kind: RgParseResult["kind"] | null = null;
   const seen = new Map<string, number>();
+  const skipped: string[] = [];
+  const incomplete = new Set<string>();
   for (const { sheet, data } of sheets) {
     const found = findHeader(data);
     if (!found) continue;
@@ -151,19 +189,21 @@ export function parseRgSettlement(sheets: { sheet: string; data: Cell[][] }[]): 
       const shipmentId = shipmentRaw ? digits(row[c.shipment]) : "";
       const transaction = clean(row[c.transaction]).slice(0, 50);
       const recognized = day(row[c.recognized]);
-      const quantity = amount(row[c.quantity]);
-      if (!optionId || orderId === null || shipmentId === null || !transaction || !recognized || quantity === null) {
-        throw new Error(`'${sheet}' 시트 ${line}번째 줄의 주문ID, 옵션ID, 거래유형, 판매수량, 매출인식일을 확인해 주세요.`);
+      const quantity = requiredAmount(row[c.quantity]);
+      const optional = (column: number) => (column < 0 ? 0 : amount(row[column]));
+      const values = isFee ? [requiredAmount(row[c.sales]), requiredAmount(row[c.fee]), requiredAmount(row[c.feeVat])]
+        : [requiredAmount(row[c.cost]), optional(c.discount), optional(c.extra)];
+      const type: RgReportType | null = isFee ? "fee" : sheetType(sheet, transaction);
+      // 읽지 못한 줄은 0원으로 채우지 않고 건너뛰고 센다(가짜 0% 수수료·0원 물류비를 막기 위해).
+      if (!optionId || orderId === null || shipmentId === null || !transaction || !recognized || quantity === null
+        || values.some((value) => value === null) || !type) {
+        skipped.push(`'${sheet}' 시트 ${line}번째 줄`);
+        if (optionId) incomplete.add(optionId);
+        continue;
       }
-      const money = (column: number) => (column < 0 ? 0 : amount(row[column]));
-      const values = isFee ? [money(c.sales), money(c.fee), money(c.feeVat)] : [money(c.cost), money(c.discount), money(c.extra)];
-      if (values.some((value) => value === null)) throw new Error(`'${sheet}' 시트 ${line}번째 줄의 금액을 확인해 주세요.`);
       // 정산취소 줄은 쿠팡이 양수로 줄 때도 있다고 보고 부호를 음수로 맞춘다.
       const sign = (value: number) => (transaction.includes("취소") ? -Math.abs(value) : value);
       const [a, b, x] = values as number[];
-      const type: RgReportType = isFee ? "fee" : sheetType(sheet, transaction) ?? (() => {
-        throw new Error(`'${sheet}' 시트 ${line}번째 줄이 입출고비인지 배송비인지 알 수 없어요.`);
-      })();
       const key = [type, orderId, shipmentId, optionId, transaction, recognized].join("|");
       const seq = seen.get(key) ?? 0;
       seen.set(key, seq + 1);
@@ -187,9 +227,12 @@ export function parseRgSettlement(sheets: { sheet: string; data: Cell[][] }[]): 
   if (!kind) {
     throw new Error("로켓그로스 정산 리포트에서 옵션ID 머리글을 찾지 못했어요. Wing → 정산 → 로켓그로스 정산현황에서 받은 판매 수수료 리포트나 입출고비/배송비 리포트를 올려 주세요.");
   }
-  if (!lines.length) throw new Error("리포트에 정산 줄이 없어요.");
+  if (!lines.length) {
+    throw new Error(skipped.length ? `읽을 수 있는 정산 줄이 없어요. 읽지 못한 줄 ${skipped.length}개(${skipped.slice(0, 3).join(", ")}).`
+      : "리포트에 정산 줄이 없어요.");
+  }
   if (lines.length > 100_000) throw new Error("한 번에 10만 줄까지 올릴 수 있어요. 기간을 나눠 받아 주세요.");
-  return { kind, lines, sheets: used };
+  return { kind, lines, sheets: used, skipped: skipped.length, skippedExamples: skipped.slice(0, 5), incompleteOptions: [...incomplete].sort() };
 }
 
 const safe = (value: unknown) => Number.isSafeInteger(value);
@@ -215,6 +258,37 @@ export function validRgLine(line: RgSettlementLine) {
     && (line.cycle_end === null || validDay(line.cycle_end));
 }
 
+/** 서버에서 업로드 기록을 만들기 전에 확인한다. */
+export function validRgUpload(upload: Omit<RgUpload, "upload_id" | "saved_lines" | "uploaded_at">) {
+  return Boolean(upload) && ["fee", "warehousing_shipping"].includes(upload.report_kind)
+    && (upload.cycle_end === null || validDay(upload.cycle_end))
+    && typeof upload.file_hash === "string" && /^[0-9a-f]{64}$/.test(upload.file_hash)
+    && text(upload.file_name, 200)
+    && Number.isInteger(upload.expected_lines) && upload.expected_lines >= 1 && upload.expected_lines <= 100_000
+    && Number.isInteger(upload.skipped_lines) && upload.skipped_lines >= 0 && upload.skipped_lines <= 1_000_000
+    && Array.isArray(upload.incomplete_options) && upload.incomplete_options.length <= 10_000
+    && upload.incomplete_options.every((id) => typeof id === "string" && /^\d{1,30}$/.test(id));
+}
+
+/** 가장 늦은 정산주기(종료일). 업로드 기록에 쓴다. */
+export const latestCycleEnd = (lines: RgSettlementLine[]) =>
+  lines.reduce<string | null>((last, line) => (line.cycle_end && (!last || line.cycle_end > last) ? line.cycle_end : last), null);
+
+export const partialUpload = (upload: Pick<RgUpload, "expected_lines" | "saved_lines">) => upload.saved_lines < upload.expected_lines;
+
+/**
+ * 자료가 모자란 옵션: 읽지 못한 줄이 있었던 옵션 + 일부만 저장된 업로드에 들어 있는 옵션.
+ * 이 옵션들은 '판매비용에 쓸 수 있는 값'을 만들지 않는다.
+ */
+export function incompleteRgOptions(lines: RgSettlementLine[], uploads: RgUpload[]) {
+  const partial = new Set(uploads.filter(partialUpload).map((u) => u.upload_id));
+  const used = new Set(lines.map((line) => line.upload_id).filter(Boolean));
+  const options = new Set<string>();
+  for (const upload of uploads) if (used.has(upload.upload_id)) upload.incomplete_options.forEach((id) => options.add(id));
+  for (const line of lines) if (line.upload_id && partial.has(line.upload_id)) options.add(line.vendor_item_id);
+  return options;
+}
+
 export type RgOptionCosts = {
   vendorItemId: string;
   name: string;
@@ -228,6 +302,8 @@ export type RgOptionCosts = {
   /** 개당 입출고비 + 배송비(부가세 별도). 둘 중 하나라도 자료가 없으면 null */
   logisticsPerUnitVatExcluded: number | null;
   lines: number;
+  /** false면 읽지 못한 줄이나 일부만 저장된 업로드가 있어 값을 판매비용에 쓰면 안 된다 */
+  complete: boolean;
 };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -238,7 +314,9 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
  * - 개당 입출고비 = 입출고비 합 ÷ 입출고비 줄의 판매수량 합, 개당 배송비도 같은 방식(부가세 별도, 리포트 금액 그대로).
  * - 판매비용 화면(option_cost_rules)의 수수료율(부가세 별도)과 개당 물류비(부가세 별도 체크)에 그대로 넣을 수 있는 값이다.
  */
-export function observedRgCosts(lines: RgSettlementLine[], from: string, to: string): RgOptionCosts[] {
+export function observedRgCosts(lines: RgSettlementLine[], from: string, to: string,
+  incompleteOptions: Iterable<string> = []): RgOptionCosts[] {
+  const incomplete = new Set(incompleteOptions);
   type Sum = { name: string; feeQty: number; sales: number; fee: number; vat: number; whQty: number; wh: number; shQty: number; sh: number; lines: number; hasFee: boolean; hasWh: boolean; hasSh: boolean };
   const byOption = new Map<string, Sum>();
   for (const line of lines) {
@@ -274,6 +352,16 @@ export function observedRgCosts(lines: RgSettlementLine[], from: string, to: str
       warehousingPerUnitVatExcluded: warehousing, shippingPerUnitVatExcluded: shipping,
       logisticsPerUnitVatExcluded: warehousing === null || shipping === null ? null : warehousing + shipping,
       lines: s.lines,
+      complete: !incomplete.has(vendorItemId),
     };
   }).sort((a, b) => b.quantity - a.quantity || a.vendorItemId.localeCompare(b.vendorItemId));
+}
+
+/**
+ * '판매비용에 쓸 수 있는 값': 자료가 온전한 옵션만, 값이 있는 칸만 남긴다.
+ * 판매가 0개 이하이거나 판매액이 0 이하인 옵션의 수수료율은 이미 null이다.
+ */
+export function usableRgSuggestions(costs: RgOptionCosts[]) {
+  return costs.filter((o) => o.complete && o.quantity > 0
+    && (o.feePctVatExcluded !== null || o.logisticsPerUnitVatExcluded !== null));
 }
