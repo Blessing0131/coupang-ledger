@@ -86,6 +86,8 @@ export default async function DailyPage({ searchParams }: Props) {
           {selectedSales.waiting.length > 0 && <p className="panel-note">{selectedSales.waiting.map((channel) => channelNames[channel]).join(" · ")} 자료 대기.
             {selectedSales.waiting.includes("growth") && " 로켓그로스 주문은 출고 뒤에 조회됩니다."}</p>}
           {selectedSales.needsNewFullReport && <p className="panel-note">이전에 올린 자료에 판매방식별 내역이 없습니다. Wing 전체 판매방식 파일을 다시 올려 주세요.</p>}
+          {soldItems.some((item) => (item.cancelAmount ?? 0) !== 0 || (item.cancelQuantity ?? 0) !== 0) && <p className="panel-note">
+            취소 반영 여부 확인 전: Wing 파일에 취소 금액이 있어요. 금액은 파일의 매출(원) 그대로이고, 취소가 이미 빠진 값인지는 확인 중이에요.</p>}
           {soldItems.length > 0 ? <div className="calendar-scroll">
             <table className="daily-items-table wing-sales-items" aria-label="상품별 판매와 주문">
               <thead><tr><th scope="col">상품·옵션</th><th scope="col">수량</th><th scope="col">금액</th></tr></thead>
@@ -94,6 +96,8 @@ export default async function DailyPage({ searchParams }: Props) {
                   {item.productName && <small>{item.name}</small>}
                   <small>옵션 {item.vendorItemId}</small>
                   <small>{item.channel && `${channelNames[item.channel]} · `}{item.origin === "wing" ? "Wing" : "주문 기준 잠정"}</small>
+                  {((item.cancelAmount ?? 0) !== 0 || (item.cancelQuantity ?? 0) !== 0) && <small>
+                    취소 {(item.cancelQuantity ?? 0).toLocaleString("ko-KR")}개 · {won(item.cancelAmount ?? 0)} (취소 반영 여부 확인 전)</small>}
                 </th>
                 <td>{item.quantity.toLocaleString("ko-KR")}개</td><td>{won(item.amount)}</td>
               </tr>)}</tbody>
