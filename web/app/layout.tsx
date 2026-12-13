@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import Link from "next/link";
 import BottomNav from "@/components/BottomNav";
+import { demoMode } from "@/lib/demo";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,6 +28,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        {demoMode() && (
+          <p className="demo-banner" role="note">
+            개발자 검토용 가짜 데이터예요. <Link href="/lab/dev">검토 안내</Link>
+          </p>
+        )}
         <div className="app">{children}</div>
         <Suspense fallback={null}>
           <BottomNav />

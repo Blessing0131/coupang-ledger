@@ -12,8 +12,9 @@ export function supabaseEnv(): { url: string; key: string } {
   return { url, key };
 }
 
-/** 주소와 키가 있으면 Supabase 모드, 없으면 파일 모드 */
+/** 주소와 키가 있으면 Supabase 모드, 없으면 파일 모드. 개발자 검토 모드(LEDGER_DEMO=1)는 가짜 Supabase를 쓴다. */
 export function supabaseEnabled(): boolean {
+  if (process.env.LEDGER_DEMO === "1") return true;
   const { url, key } = supabaseEnv();
   return Boolean(url && key);
 }

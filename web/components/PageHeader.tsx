@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Snapshot } from "@/lib/data";
+import { demoMode } from "@/lib/demo";
 import { ago, freshness, shortMonth } from "@/lib/format";
 
 type Props = {
@@ -22,7 +23,7 @@ export default function PageHeader({ snapshot, title, month, basePath = "/" }: P
           {snapshot.lastSync ? `${ago(snapshot.lastSync, now)} 업데이트` : "아직 수집 전"}
         </p>
       </div>
-      {snapshot.mode === "mock" && (
+      {snapshot.mode === "mock" && !demoMode() && (
         <p className="mock-note">연습용 가짜 데이터예요. 실제 쿠팡과 연결하면 이 표시가 사라져요.</p>
       )}
       {month && (

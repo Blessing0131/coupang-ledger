@@ -4,6 +4,7 @@ import { supabaseEnv } from "./lib/supabase/env";
 
 /** 모든 요청 앞에서 로그인 세션을 갱신하고, 로그인하지 않았으면 로그인 화면으로 보낸다. */
 export async function proxy(request: NextRequest) {
+  if (process.env.LEDGER_DEMO === "1") return NextResponse.next({ request }); // 개발자 검토 모드: 데모 사용자로 항상 로그인
   const { url: URL_, key: KEY } = supabaseEnv();
   if (!URL_ || !KEY) return NextResponse.next({ request }); // 파일 모드: 로그인 없음
 

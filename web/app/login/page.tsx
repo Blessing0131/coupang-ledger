@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { demoMode } from "@/lib/demo";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import LoginForm from "./LoginForm";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "로그인 · 쿠팡 장부" };
 
 export default function LoginPage() {
-  if (!supabaseEnabled()) redirect("/daily");
+  if (!supabaseEnabled() || demoMode()) redirect("/daily");
   return (
     <main className="login">
       <div className="login-mark" aria-hidden>
