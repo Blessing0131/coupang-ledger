@@ -203,7 +203,7 @@ test("엑셀: 광고비·광고 수익률·광고 후 마진·손익분기 광�
   assert.deepEqual([tumbler[col("광고비")], tumbler[col("광고 수익률 14일(%)")], tumbler[col("광고 수익률 1일(%)")], tumbler[col("광고 후 마진")],
     tumbler[col("손익분기 광고 수익률(%)")]], [4500, 400, 250, 5500, 400]);
   assert.match(String(sheet.rows.find((r) => r[col("옵션ID")] === "4")![col("확인")]), /판매 없이 광고/);
-  assert.deepEqual(sheet.rows.find((r) => r[0] === "상품 미배분 광고비")?.slice(0, 2), ["상품 미배분 광고비", 10000]);
+  assert.deepEqual(sheet.rows.find((r) => r[0] === "상품을 알 수 없는 광고비(합계에 포함)")?.slice(0, 2), ["상품을 알 수 없는 광고비(합계에 포함)", 10000]);
 });
 
 test("데모 자료: 상세 광고 보고서 날은 상품별 합 = 그날 광고비, 간단 CSV 날은 전부 미배분", () => {

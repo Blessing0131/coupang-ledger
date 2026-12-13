@@ -1,5 +1,6 @@
 import Link from "next/link";
 import StockForm, { StockField } from "@/components/StockForm";
+import HashTarget from "@/components/HashTarget";
 import { StockHeader, StockSetup } from "@/components/StockHeader";
 import { unitWon, won } from "@/lib/format";
 import { sellingCostOn, sellingCostWon } from "@/lib/selling-costs";
@@ -14,6 +15,7 @@ import { deleteFxOverride } from "./fx-actions";
 import FxOverrideForm from "./FxOverrideForm";
 import MarginComparison, { type OptionSelling } from "./MarginComparison";
 import { FinalizePurchase, PurchaseForm } from "./PurchaseForms";
+import "../polish-b.css";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +71,17 @@ export default async function PurchasesPage({ searchParams }: {
   }
 
   return <main>
+    <HashTarget />
     <StockHeader title="매입·환율" href="/purchases" products={products} selected={product?.sku} />
+    <section className="panel" aria-labelledby="terms-title">
+      <h2 id="terms-title" className="sr-only">이 화면의 말 뜻</h2>
+      <ul className="term-examples">
+        <li><strong>1차 결제</strong>: 중국에서 물건을 살 때 내는 상품대금과 구매수수료</li>
+        <li><strong>2차 결제</strong>: 물건이 도착한 뒤 남해운송에 내는 운임·통관비</li>
+        <li><strong>원가 확정</strong>: 2차 결제까지 넣어 한 개당 원가를 정하는 것. 확정한 날 판매부터 그 원가로 마진을 계산해요</li>
+        <li><strong>남해운송 주간 환율</strong>: 남해운송이 한 주 동안 쓰는 환율. 다음에 살 때의 예상 원가(재매입 예상)에만 써요</li>
+      </ul>
+    </section>
     <section className="panel" aria-labelledby="comparison-title">
       <h2 id="comparison-title">상품별 원가와 마진</h2>
       {product ? <MarginComparison key={product.sku} options={options.filter((o) => o.sku === product.sku)} rate={todayRate}
@@ -99,6 +111,7 @@ export default async function PurchasesPage({ searchParams }: {
                 {applied.source !== "market" && market && ` · 시장 환율 ${num(market.krw_per_cny)}원`}
                 {market?.provider === "mock" && " · 연습용 가짜 환율"}
               </p>
+              {manual?.memo && <small className="fx-memo">메모: {manual.memo}</small>}
               {manual && <form action={deleteFxOverride}>
                 <input type="hidden" name="day" value={day} />
                 <button type="submit" className="link-button">직접 입력 지우기</button>
@@ -107,6 +120,7 @@ export default async function PurchasesPage({ searchParams }: {
             <span>{applied.rate === null ? "—" : `${num(applied.rate)}원`}</span>
           </li>;
         })}</ul>
+        <p className="panel-note">남해운송 주간 환율을 쓰면 <a href="#weekly-rate" className="inline-link">남해운송 주간 환율 등록</a>에서 넣어 주세요.</p>
         <details className="stock-details">
           <summary>환율 직접 입력(그날 환율 고정)</summary>
           <FxOverrideForm today={today} suggested={todayRate.rate} />
@@ -114,8 +128,8 @@ export default async function PurchasesPage({ searchParams }: {
       </>}
     </section>
 
-    <details className="panel stock-details">
-      <summary>주간 적용환율 등록과 이력</summary>
+    <details className="panel stock-details" id="weekly-rate">
+      <summary>남해운송 주간 환율 등록과 이력 (재매입 예상 원가용)</summary>
       <StockForm operation="rate" submit="주간 환율 저장">
         <div className="stock-grid">
           <StockField label="적용 시작일"><input type="date" name="valid_from" defaultValue={weekStart} required /></StockField>
@@ -164,14 +178,16 @@ export default async function PurchasesPage({ searchParams }: {
           })()}
           {p.finalized_at && <p className="panel-note">2차 결제 {p.second_paid_on} · 운임 {won(Number(p.freight_won))}
             {" · "}기타 입고비 {won(Number(p.other_won))} · {p.freight_basis === "value" ? "상품가 비례" : "수량 비례"}</p>}
-          <div className="stock-table-wrap">
-            <table className="stock-table">
+          <div className="stock-table-wrap card-rows-wrap">
+            <table className="stock-table card-rows">
               <thead><tr><th>상품코드</th><th>수량</th><th>위안 단가</th><th>운임 배분액</th><th>기타 배분액</th><th>개당 입고원가</th></tr></thead>
               <tbody>{lines.map((lot) => <tr key={lot.id}>
-                <th scope="row">{lot.sku} · {p.id.slice(0, 8)}-{lot.line_no}</th><td>{lot.quantity}개</td><td>{Number(lot.unit_cny)}위안</td>
-                <td>{lot.freight_won === null ? "—" : won(Number(lot.freight_won))}</td>
-                <td>{lot.other_won === null ? "—" : won(Number(lot.other_won))}</td>
-                <td>{lot.landed_won === null ? "미확정" : unitWon(Number(lot.landed_won) / lot.quantity)}</td>
+                <th scope="row">{lot.sku} · {p.id.slice(0, 8)}-{lot.line_no}</th>
+                <td data-label="수량"><span>{lot.quantity}개</span></td>
+                <td data-label="위안 단가"><span>{Number(lot.unit_cny)}위안</span></td>
+                <td data-label="운임 배분액"><span>{lot.freight_won === null ? "—" : won(Number(lot.freight_won))}</span></td>
+                <td data-label="기타 배분액"><span>{lot.other_won === null ? "—" : won(Number(lot.other_won))}</span></td>
+                <td data-label="개당 입고원가"><span>{lot.landed_won === null ? "미확정" : unitWon(Number(lot.landed_won) / lot.quantity)}</span></td>
               </tr>)}</tbody>
             </table>
           </div>

@@ -6,9 +6,12 @@ import { readSheet } from "read-excel-file/node";
 import writeXlsxFile from "write-excel-file/node";
 import { createDemoDb, DEMO_USER } from "../demo/db.ts";
 import { createFakeSupabase, type SqlDb } from "../demo/pg-client.ts";
-import { adsDailySample, adsReportSample, toCsv, wingSample } from "../demo/sample-files.ts";
+import { adsDailySample, adsReportSample, RG_FEE_PCT, RG_UNIT_COSTS, rgFeeSample, rgLines, rgLogisticsSample, toCsv, wingSample,
+  xlsxSheets } from "../demo/sample-files.ts";
 import { buildDemoSeed, demoWorld, wingLines, type Row } from "../demo/seed.ts";
 import { delimitedReport, parseDailyReport, validReport, type RawDailyReport } from "../lib/daily-reports.ts";
+import { readSheets } from "./fixtures/xlsx.ts";
+import { observedRgCosts, parseRgSettlement, usableRgSuggestions, validRgLine } from "../lib/rg-settlement.ts";
 
 const TODAY = "2026-12-13";
 const NOW = Date.parse("2026-12-13T15:00:00+09:00");
@@ -167,10 +170,33 @@ test("샘플 파일: 지금 업로드가 읽는 형식이고 가짜 주문과 �
   assert.equal(adTotal("2026-12-10"), ads.find((r) => r.report_date === "2026-12-10")?.amount);
 });
 
+test("샘플 파일: 로켓그로스 정산 리포트 두 종류를 장부가 읽고 판매비용 추천값이 나온다", async () => {
+  const world = demoWorld(TODAY, NOW);
+  const lines = rgLines(world);
+  assert.ok(lines.length > 5 && lines.every((l) => l.recognizedOn < TODAY));
+  const read = async (sample: ReturnType<typeof rgFeeSample>) => readSheets(await writeXlsxFile(xlsxSheets(sample)).toBuffer());
+  const fee = parseRgSettlement(await read(rgFeeSample(world)));
+  assert.equal(fee.kind, "fee");
+  assert.equal(fee.skipped, 0);
+  assert.equal(fee.lines.length, lines.length);
+  const logistics = parseRgSettlement(await read(rgLogisticsSample(world)));
+  assert.equal(logistics.kind, "warehousing_shipping");
+  assert.deepEqual(logistics.sheets, ["입출고비", "배송비"]);
+  assert.equal(logistics.skipped, 0);
+  assert.ok([...fee.lines, ...logistics.lines].every(validRgLine));
+  const costs = usableRgSuggestions(observedRgCosts([...fee.lines, ...logistics.lines], "2000-01-01", TODAY));
+  assert.ok(costs.length > 0);
+  for (const option of costs) {
+    const unit = RG_UNIT_COSTS[lines.find((l) => l.option.vendorItemId === option.vendorItemId)!.option.product];
+    assert.ok(Math.abs(option.feePctVatExcluded! - RG_FEE_PCT) < 0.05, `수수료율 ${option.feePctVatExcluded}`);
+    assert.equal(option.logisticsPerUnitVatExcluded, unit.warehousing + unit.shipping);
+  }
+});
+
 test("데모 장부: 실제 SQL 설치, 재고 함수와 알림 재료", async (t) => {
   const demo = await createDemoDb(TODAY, NOW);
   t.after(() => demo.pg.close());
-  assert.deepEqual(demo.sqlFiles.slice(0, 4), ["schema.sql", "inventory.sql", "daily_reports.sql", "selling_costs.sql"]);
+  assert.deepEqual(demo.sqlFiles.slice(0, 4), ["schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql"]);
   const db = createFakeSupabase(demo.pg as unknown as SqlDb, DEMO_USER);
   const purchases = await db.from("purchase_orders").select("id,finalized_at");
   assert.equal(purchases.data?.length, 2);
@@ -183,6 +209,16 @@ test("데모 장부: 실제 SQL 설치, 재고 함수와 알림 재료", async (
     logistics_won: 3000, packing_won: 0, vat_excluded: false, memo: null, saved_at: new Date(NOW).toISOString() },
   { onConflict: "vendor_item_id,effective_from" });
   assert.equal(saved.error, null);
+  // 배열 칸(text[])도 PostgREST처럼 JS 배열로 저장한다(로켓그로스 정산 리포트 업로드 기록).
+  const upload = await db.from("rg_settlement_uploads").insert({ report_kind: "fee", cycle_end: "2026-12-13", file_hash: "a".repeat(64),
+    file_name: "a.xlsx", expected_lines: 1, skipped_lines: 1, incomplete_options: ["123", "4\"5"] }).select("upload_id,incomplete_options").single();
+  assert.equal(upload.error, null);
+  assert.deepEqual((upload.data as { incomplete_options: string[] }).incomplete_options, ["123", "4\"5"]);
+  // 줄 수만 세기(select(..., { count: "exact", head: true })): 업로드 기록의 저장된 줄 수에 쓴다.
+  const counted = await db.from("rg_settlement_uploads").select("upload_id", { count: "exact", head: true }).eq("report_kind", "fee");
+  assert.equal(counted.error, null);
+  assert.equal(counted.count, 1);
+  assert.equal(counted.data, null);
   // 수집기만 쓰는 표는 로그인 사용자가 바꿀 수 없다.
   assert.equal((await db.from("orders").delete().eq("source", "api")).error?.code, "42501");
 });

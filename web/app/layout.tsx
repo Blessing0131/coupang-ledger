@@ -4,6 +4,8 @@ import Link from "next/link";
 import BottomNav from "@/components/BottomNav";
 import { demoMode } from "@/lib/demo";
 import "./globals.css";
+// 마무리 손질 B 의 스타일(다른 작업자가 채움). globals.css 뒤에 읽는다.
+import "./polish-b.css";
 
 export const metadata: Metadata = {
   title: "쿠팡 장부",

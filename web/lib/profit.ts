@@ -70,18 +70,31 @@ export type CostEntry = {
   date: string | null;
   dayOfMonth: number | null;
   amount: number;
-  /** counted: 뺌, replaced: 같은 이름 직접 입력이 있어 빼지 않음(매달 항목), ads_data: 광고센터 광고비가 있어 빼지 않음 */
-  status: "counted" | "replaced" | "ads_data";
+  /**
+   * counted: 뺌, replaced: 같은 이름 직접 입력이 있어 빼지 않음(매달 항목), ads_data: 광고센터 광고비가 있어 빼지 않음,
+   * upcoming: 이번 달인데 아직 날짜가 안 와서 지금 순수익에서는 빼지 않음(월말 예상 순수익에서만 뺌)
+   */
+  status: "counted" | "replaced" | "ads_data" | "upcoming";
   /** 직접 입력한 비용이 매달 항목을 대신하는지 */
   replacesRecurring: boolean;
+  /** 매달 항목을 이 달에 대신한 직접 입력 비용(이 달만 다른 금액). 매달 항목에만 */
+  replacement?: { id: number; amount: number; date: string } | null;
+  /** 이번 달 몇 일에 나가는지(직접 입력은 날짜의 일, 매달 항목은 매달 며칠). 아직 안 나간 비용 안내용 */
+  dueDay?: number | null;
 };
 
 export type CostLine = { category: string; label: string; amount: number; entries: CostEntry[] };
 
 /** 그 달의 비용 입력과 매달 나가는 돈을 항목별 줄로 만든다. */
+/**
+ * options.today: 오늘(서울). 이번 달이면 아직 날짜가 안 온 비용(매달 며칠이 오늘보다 뒤인 매달 항목, 날짜가 오늘보다 뒤인 직접 입력)은
+ * 'upcoming'으로 두고 지금 금액(amount)에서 빼지 않는다. 매달 며칠이 없는 매달 항목은 나간 것으로 본다. 지난달은 모두 나간 것.
+ */
 export function monthCosts(month: string, expenses: ExpenseEntry[], recurring: RecurringItem[],
-  options: { hasAdData: boolean; vat?: VatView }) {
+  options: { hasAdData: boolean; vat?: VatView; today?: string }) {
   const vat = options.vat ?? "in";
+  const current = Boolean(options.today && options.today.slice(0, 7) === month);
+  const todayNumber = current ? Number(options.today!.slice(8, 10)) : 99;
   const inMonth = expenses.filter((e) => e.expense_date.slice(0, 7) === month);
   const active = recurring.filter((r) => recurringActive(r, month));
   // 직접 넣은 비용 하나는 매달 항목 하나만 대신한다.
@@ -100,17 +113,28 @@ export function monthCosts(month: string, expenses: ExpenseEntry[], recurring: R
     if (target) replacedBy.set(target.id, e.id);
   }
   const replacing = new Set(replacedBy.values());
+  const byId = new Map(inMonth.map((e) => [e.id, e]));
   const entries: CostEntry[] = [
-    ...inMonth.map((e): CostEntry => ({
-      key: `e${e.id}`, source: "expense", id: e.id, category: e.category, name: e.memo?.trim() || categoryLabel(e.category),
-      date: e.expense_date, dayOfMonth: null, amount: vatAmount(Number(e.amount), vat),
-      status: e.category === LEGACY_AD_CATEGORY && options.hasAdData ? "ads_data" : "counted",
-      replacesRecurring: replacing.has(e.id),
-    })),
-    ...active.map((r): CostEntry => ({
-      key: `r${r.id}`, source: "recurring", id: r.id, category: r.category, name: r.name, date: null, dayOfMonth: r.day_of_month,
-      amount: vatAmount(Number(r.amount), vat), status: replacedBy.has(r.id) ? "replaced" : "counted", replacesRecurring: false,
-    })),
+    ...inMonth.map((e): CostEntry => {
+      const dueDay = Number(e.expense_date.slice(8, 10));
+      return {
+        key: `e${e.id}`, source: "expense", id: e.id, category: e.category, name: e.memo?.trim() || categoryLabel(e.category),
+        date: e.expense_date, dayOfMonth: null, amount: vatAmount(Number(e.amount), vat),
+        status: e.category === LEGACY_AD_CATEGORY && options.hasAdData ? "ads_data"
+          : dueDay > todayNumber && Number(e.amount) !== 0 ? "upcoming" : "counted", // 0원(이 달은 안 나감)은 기다릴 것이 없다
+        replacesRecurring: replacing.has(e.id), dueDay,
+      };
+    }),
+    ...active.map((r): CostEntry => {
+      const replacedWith = replacedBy.has(r.id) ? byId.get(replacedBy.get(r.id)!) : undefined;
+      return {
+        key: `r${r.id}`, source: "recurring", id: r.id, category: r.category, name: r.name, date: null, dayOfMonth: r.day_of_month,
+        amount: vatAmount(Number(r.amount), vat),
+        status: replacedWith ? "replaced" : r.day_of_month !== null && r.day_of_month > todayNumber ? "upcoming" : "counted",
+        replacesRecurring: false, dueDay: r.day_of_month,
+        replacement: replacedWith ? { id: replacedWith.id, amount: vatAmount(Number(replacedWith.amount), vat), date: replacedWith.expense_date } : null,
+      };
+    }),
   ];
   const order = (category: string) => {
     const i = (FIXED_CATEGORIES as readonly string[]).indexOf(category);
@@ -125,12 +149,47 @@ export function monthCosts(month: string, expenses: ExpenseEntry[], recurring: R
   const fixedCategories = [...new Set(entries.map((e) => e.category))]
     .filter((c) => c !== EXTERNAL_AD_CATEGORY && c !== LEGACY_AD_CATEGORY)
     .sort((a, b) => order(a) - order(b) || a.localeCompare(b, "ko"));
+  const upcoming = entries.filter((e) => e.status === "upcoming")
+    .sort((a, b) => (a.dueDay ?? 0) - (b.dueDay ?? 0) || a.name.localeCompare(b.name, "ko"));
   return {
     entries,
+    /** 이번 달인데 아직 날짜가 안 와 지금 금액에서 뺀 비용(날짜 순) */
+    upcoming,
+    upcomingTotal: upcoming.reduce((sum, e) => sum + e.amount, 0),
     externalAds: line(EXTERNAL_AD_CATEGORY),
     legacyAds: line(LEGACY_AD_CATEGORY),
     fixed: fixedCategories.map(line),
   };
+}
+
+// ---------- 비용 입력 확인 ----------
+
+export const EXPENSE_MEMO_MAX = 200;
+/** 비용 한 건의 최대 금액(100억 원). 잘못 붙여 넣은 숫자를 막는다 */
+export const EXPENSE_AMOUNT_MAX = 10_000_000_000;
+
+/** 달력에 있는 날짜인지(2026-02-31 같은 날은 아님) */
+export function realDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + "T00:00:00Z");
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value && value >= "2000-01-01" && value <= "2099-12-31";
+}
+
+/** 비용 입력(addExpense) 값 확인. 항목은 정해진 목록만, 날짜는 실제 있는 날, 금액은 1원~100억 원, 메모는 200자까지 */
+export function checkExpenseInput(input: { date: string; amount: string; category: string; memo: string }, categories: readonly string[]):
+  { ok: true; value: { date: string; amount: number; category: string; memo: string | null } } | { ok: false; message: string } {
+  const date = input.date.trim();
+  const amountText = input.amount.replace(/[,\s원]/g, "");
+  const category = input.category.trim();
+  const memo = input.memo.replace(/\s+/g, " ").trim();
+  if (!date) return { ok: false, message: "날짜를 고르세요." };
+  if (!realDate(date)) return { ok: false, message: "날짜가 달력에 없는 날이에요. 다시 골라 주세요." };
+  if (!categories.includes(category)) return { ok: false, message: "항목을 목록에서 고르세요." };
+  if (!/^\d+$/.test(amountText) || Number(amountText) === 0) return { ok: false, message: "금액을 숫자로 입력하세요. 예: 50000" };
+  const amount = Number(amountText);
+  if (!Number.isSafeInteger(amount) || amount > EXPENSE_AMOUNT_MAX) return { ok: false, message: "금액이 너무 커요. 100억 원까지 넣을 수 있어요." };
+  if (memo.length > EXPENSE_MEMO_MAX) return { ok: false, message: `이름·메모는 ${EXPENSE_MEMO_MAX}자까지 넣을 수 있어요.` };
+  return { ok: true, value: { date, amount, category, memo: memo || null } };
 }
 
 // ---------- 하루씩 마진 ----------
@@ -202,8 +261,13 @@ export type MonthProfit = {
   legacyAds: CostLine & { excluded: boolean };
   fixed: CostLine[];
   fixedTotal: number;
-  /** 순수익 = 판매 마진 − 쿠팡 광고비 − 외부 광고비 − 고정지출 */
+  /** 순수익 = 판매 마진 − 쿠팡 광고비 − 외부 광고비 − 고정지출(이번 달은 오늘까지 나간 것만) */
   netProfit: number | null;
+  /** 이번 달인데 아직 안 나간 고정지출·비용(매달 며칠이 오늘 뒤인 항목, 날짜가 오늘 뒤인 직접 입력). 지난달은 빈 목록 */
+  upcoming: CostEntry[];
+  upcomingTotal: number;
+  /** 월말 예상 순수익 = 순수익 − 아직 안 나간 비용. 아직 안 나간 비용이 없거나 순수익을 모르면 null */
+  forecastNetProfit: number | null;
   salesDays: number;
 };
 
@@ -224,12 +288,13 @@ export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseE
   const salesMarginValue = known.length ? sum(known, (r) => r.margin!) : revenue === 0 ? 0 : null;
   const adDays = inMonth.filter((d) => d.margin.advertising !== null);
   const hasAdData = adDays.length > 0;
-  const costs = monthCosts(month, expenses, recurring, { hasAdData, vat });
+  const costs = monthCosts(month, expenses, recurring, { hasAdData, vat, today: options.today });
   const legacyCounted = !hasAdData;
   const fixedTotal = costs.fixed.reduce((s, l) => s + l.amount, 0) + (legacyCounted ? costs.legacyAds.amount : 0);
   const coupangAds = hasAdData ? adDays.reduce((s, d) => s + d.margin.advertising!, 0) : null;
   const waitingDays = sold.filter((d) => d.waiting.length > 0).length;
   const tentativeDays = sold.filter((d) => d.margin.tentative).length;
+  const netProfit = salesMarginValue === null ? null : salesMarginValue - (coupangAds ?? 0) - costs.externalAds.amount - fixedTotal;
   return {
     month, vat,
     through: inMonth.length ? inMonth[inMonth.length - 1].date : null,
@@ -250,7 +315,10 @@ export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseE
     legacyAds: { ...costs.legacyAds, excluded: !legacyCounted && costs.legacyAds.entries.length > 0 },
     fixed: costs.fixed,
     fixedTotal,
-    netProfit: salesMarginValue === null ? null : salesMarginValue - (coupangAds ?? 0) - costs.externalAds.amount - fixedTotal,
+    netProfit,
+    upcoming: costs.upcoming,
+    upcomingTotal: costs.upcomingTotal,
+    forecastNetProfit: netProfit === null || costs.upcoming.length === 0 ? null : netProfit - costs.upcomingTotal,
     salesDays: sold.length,
   };
 }

@@ -5,20 +5,25 @@ import { LOCATION_NAMES, MOVEMENT_NAMES, stockSummary, type Location } from "@/l
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { GRADE_NAMES, GRADES } from "@/lib/unit-cost";
 import { loadStock, loadStockActivity } from "@/lib/supabase/stock";
+import HashTarget from "@/components/HashTarget";
 import { LocationMove, ReceiveReturn, SaleIssue } from "./InventoryForms";
+import "../polish-b.css";
 
 export const dynamic = "force-dynamic";
 const num = (value: number) => Number(value).toLocaleString("ko-KR");
 const shownLocations: Location[] = ["ordered", "china", "transit", "domestic", "growth", "domestic_check",
   "growth_check", "china_bad", "domestic_bad", "growth_bad"];
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ sku?: string }> }) {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ sku?: string; option?: string }> }) {
   if (!supabaseEnabled()) return <StockSetup title="재고" enabled={false} />;
   const stock = await loadStock();
   if (!stock) return <StockSetup title="재고" enabled />;
-  const { sku } = await searchParams;
+  const { sku, option } = await searchParams;
   const { db, products, options, lots, balances } = stock;
-  const product = products.find((p) => p.sku === sku) ?? products[0];
+  // 판매비용 화면의 '재고에서 등급 정하기'로 들어오면 그 옵션 ID를 미리 넣고 연결 칸을 펼친다.
+  const optionId = option && /^\d{1,30}$/.test(option) ? option : undefined;
+  const linkedOption = optionId ? options.find((o) => o.vendor_item_id === optionId) : undefined;
+  const product = products.find((p) => p.sku === (sku ?? linkedOption?.sku)) ?? products[0];
   const productLots = lots.filter((l) => l.sku === product?.sku);
   const lotMap = new Map(productLots.map((l) => [l.id, l]));
   const productBalances = balances.filter((b) => lotMap.has(b.lot_id));
@@ -27,6 +32,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const activity = product ? await loadStockActivity(db, product.sku, productLots) : null;
 
   return <main>
+    <HashTarget />
     <StockHeader title="재고" href="/inventory" products={products} selected={product?.sku} />
     {product && <section className="panel" aria-labelledby="balance-title">
       <div className="panel-head">
@@ -68,14 +74,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     </details>
 
     {product && activity && <div key={product.sku}>
-      <details className="panel stock-details">
-        <summary>쿠팡 옵션·판매방식 연결</summary>
+      <details className="panel stock-details" id="option-link" open={Boolean(optionId)}>
+        <summary>쿠팡 옵션·판매방식 연결{optionId && ` · 옵션 ${optionId}`}</summary>
         <StockForm operation="option" submit="옵션 연결 저장">
           <input type="hidden" name="sku" value={product.sku} />
+          {optionId && !linkedOption && <p className="panel-note">옵션 {optionId}은 아직 재고 상품에 연결되지 않았어요. 위에서 같은 상품을 고른 뒤 판매방식과 등급을 정해 저장하세요.</p>}
           <div className="stock-grid">
-            <StockField label="쿠팡 옵션 ID"><input name="vendor_item_id" pattern="[0-9]{1,30}" inputMode="numeric" required /></StockField>
-            <StockField label="판매방식"><select name="channel"><option value="domestic">판매자 배송</option><option value="growth">로켓그로스</option></select></StockField>
-            <StockField label="등급 (반품 재판매)"><select name="grade" defaultValue="new">
+            <StockField label="쿠팡 옵션 ID"><input name="vendor_item_id" pattern="[0-9]{1,30}" inputMode="numeric" required defaultValue={optionId} /></StockField>
+            <StockField label="판매방식"><select name="channel" defaultValue={linkedOption?.channel === "growth" || (optionId && !linkedOption) ? "growth" : "domestic"}><option value="domestic">판매자 배송</option><option value="growth">로켓그로스</option></select></StockField>
+            <StockField label="등급 (반품 재판매)"><select name="grade" defaultValue={linkedOption?.grade && linkedOption.grade !== "new" ? linkedOption.grade : "new"}>
               {GRADES.map((grade) => <option key={grade} value={grade}>{GRADE_NAMES[grade]}</option>)}
             </select></StockField>
             <StockField label="비교용 판매가 (원, 선택)"><input name="price" type="number" min={1} /></StockField>

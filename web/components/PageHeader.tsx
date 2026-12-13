@@ -26,9 +26,10 @@ export default function PageHeader({ snapshot, title, month, basePath = "/" }: P
       {snapshot.mode === "mock" && !demoMode() && (
         <p className="mock-note">연습용 가짜 데이터예요. 실제 쿠팡과 연결하면 이 표시가 사라져요.</p>
       )}
+      {/* 달 고르기: 최근 달이 맨 앞(모든 화면 같은 순서) */}
       {month && (
         <nav className="months" aria-label="달 선택">
-          {snapshot.months.map((m) => (
+          {[...snapshot.months].sort().reverse().map((m) => (
             <Link
               key={m}
               href={`${basePath}${basePath.includes("?") ? "&" : "?"}month=${m}`}

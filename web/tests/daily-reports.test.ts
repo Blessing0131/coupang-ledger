@@ -393,8 +393,10 @@ test("파일 이름의 날짜를 쓰면 저장 메시지에 그 날짜를 보여
   assert.equal(usedFileNameDay(rows, "ads_growth", "", name), null);
   const reports = parseDailyReport(rows, "wing_products", "", name);
   assert.match(savedReportMessage(reports, (d) => d, usedFileNameDay(rows, "wing_products", "", name)),
-    /^파일 이름의 날짜 2026-12-01로 저장했어요\..*2026-12-01 자료를 저장했습니다\.$/);
-  assert.equal(savedReportMessage(reports, (d) => d), "2026-12-01 자료를 저장했습니다.");
+    /^파일 이름의 날짜 2026-12-01로 저장했어요\..*2026-12-01 자료를 저장했어요\.$/);
+  assert.equal(savedReportMessage(reports, (d) => d), "2026-12-01 자료를 저장했어요.");
+  const twoDays = [...reports, { ...reports[0], report_date: "2026-12-03" }, { ...reports[0], report_date: "2026-11-29" }];
+  assert.equal(savedReportMessage(twoDays, (d) => d), "3일치(11/29~12/03) 자료를 저장했어요.");
 });
 
 test("큰 광고 보고서는 서버 한도 안의 묶음으로 나눠 보낸다", () => {

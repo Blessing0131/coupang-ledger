@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import writeXlsxFile from "write-excel-file/node";
-import { adsDailySample, adsReportSample, toCsv, wingSample, type SampleSheet } from "./sample-files.ts";
+import { adsDailySample, adsReportSample, rgFeeSample, rgLogisticsSample, toCsv, wingSample, xlsxSheets, type SampleSheet } from "./sample-files.ts";
 import { demoPlan, demoWorld } from "./seed.ts";
 
 const today = process.argv[2] ?? new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -21,10 +21,13 @@ const sheets: SampleSheet[] = [
   wingSample(world, plan.sellerOnlyDay, "growth"),
   adsDailySample(today),
   adsReportSample(today),
+  rgFeeSample(world),
+  rgLogisticsSample(world),
 ];
 for (const sheet of sheets) {
   const file = path.join(out, sheet.fileName);
   if (sheet.format === "csv") writeFileSync(file, toCsv(sheet.rows));
+  else if (sheet.sheets) await writeXlsxFile(xlsxSheets(sheet)).toFile(file);
   else await writeXlsxFile(sheet.rows, { stickyRowsCount: 1 }).toFile(file);
   console.log(file);
 }

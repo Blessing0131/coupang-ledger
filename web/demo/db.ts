@@ -11,9 +11,9 @@ import { createFakeSupabase, type DemoUser, type SqlDb } from "./pg-client.ts";
 import { buildDemoSeed, type DemoPlan, type Row } from "./seed.ts";
 
 /** supabase/ 폴더의 설치 순서. daily_reports_order_sources.sql 은 예전 장부 업데이트용이라 넣지 않는다. */
+// README 'SQL 실행 순서'·docs/UPDATE_GUIDE.md·collector/ledger/tools.py SQL_TABLES 와 같은 순서(세 곳을 함께 고친다).
 export const DEMO_SQL_FILES = [
-  "schema.sql", "inventory.sql", "daily_reports.sql", "selling_costs.sql",
-  // 다른 단계에서 추가될 파일. 있으면 설치하고 없으면 건너뛴다.
+  "schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql",
   "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql", "recurring_expenses.sql",
 ];
 

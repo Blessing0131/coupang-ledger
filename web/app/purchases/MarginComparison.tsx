@@ -83,7 +83,7 @@ function PriceScenario({ rate, option, selling, average, existing, recent }: {
       {([
         ["판매가 (원)", price, setPrice, "1", "1", undefined],
         ["판매수수료율 (%, 부가세 별도)", fee, setFee, "0", "0.01", "100"],
-        ["개당 물류비+포장비 (원, 부가세 포함)", perUnit, setPerUnit, "0", "1", undefined],
+        ["개당 배송·물류비+포장비 (원, 부가세 포함)", perUnit, setPerUnit, "0", "1", undefined],
         ["재매입 위안 단가", cny, setCny, "0", "0.0001", undefined],
         ["가정 환율 (원/위안)", fx, setFx, "0.0001", "0.0001", undefined],
         ["개당 구매수수료 (원)", purchaseFee, setPurchaseFee, "0", "0.01", undefined],
@@ -95,13 +95,15 @@ function PriceScenario({ rate, option, selling, average, existing, recent }: {
         </StockField>
       ))}
     </div>
-    <div className="stock-table-wrap" aria-live="polite">
-      <table className="stock-table">
+    <div className="stock-table-wrap card-rows-wrap" aria-live="polite">
+      <table className="stock-table card-rows">
         <thead><tr><th>기준</th><th>개당 입고원가</th><th>개당 마진</th><th>마진율</th></tr></thead>
         <tbody>{rows.map(([label, unit]) => {
           const r = result(unit);
-          return <tr key={label}><th scope="row">{label}</th><td>{money(unit)}</td>
-            <td>{money(r?.profit ?? null)}</td><td>{r ? `${r.margin.toFixed(1)}%` : "—"}</td></tr>;
+          return <tr key={label}><th scope="row">{label}</th>
+            <td data-label="개당 입고원가"><span>{money(unit)}</span></td>
+            <td data-label="개당 마진"><span>{money(r?.profit ?? null)}</span></td>
+            <td data-label="마진율"><span>{r ? `${r.margin.toFixed(1)}%` : "—"}</span></td></tr>;
         })}</tbody>
       </table>
     </div>

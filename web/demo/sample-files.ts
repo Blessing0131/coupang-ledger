@@ -4,14 +4,20 @@
  * 열 이름·순서는 이 파일 한 곳에만 둔다. 실제 쿠팡 파일 형식이 확인되면 여기만 고치면 된다.
  * - Wing 판매분석 옵션별 판매 엑셀(SELLER_INSIGHTS_VENDOR_ITEM_METRICS_*.xlsx): 1행 헤더, 날짜 열 없음(조회일을 화면에 입력)
  * - 광고센터 일별 광고비 CSV(간단형): 지금 장부가 읽는 형식(날짜 + 집행 광고비(원)), UTF-8 BOM
- * - 광고센터 매출성장 광고 보고서 일별 엑셀(정식 형식): 날짜(YYYYMMDD) + 43열. 지금 장부는 '캠페인 ID'가 있으면 거절한다
+ * - 광고센터 매출성장 광고 보고서 일별 엑셀(정식 형식): 날짜(YYYYMMDD) + 43열. 광고집행 옵션ID별 광고비까지 읽는다
+ * - 로켓그로스 정산 리포트 두 종류(web/lib/rg-settlement.ts 가 읽는 형식, docs/reference/coupang-formats.md 3절)
+ *   · 판매 수수료 리포트(CATEGORY_TR): 안내 2줄 + 3행 머리글
+ *   · 입출고비/배송비 리포트(WAREHOUSING_SHIPPING): 시트 '입출고비'·'배송비', 안내 6줄 + 7~8행 두 줄 병합 머리글
  *
  * 값은 seed.ts 와 같은 가짜 주문에서 만든다. 그래서 파일을 올리면 장부의 주문 기준 잠정 금액과 맞아떨어진다.
  * 다른 파일은 seed.ts 만 가져온다(샘플 파일 스크립트에서 Node로 바로 실행하기 위해).
  */
-import { addDays, adReportRows, adSpend, rng, wingLines, type AdRow, type Channel, type DemoWorld, type WingLine } from "./seed.ts";
+import { addDays, adReportRows, adSpend, DEMO_OPTIONS, rng, wingLines, type AdRow, type Channel, type DemoOption, type DemoWorld,
+  type WingLine } from "./seed.ts";
 
 export type Cell = string | number | null;
+/** 병합 칸이 있는 머리글용(write-excel-file 의 rowSpan·columnSpan) */
+export type MergedCell = Cell | { value: string | number; rowSpan?: number; columnSpan?: number };
 type Column<T> = readonly [header: string, value: (row: T) => Cell];
 
 const percent = (n: number, d: number) => (d ? `${(Math.round((n / d) * 1000) / 10).toFixed(1)}%` : "0.0%");
@@ -105,8 +111,148 @@ export const AD_REPORT_COLUMNS: readonly Column<AdRow>[] = [
   ["비고", () => ""],
 ];
 
-export type SampleKind = "wing_products" | "wing_seller" | "wing_growth" | "ads_daily" | "ads_report";
-export type SampleSheet = { kind: SampleKind; fileName: string; format: "xlsx" | "csv"; rows: Cell[][] };
+// ---------- 로켓그로스 정산 리포트 ----------
+
+/** 정산 리포트 한 줄: 로켓그로스 주문 한 줄(옵션·수량)과 매출인식일 */
+export type RgLine = { orderId: string; orderDay: string; recognizedOn: string; cycleEnd: string; option: DemoOption; quantity: number };
+
+/** 가짜 판매수수료율(부가세 별도). Wing 수수료와 비슷하게 10.8% */
+export const RG_FEE_PCT = 10.8;
+/** 가짜 개당 입출고비·배송비(부가세 별도). 판매비용 화면 seed 의 거치대 2,650원·텀블러 3,100원과 합이 같다. */
+export const RG_UNIT_COSTS: Record<string, { warehousing: number; shipping: number; size: string }> = {
+  "차량용 핸드폰 거치대": { warehousing: 1350, shipping: 1300, size: "소형" },
+  "스테인리스 텀블러 500ml": { warehousing: 1600, shipping: 1500, size: "중형" },
+};
+const rgUnit = (option: DemoOption) => RG_UNIT_COSTS[option.product] ?? { warehousing: 1400, shipping: 1400, size: "소형" };
+const rgProductId = (option: DemoOption) =>
+  option.productId ?? DEMO_OPTIONS.find((o) => o.product === option.product && o.productId)?.productId ?? "";
+const rgFee = (line: RgLine) => Math.round(line.option.price * line.quantity * RG_FEE_PCT / 100);
+const rgShipment = (line: RgLine) => `5${line.orderId.slice(-9)}`;
+const category = (option: DemoOption, level: 0 | 1) => option.category.split(">")[level] ?? "";
+
+/** 판매 수수료 리포트(CATEGORY_TR) 열. 이 순서. */
+export const RG_FEE_COLUMNS: readonly Column<RgLine>[] = [
+  ["주문ID", (l) => l.orderId],
+  ["등록상품 ID", (l) => rgProductId(l.option)],
+  ["옵션ID", (l) => l.option.vendorItemId],
+  ["SKU ID", (l) => `10${l.option.vendorItemId.slice(-6)}`],
+  ["등록상품명", (l) => l.option.product],
+  ["옵션명", (l) => l.option.option],
+  ["카테고리ID", (l) => 77000 + DEMO_OPTIONS.indexOf(l.option)],
+  ["카테고리명", (l) => category(l.option, 1) || category(l.option, 0)],
+  ["거래유형", () => "주문 정산"],
+  ["정산유형", () => "주정산"],
+  ["판매가(A)", (l) => l.option.price],
+  ["판매수량(B)", (l) => l.quantity],
+  ["판매액(A*B)", (l) => l.option.price * l.quantity],
+  ["쿠팡지원할인(C)", () => 0],
+  ["매출금액(A*B-C)", (l) => l.option.price * l.quantity],
+  ["즉시할인쿠폰(D)", () => 0],
+  ["다운로드쿠폰(E)", () => 0],
+  ["판매자할인쿠폰(D+E)", () => 0],
+  ["정산대상액", (l) => l.option.price * l.quantity - rgFee(l) - Math.round(rgFee(l) * 0.1)],
+  ["판매수수료", (l) => rgFee(l)],
+  ["판매수수료 VAT", (l) => Math.round(rgFee(l) * 0.1)],
+  ["매출인식일", (l) => l.recognizedOn],
+  ["정산주기(종료일)", (l) => l.cycleEnd],
+];
+
+type LogisticsLine = RgLine & { kind: "warehousing" | "shipping" };
+/** 입출고비/배송비 리포트 열: [위 머리글 묶음(없으면 null), 머리글, 값]. 묶음이 있으면 두 줄 머리글의 아래 줄에 이름이 간다. */
+export const RG_LOGISTICS_COLUMNS: readonly (readonly [group: string | null, header: string, value: (row: LogisticsLine) => Cell])[] = [
+  [null, "주문ID", (l) => l.orderId],
+  [null, "배송ID", (l) => rgShipment(l)],
+  [null, "등록상품 ID", (l) => rgProductId(l.option)],
+  [null, "옵션ID", (l) => l.option.vendorItemId],
+  [null, "SKU ID", (l) => `10${l.option.vendorItemId.slice(-6)}`],
+  [null, "등록상품명", (l) => l.option.product],
+  [null, "옵션명", (l) => l.option.option],
+  ["카테고리", "1차", (l) => category(l.option, 0)],
+  ["카테고리", "2차", (l) => category(l.option, 1)],
+  [null, "개별포장 상품 사이즈", (l) => rgUnit(l.option).size],
+  [null, "물류센터", () => "덕평"],
+  [null, "거래유형", (l) => (l.kind === "warehousing" ? "입출고비 정산" : "배송비 정산")],
+  [null, "정산유형", () => "주정산"],
+  [null, "판매수량", (l) => l.quantity],
+  // 할인가는 개당 100원(할인 받은 금액)으로 둔다: 발생비용 − 할인가 = 개당 비용 × 수량
+  ["비용", "발생비용(A)", (l) => (rgUnit(l.option)[l.kind] + 100) * l.quantity],
+  ["비용", "할인가(B)", (l) => 100 * l.quantity],
+  ["비용", "추가비용", () => 0],
+  [null, "주문일", (l) => l.orderDay],
+  [null, "매출인식일", (l) => l.recognizedOn],
+  [null, "정산주기(종료일)", (l) => l.cycleEnd],
+];
+
+/** 두 줄 머리글: 묶음 없는 칸은 위아래 병합, 묶음은 가로 병합 */
+export function rgLogisticsHeader(): MergedCell[][] {
+  const top: MergedCell[] = [];
+  const bottom: MergedCell[] = [];
+  RG_LOGISTICS_COLUMNS.forEach(([group, header], i) => {
+    if (!group) {
+      top.push({ value: header, rowSpan: 2 });
+      bottom.push(null);
+      return;
+    }
+    const first = RG_LOGISTICS_COLUMNS.findIndex(([g]) => g === group);
+    top.push(first === i ? { value: group, columnSpan: RG_LOGISTICS_COLUMNS.filter(([g]) => g === group).length } : null);
+    bottom.push(header);
+  });
+  return [top, bottom];
+}
+
+/** 정산주기 종료일: 매출인식일이 든 주의 일요일 */
+const weekEnd = (day: string) => addDays(day, (7 - new Date(day + "T00:00:00Z").getUTCDay()) % 7);
+
+/** 최근 days 일(어제까지 매출인식) 로켓그로스 주문 줄. 매출인식일은 주문 다음 날(배송 완료)로 둔다. */
+export function rgLines(world: DemoWorld, days = 28): RgLine[] {
+  const last = addDays(world.today, -1);
+  const first = addDays(world.today, -days);
+  return world.growth.flatMap((order) => order.lines.map((line) => {
+    const recognizedOn = addDays(order.day, 1);
+    return { orderId: order.orderId, orderDay: order.day, recognizedOn, cycleEnd: weekEnd(recognizedOn), option: line.option, quantity: line.quantity };
+  })).filter((l) => l.recognizedOn >= first && l.recognizedOn <= last);
+}
+
+export type SampleKind = "wing_products" | "wing_seller" | "wing_growth" | "ads_daily" | "ads_report" | "rg_fee" | "rg_logistics";
+export type SampleSheet = {
+  kind: SampleKind; fileName: string; format: "xlsx" | "csv"; rows: Cell[][];
+  /** 시트가 여럿이거나 병합 머리글이 있는 엑셀(로켓그로스 정산 리포트). 있으면 rows 대신 이것으로 만든다. */
+  sheets?: { sheet: string; rows: MergedCell[][] }[];
+};
+
+const compactDays = (lines: RgLine[]) => {
+  const days = lines.map((l) => l.recognizedOn).sort();
+  return `${(days[0] ?? "").replaceAll("-", "")}-${(days.at(-1) ?? "").replaceAll("-", "")}`;
+};
+
+/** 로켓그로스 판매 수수료 리포트(CATEGORY_TR) */
+export function rgFeeSample(world: DemoWorld, days = 28): SampleSheet {
+  const lines = rgLines(world, days);
+  const rows = table(RG_FEE_COLUMNS, lines);
+  const sheetRows: MergedCell[][] = [["로켓그로스 판매 수수료 리포트"], [`정산기간: 최근 ${days}일 (개발자 검토용 가짜 자료)`], ...rows];
+  return { kind: "rg_fee", format: "xlsx", rows, sheets: [{ sheet: "판매 수수료 리포트", rows: sheetRows }],
+    fileName: `로켓그로스_판매수수료리포트_CATEGORY_TR_${compactDays(lines)}.xlsx` };
+}
+
+/** 로켓그로스 입출고비/배송비 리포트(WAREHOUSING_SHIPPING): 시트 두 개 */
+export function rgLogisticsSample(world: DemoWorld, days = 28): SampleSheet {
+  const lines = rgLines(world, days);
+  const sheet = (kind: LogisticsLine["kind"], title: string) => {
+    const data = lines.map((l) => RG_LOGISTICS_COLUMNS.map(([, , value]) => value({ ...l, kind })));
+    const total = lines.reduce((s, l) => s + rgUnit(l.option)[kind] * l.quantity, 0);
+    const intro: MergedCell[][] = [[title], ["판매자: 개발자 검토용 가짜 업체"], [], ["합계", total], [], ["안내: 금액은 부가세 별도"]];
+    return { sheet: title, rows: [...intro, ...rgLogisticsHeader(), ...data] };
+  };
+  const sheets = [sheet("warehousing", "입출고비"), sheet("shipping", "배송비")];
+  return { kind: "rg_logistics", format: "xlsx", rows: [], sheets,
+    fileName: `로켓그로스_입출고비배송비리포트_WAREHOUSING_SHIPPING_${compactDays(lines)}.xlsx` };
+}
+
+/** write-excel-file 에 넘길 시트들(여러 시트·병합 머리글). 값 칸은 { value } 로 감싼다. */
+export function xlsxSheets(sample: SampleSheet) {
+  const wrap = (cell: MergedCell) => (cell === null ? null : typeof cell === "object" ? cell : { value: cell });
+  return (sample.sheets ?? [{ sheet: "Sheet1", rows: sample.rows }]).map(({ sheet, rows }) => ({ sheet, data: rows.map((row) => row.map(wrap)) }));
+}
 
 const table = <T>(columns: readonly Column<T>[], rows: T[]): Cell[][] =>
   [columns.map(([header]) => header), ...rows.map((row) => columns.map(([, value]) => value(row)))];

@@ -2,7 +2,7 @@ import { demoMode, demoRuntime } from "@/lib/demo";
 
 export const dynamic = "force-dynamic";
 
-const KINDS = ["wing_products", "wing_seller", "wing_growth", "ads_daily", "ads_report"] as const;
+const KINDS = ["wing_products", "wing_seller", "wing_growth", "ads_daily", "ads_report", "rg_fee", "rg_logistics"] as const;
 
 /** 개발자 검토 모드의 샘플 업로드 파일. ?kind=wing_products&day=2026-12-12 */
 export async function GET(request: Request) {

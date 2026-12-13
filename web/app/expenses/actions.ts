@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/app/actions";
+import { josa } from "@/lib/daily-sales";
 import { RECURRING_CATEGORIES } from "@/lib/expense-categories";
 import { recurringConflict, type RecurringItem } from "@/lib/profit";
 import { missingRelation } from "@/lib/supabase/read";
@@ -49,13 +50,13 @@ export async function saveRecurring(_prev: FormState, form: FormData): Promise<F
   if (existing.error) return { ok: false, message: `저장하지 못했어요: ${existing.error.message}` };
   const conflict = recurringConflict((existing.data ?? []) as RecurringItem[], { ...row, id: editing ?? undefined });
   if (conflict) {
-    return { ok: false, message: `같은 항목에 '${conflict.name}'이(가) 이미 있어요(기간이 겹쳐요). 이름을 다르게 하거나, 있는 항목의 금액을 고치거나 끝나는 달을 정해 주세요.` };
+    return { ok: false, message: `같은 항목에 '${conflict.name}'${josa(conflict.name, "이/가")} 이미 있어요(기간이 겹쳐요). 이름을 다르게 하거나, 있는 항목의 금액을 고치거나 끝나는 달을 정해 주세요.` };
   }
   const { error } = editing
     ? await db.from("recurring_expenses").update({ ...row, updated_at: new Date().toISOString() }).eq("id", editing)
     : await db.from("recurring_expenses").insert(row);
   if (missingRelation(error)) return { ok: false, message: SETUP };
-  if (error?.code === "23505") return { ok: false, message: `같은 항목에 '${name}'이(가) 이미 있어요. 이름을 다르게 하거나 있는 항목을 고쳐 주세요.` };
+  if (error?.code === "23505") return { ok: false, message: `같은 항목에 '${name}'${josa(name, "이/가")} 이미 있어요. 이름을 다르게 하거나 있는 항목을 고쳐 주세요.` };
   if (error) return { ok: false, message: `저장하지 못했어요: ${error.message}` };
   revalidatePath("/", "layout");
   return { ok: true, message: `${name} 매달 ${amount.toLocaleString("ko-KR")}원을 ${editing ? "고쳤어요" : "등록했어요"}.` };
@@ -93,14 +94,15 @@ export async function deleteRecurring(form: FormData): Promise<void> {
 
 /**
  * 이 달만 다른 금액: 그 달에 매달 항목과 연결된 비용(recurring_id)을 넣는다. 그 달은 이 금액을 대신 쓴다.
- * 그 달에 이미 연결된 비용이 있으면 금액만 바꾼다(두 번 빠지지 않게).
+ * 0원이면 '이번 달은 안 나감'(그 달 월 손익에서 빼지 않음). 그 달에 이미 연결된 비용이 있으면 금액만 바꾼다(두 번 빠지지 않게).
  */
 export async function monthAmount(_prev: FormState, form: FormData): Promise<FormState> {
   const recurringId = id(form);
   const month = String(form.get("month") ?? "");
-  const amount = wholeWon(form.get("amount"));
+  // '이번 달은 안 나감' 버튼은 금액 칸 대신 zero=1 을 보낸다
+  const amount = form.get("zero") === "1" ? 0 : wholeWon(form.get("amount"));
   if (!recurringId || !MONTH.test(month)) return { ok: false, message: "항목을 찾을 수 없어요." };
-  if (amount === null || amount <= 0) return { ok: false, message: "금액을 숫자로 입력하세요. 예: 118000" };
+  if (amount === null) return { ok: false, message: "금액을 숫자로 입력하세요. 예: 118000 (그 달에 안 나가면 0)" };
   const db = await signedInClient();
   const item = await db.from("recurring_expenses").select("id,category,name,day_of_month").eq("id", recurringId).maybeSingle();
   if (item.error || !item.data) return { ok: false, message: "항목을 찾을 수 없어요." };
@@ -117,5 +119,6 @@ export async function monthAmount(_prev: FormState, form: FormData): Promise<For
     : await db.from("expenses").insert({ expense_date: `${month}-${String(day).padStart(2, "0")}`, category, amount, memo: name, recurring_id: recurringId });
   if (error) return { ok: false, message: `저장하지 못했어요: ${error.message}` };
   revalidatePath("/", "layout");
-  return { ok: true, message: `${Number(month.slice(5))}월 ${name}은(는) ${amount.toLocaleString("ko-KR")}원으로 계산해요.` };
+  const label = `${Number(month.slice(5))}월 ${name}${josa(name, "은/는")}`;
+  return { ok: true, message: amount === 0 ? `${label} 안 나가는 것으로 계산해요(0원).` : `${label} ${amount.toLocaleString("ko-KR")}원으로 계산해요.` };
 }

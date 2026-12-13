@@ -6,7 +6,11 @@ import type { MarginContext, VatView } from "./margin.ts";
 import { sellingCostOn, sellingCostWon, type CostRule, type FeeRate, type SellingCost } from "./selling-costs.ts";
 import { unitCostOn, type CostContext, type Grade, type UnitCost } from "./unit-cost.ts";
 
-export type MarginData = { rules: CostRule[]; rates: FeeRate[]; basis: CostContext };
+export type MarginData = {
+  rules: CostRule[]; rates: FeeRate[]; basis: CostContext;
+  /** 이름 찾기(반품 재판매 8자리 코드 → 상품 이름). 없으면 코드 그대로 보여 준다 */
+  names?: { products: { vendor_item_id: string; product_name: string }[]; stock: { sku: string; name: string }[] };
+};
 
 export const EMPTY_MARGIN_DATA: MarginData = {
   rules: [], rates: [], basis: { options: [], skuCosts: [], manualCosts: [], fx: [], weekly: [] },
@@ -16,6 +20,8 @@ export function marginContext(data: MarginData, vat: VatView = "in"): MarginCont
   const selling = new Map<string, SellingCost>();
   const units = new Map<string, UnitCost>();
   const grades = new Map(data.basis.options.map((o) => [o.vendor_item_id, (o.grade ?? null) as Grade | null]));
+  const productNames = new Map((data.names?.products ?? []).map((p) => [String(p.vendor_item_id), String(p.product_name ?? "")]));
+  const stockNames = new Map((data.names?.stock ?? []).map((p) => [String(p.sku), String(p.name ?? "")]));
   return {
     vat,
     sellingCostWon,
@@ -30,5 +36,6 @@ export function marginContext(data: MarginData, vat: VatView = "in"): MarginCont
       return units.get(key)!;
     },
     grade: (id) => grades.get(id) ?? null,
+    names: { product: (id) => productNames.get(id) || null, stock: (sku) => stockNames.get(sku) || null },
   };
 }

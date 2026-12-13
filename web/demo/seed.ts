@@ -64,7 +64,7 @@ export type DemoPlan = {
   sellerOnlyDay: string;
   /** 광고비 자료가 없는 날 */
   missingAdDays: string[];
-  /** 광고비가 예전 간단 CSV(ads_growth)로만 있는 날: 상품별 광고비가 없어 그날 광고비 전부가 '상품 미배분' */
+  /** 광고비가 예전 간단 CSV(ads_growth)로만 있는 날: 상품별 광고비가 없어 그날 광고비 전부가 '상품을 알 수 없는 광고비' */
   csvOnlyAdDays: string[];
 };
 
