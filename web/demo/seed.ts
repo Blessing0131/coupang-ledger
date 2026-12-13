@@ -64,6 +64,8 @@ export type DemoPlan = {
   sellerOnlyDay: string;
   /** 광고비 자료가 없는 날 */
   missingAdDays: string[];
+  /** 광고비가 예전 간단 CSV(ads_growth)로만 있는 날: 상품별 광고비가 없어 그날 광고비 전부가 '상품 미배분' */
+  csvOnlyAdDays: string[];
 };
 
 export function demoPlan(today: string): DemoPlan {
@@ -72,6 +74,7 @@ export function demoPlan(today: string): DemoPlan {
     missingWingDays: [addDays(today, -1), addDays(today, -2), addDays(today, -6)],
     sellerOnlyDay: addDays(today, -9),
     missingAdDays: [addDays(today, -1), addDays(today, -4)],
+    csvOnlyAdDays: [addDays(today, -3), addDays(today, -11), addDays(today, -12), addDays(today, -40)],
   };
 }
 
@@ -221,9 +224,64 @@ export function wingLines(world: DemoWorld, day: string, channel?: Channel): Win
   return [...lines.values()].sort((a, b) => a.option.vendorItemId.localeCompare(b.option.vendorItemId));
 }
 
-/** 광고센터 하루 광고비(원) */
+/** 광고센터 하루 광고비(원). 매출성장 광고(PA) 합계 = 간단형 CSV 의 그날 광고비 */
 export function adSpend(day: string): number {
   return rng(`ads:${day}`).int(18, 65) * 1000 + rng(`ads-won:${day}`).int(0, 9) * 100;
+}
+
+/** 아직 팔리지 않은 새 옵션. 매출성장 광고만 하고 있어 상품별 손익에 '판매 없이 광고'로 보인다. */
+export const AD_ONLY_OPTION: DemoOption = opt("87412300013", "13250011", "무소음 탁상시계", "핑크", "생활용품>시계>탁상시계", 18900, "seller", 10.8, 0);
+const ADVERTISED = ["87412300011", "87412300031", "87412300041", "87412300061", AD_ONLY_OPTION.vendorItemId];
+
+export type AdRow = { day: string; campaignId: number; campaign: string; group: string; option: DemoOption; converted: DemoOption;
+  placement: string; keyword: string; impressions: number; clicks: number; spend: number; orders1: number; units1: number;
+  revenue1: number; orders14: number; units14: number; revenue14: number; direct: boolean; campaignStart: string };
+
+/** 매출성장 광고 보고서(일별) 하루치 줄: 하루 광고비(adSpend)를 캠페인·광고집행 옵션·노출 지면별로 나눈다. 합 = adSpend(day). */
+export function adReportRows(day: string, today: string): AdRow[] {
+  const options = new Map([...DEMO_OPTIONS, AD_ONLY_OPTION].map((o) => [o.vendorItemId, o]));
+  const spend = adSpend(day);
+  const r = rng(`ad-rows:${day}`);
+  const parts = ADVERTISED.flatMap((id, i) => (["검색 영역", "비검색 영역"] as const).map((placement) => ({ id, i, placement })));
+  const rows: AdRow[] = [];
+  let left = spend;
+  parts.forEach(({ id, i, placement }, n) => {
+    const option = options.get(id)!;
+    const share = n === parts.length - 1 ? left : Math.round((spend / parts.length) * (0.6 + r.next() * 0.8) / 10) * 10;
+    const cost = Math.max(0, Math.min(left, share));
+    left -= cost;
+    const clicks = Math.round(cost / r.int(180, 320));
+    const sells = option !== AD_ONLY_OPTION;
+    const orders1 = sells && clicks > 20 && r.next() < 0.5 ? r.int(1, 2) : 0;
+    const orders14 = orders1 + (sells && r.next() < 0.3 ? 1 : 0);
+    const converted = !sells || r.next() < 0.8 ? option : options.get(ADVERTISED[(i + 1) % (ADVERTISED.length - 1)]) ?? option;
+    rows.push({ day, campaignId: 104223910 + i, campaign: `${option.product} 매출성장`, group: "새 광고 그룹", option, converted,
+      placement, keyword: placement === "검색 영역" ? option.product.split(" ").at(-1) ?? "-" : "-",
+      impressions: clicks * r.int(60, 160), clicks, spend: cost, orders1, units1: orders1, revenue1: orders1 * converted.price,
+      orders14, units14: orders14, revenue14: orders14 * converted.price, direct: converted === option,
+      campaignStart: addDays(today, -120 + i * 7) });
+  });
+  return rows;
+}
+
+/** 광고 보고서 줄 → 장부가 저장하는 광고집행 옵션별 줄(daily-reports.ts parseDetailedAdvertising 과 같은 합치기) */
+export function adProductItems(rows: AdRow[]) {
+  const byId = new Map<string, { vendorItemId: string; name: string; amount: number; quantity: null; conversionRevenue1d: number;
+    conversionRevenue14d: number; clicks: number; impressions: number }>();
+  for (const row of rows) {
+    const id = row.option.vendorItemId;
+    const before = byId.get(id) ?? { vendorItemId: id, name: `${row.option.product}, ${row.option.option}`, amount: 0, quantity: null,
+      conversionRevenue1d: 0, conversionRevenue14d: 0, clicks: 0, impressions: 0 };
+    byId.set(id, { ...before, amount: before.amount + row.spend, conversionRevenue1d: before.conversionRevenue1d + row.revenue1,
+      conversionRevenue14d: before.conversionRevenue14d + row.revenue14, clicks: before.clicks + row.clicks,
+      impressions: before.impressions + row.impressions });
+  }
+  return [...byId.values()];
+}
+
+/** 신규 구매 고객 확보 광고(NCA) 하루 광고비. 거치대만, 사흘에 한 번. 전환매출 칸이 없는 보고서. */
+export function ncaSpend(day: string): number {
+  return weekday(day) % 3 === 0 ? rng(`nca:${day}`).int(3, 9) * 1000 : 0;
 }
 
 // ---------- 표 줄 만들기 (수집기 모양) ----------
@@ -386,9 +444,21 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
       quantity: items.reduce((s, x) => s + x.quantity, 0), sales_items: items, saved_at: savedAt });
     if (day === plan.sellerOnlyDay) push("wing_seller", reportItems(wingLines(world, day, "seller"), "seller"));
     else if (!plan.missingWingDays.includes(day)) push("wing_products", reportItems(wingLines(world, day), undefined));
-    if (!plan.missingAdDays.includes(day)) {
-      dailyReports.push({ owner_id: userId, report_date: day, source: "ads_growth", amount: adSpend(day), quantity: null,
-        sales_items: null, saved_at: savedAt });
+    const adRow = (source: string, amount: number, items: unknown[] | null) => dailyReports.push({ owner_id: userId, report_date: day,
+      source, amount, quantity: null, sales_items: items, saved_at: savedAt });
+    if (plan.csvOnlyAdDays.includes(day)) {
+      adRow("ads_growth", adSpend(day), null);
+    } else if (!plan.missingAdDays.includes(day)) {
+      // 광고센터 일별 상세 보고서: 그날 합계(ads_pa)와 광고집행 옵션별 줄(ads_products_pa), 합이 같다.
+      const items = adProductItems(adReportRows(day, today));
+      adRow("ads_pa", adSpend(day), null);
+      adRow("ads_products_pa", items.reduce((s, x) => s + x.amount, 0), items);
+      const nca = ncaSpend(day);
+      if (nca > 0) {
+        adRow("ads_nca", nca, null);
+        adRow("ads_products_nca", nca, [{ vendorItemId: "87412300041", name: "차량용 핸드폰 거치대, 블랙", amount: nca, quantity: null,
+          conversionRevenue1d: null, conversionRevenue14d: null, clicks: Math.round(nca / 250), impressions: Math.round(nca / 250) * 90 }]);
+      }
     }
   }
 

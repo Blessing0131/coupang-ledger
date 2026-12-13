@@ -7,6 +7,7 @@ import { PRODUCT_COLUMNS, productSheet } from "../lib/export-format.ts";
 import { marginContext, type MarginData } from "../lib/margin-context.ts";
 import { monthProfit, productProfit, profitDays } from "../lib/profit.ts";
 import type { CostRule } from "../lib/selling-costs.ts";
+import { addDays, buildDemoSeed } from "../demo/seed.ts";
 
 const ad = (vendorItemId: string, amount: number, r1: number | null = null, r14: number | null = null, clicks: number | null = 10): AdProductItem =>
   ({ vendorItemId, name: `광고 ${vendorItemId}`, amount, quantity: null, conversionRevenue1d: r1, conversionRevenue14d: r14,
@@ -198,4 +199,20 @@ test("엑셀: 광고비·광고 수익률·광고 후 마진·손익분기 광�
     tumbler[col("손익분기 광고 수익률(%)")]], [4500, 400, 250, 5500, 400]);
   assert.match(String(sheet.rows.find((r) => r[col("옵션ID")] === "4")![col("확인")]), /판매 없이 광고/);
   assert.deepEqual(sheet.rows.find((r) => r[0] === "상품 미배분 광고비")?.slice(0, 2), ["상품 미배분 광고비", 10000]);
+});
+
+test("데모 자료: 상세 광고 보고서 날은 상품별 합 = 그날 광고비, 간단 CSV 날은 전부 미배분", () => {
+  const today = "2026-12-13";
+  const seed = buildDemoSeed(today, "00000000-0000-4000-8000-000000000001", Date.parse("2026-12-13T09:00:00+09:00"));
+  const reports = (seed.tables.find(([t]) => t === "daily_reports")?.[1] ?? []) as unknown as (RawDailyReport | AdProductsReport)[];
+  const month = salesMonthDays("2026-12", reports.filter((r) => r.report_date.startsWith("2026-12")));
+  const split = month.filter((d) => d.date < today).map((d) => dayAds(d.date, dailySales(d).advertising, d.adItems ?? []));
+  for (const d of split.filter((x) => x.status === "split")) assert.equal(d.allocated + d.unallocated!, d.total, d.date);
+  assert.ok(split.filter((d) => d.status === "split").every((d) => d.unallocated === 0));
+  assert.ok(split.some((d) => d.status === "total_only" && d.date === addDays(today, -3)));
+  assert.ok(!split.some((d) => d.status === "over" || d.status === "no_total"));
+  // 같은 날 PA·NCA 가 같은 옵션(거치대)에 붙는 날이 있다
+  assert.ok(month.some((d) => (d.adItems ?? []).filter((i) => i.vendorItemId === "87412300041").length === 2));
+  // 판매 없이 광고만 하는 옵션
+  assert.ok(month.some((d) => d.adItems?.some((i) => i.vendorItemId === "87412300013" && i.amount > 0)));
 });
