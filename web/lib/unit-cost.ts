@@ -35,7 +35,10 @@ export type SkuUnitCost = {
 };
 export type OptionLink = { vendor_item_id: string; sku: string; grade?: Grade | null };
 export type ManualCost = { vendor_item_id: string; unit_cost: number; effective_from: string };
-export type FxRow = { day: string; source: "market" | "manual"; krw_per_cny: number; provider?: string | null };
+export type FxRow = {
+  day: string; source: "market" | "manual"; krw_per_cny: number; provider?: string | null;
+  /** 직접 입력할 때 적은 메모(예: 은행 송금 환율) */ memo?: string | null;
+};
 export type WeeklyRate = { valid_from: string; valid_to: string; krw_per_cny: number; source?: string };
 
 export type CostContext = {

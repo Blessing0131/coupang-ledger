@@ -266,7 +266,21 @@ class SupabaseCheckTest(unittest.TestCase):
         self.assertTrue(set(self.NEWER) <= listed)
         files = [f for f, _ in SQL_TABLES]
         self.assertEqual(files, ["schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql",
-                                 "cost_basis.sql", "rg_settlement.sql", "recurring_expenses.sql"])
+                                 "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql",
+                                 "recurring_expenses.sql"])
+
+    def test_sql_order_matches_readme_demo_and_update_guide(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        files = [f for f, _ in SQL_TABLES]
+        demo = (root / "web" / "demo" / "db.ts").read_text(encoding="utf-8")
+        block = demo[demo.index("DEMO_SQL_FILES = ["):demo.index("];", demo.index("DEMO_SQL_FILES = ["))]
+        self.assertEqual(re.findall(r'"([\w_]+\.sql)"', block), files, "web/demo/db.ts")
+        for doc in ("README.md", "docs/UPDATE_GUIDE.md"):
+            text = (root / doc).read_text(encoding="utf-8")
+            numbered = re.findall(r"^\d+\. \[([\w_]+\.sql)\]", text, flags=re.M)
+            self.assertEqual(numbered[:len(files)], files, doc)
 
     def test_all_present(self):
         ok, lines = check_supabase_tables(SupabaseSync(FakeRest()))

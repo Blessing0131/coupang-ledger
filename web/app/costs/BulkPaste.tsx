@@ -38,19 +38,19 @@ export default function BulkPaste({ knownIds, today, rules, costs }: {
           {parsed.rows.length}줄 · 찾음 {found} · 모르는 옵션 {count("unknown")} · 값 오류 {count("invalid")}
           {parsed.tooMany && " · 500줄이 넘어요. 나눠서 넣어 주세요."}
         </p>
-        <div className="stock-table-wrap">
-          <table className="stock-table bulk-table">
-            <thead><tr><th>줄</th><th>옵션ID</th><th>상태</th><th>수수료율</th><th>물류비</th><th>포장비</th><th>원가</th></tr></thead>
+        <div className="stock-table-wrap card-rows-wrap">
+          <table className="stock-table bulk-table card-rows">
+            <thead><tr><th>옵션ID</th><th>줄</th><th>상태</th><th>수수료율</th><th>개당 배송·물류비</th><th>포장비</th><th>원가</th></tr></thead>
             <tbody>{parsed.rows.map((row, index) => (
               <tr key={row.line} className={`bulk-${row.status}`}>
-                <td>{row.line}</td>
                 <th scope="row">{row.vendorItemId || "(빈칸)"}</th>
-                <td>{BULK_STATUS_NAMES[row.status]}{row.problem && <small>{row.problem}</small>}
-                  {later[index] > 0 && <small>이후 기록 {later[index]}개도 함께 바뀌어요</small>}</td>
-                <td>{num(row.feePct, "%")}</td>
-                <td>{num(row.logisticsWon, "원")}</td>
-                <td>{num(row.packingWon, "원")}</td>
-                <td>{num(row.unitCost, "원")}</td>
+                <td data-label="줄"><span>{row.line}번째</span></td>
+                <td data-label="상태" className="bulk-status"><span>{BULK_STATUS_NAMES[row.status]}{row.problem && <small>{row.problem}</small>}
+                  {later[index] > 0 && <small>이후 기록 {later[index]}개도 함께 바뀌어요</small>}</span></td>
+                <td data-label="수수료율"><span>{num(row.feePct, "%")}</span></td>
+                <td data-label="개당 배송·물류비"><span>{num(row.logisticsWon, "원")}</span></td>
+                <td data-label="포장비"><span>{num(row.packingWon, "원")}</span></td>
+                <td data-label="원가"><span>{num(row.unitCost, "원")}</span></td>
               </tr>
             ))}</tbody>
           </table>
@@ -63,7 +63,7 @@ export default function BulkPaste({ knownIds, today, rules, costs }: {
 
       <label className="check-label">
         <input type="checkbox" name="vatExcluded" checked={vatExcluded} onChange={(e) => setVatExcluded(e.target.checked)} />
-        물류비는 부가세 별도 금액이에요 (쿠팡 Wing 비용 표기는 보통 부가세 별도)
+        배송·물류비는 부가세 별도 금액이에요 (쿠팡 Wing 비용 표기는 보통 부가세 별도)
       </label>
       <fieldset className="cost-scope">
         <legend>적용 시작일</legend>

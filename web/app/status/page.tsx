@@ -31,7 +31,7 @@ export default async function StatusPage() {
         <dl className="facts">
           <div>
             <dt>데이터</dt>
-            <dd>{snapshot.mode === "mock" ? "연습용 가짜 데이터" : "실제 쿠팡"}</dd>
+            <dd>{demo ? "개발자 검토용 가짜 데이터" : snapshot.mode === "mock" ? "연습용 가짜 데이터" : "실제 쿠팡"}</dd>
           </div>
           <div>
             <dt>저장 위치</dt>

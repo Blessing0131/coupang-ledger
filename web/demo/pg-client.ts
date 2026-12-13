@@ -12,7 +12,7 @@
 
 export type Row = Record<string, unknown>;
 export type PgError = { code: string; message: string; details: string | null; hint: string | null };
-export type Result<T> = { data: T; error: PgError | null; count: null; status: number; statusText: string };
+export type Result<T> = { data: T; error: PgError | null; count: number | null; status: number; statusText: string };
 
 /** PGlite의 필요한 부분만. 테스트에서 다른 구현을 넣을 수 있게 좁게 둔다. */
 export interface SqlTx {
@@ -52,6 +52,14 @@ function param(value: unknown): unknown {
   if (typeof value === "object" && !(value instanceof Date)) return JSON.stringify(value);
   if (value instanceof Date) return value.toISOString();
   return String(value);
+}
+
+/** 칸 형식을 아는 곳(저장·고치기)에서 쓴다. Postgres 배열 칸(text[] 등)에 JS 배열을 넣으면 PostgREST처럼 배열로 받는다. */
+function typedParam(type: string | undefined, value: unknown): unknown {
+  if (Array.isArray(value) && type?.endsWith("[]")) {
+    return "{" + value.map((item) => item === null ? "NULL" : `"${String(item).replace(/["\\]/g, "\\$&")}"`).join(",") + "}";
+  }
+  return param(value);
 }
 
 /** 위 단계 괄호를 지키면서 쉼표로 나눈다. "a,b,rel!inner(c,d)" → ["a","b","rel!inner(c,d)"] */
@@ -110,6 +118,8 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
   private mutation: Mutation | null = null;
   private returning = false;
   private singleMode: "one" | "maybe" | null = null;
+  /** select(..., { count: "exact", head: true }): 줄 수만(head 면 줄은 돌려주지 않음) */
+  private countMode: { head: boolean } | null = null;
 
   private db: SqlDb;
   private user: DemoUser;
@@ -121,8 +131,9 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
     this.table = table;
   }
 
-  select(columns = "*"): QueryBuilder<T> {
+  select(columns = "*", options: { count?: "exact"; head?: boolean } = {}): QueryBuilder<T> {
     this.columns = columns;
+    if (options.count === "exact" && !this.mutation) this.countMode = { head: Boolean(options.head) };
     if (this.mutation) this.returning = true;
     return this;
   }
@@ -215,6 +226,12 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
       const sql = `select coalesce(json_agg(_t), '[]'::json) as data from (${this.selectSql(embeds)} from public.${ident(this.table)} _b`
         + embeds.map((e) => this.joinSql(e)).join("") + where + this.orderSql(embeds) + this.pageSql() + ") _t";
       const rows = (await tx.query<{ data: Row[] }>(sql, params)).rows[0].data;
+      if (this.countMode) {
+        const countParams: unknown[] = [];
+        const counted = (await tx.query<{ n: number }>(`select count(*)::int as n from public.${ident(this.table)} _b`
+          + embeds.map((e) => this.joinSql(e)).join("") + this.whereSql(countParams, embeds), countParams)).rows[0].n;
+        return { ...this.shape(this.countMode.head ? [] : rows), ...(this.countMode.head ? { data: null as T } : {}), count: counted };
+      }
       return this.shape(rows);
     }
     let body: string;
@@ -222,7 +239,7 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
     else if (this.mutation.kind === "update") {
       const types = await this.columnTypes(tx);
       const sets = Object.entries(this.mutation.values).filter(([, v]) => v !== undefined)
-        .map(([column, value]) => `${ident(column)} = $${params.push(param(value))}::${types.get(column) ?? "text"}`);
+        .map(([column, value]) => `${ident(column)} = $${params.push(typedParam(types.get(column), value))}::${types.get(column) ?? "text"}`);
       if (!sets.length) throw new ClientError("바꿀 값이 없어요.");
       body = `update public.${ident(this.table)} _b set ${sets.join(", ")}${this.whereSql(params, [])}`;
     } else {
@@ -341,7 +358,7 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
     const types = await this.columnTypes(tx);
     const value = (c: string, v: unknown) => {
       if (!types.has(c)) throw new ClientError(`${this.table} 표에 ${c} 칸이 없어요.`);
-      return `$${params.push(param(v))}::${types.get(c)}`;
+      return `$${params.push(typedParam(types.get(c), v))}::${types.get(c)}`;
     };
     const values = m.rows.map((row) => "(" + columns.map((c) =>
       row[c] === undefined ? (m.defaultToNull ? "null" : "default") : value(c, row[c])).join(", ") + ")");

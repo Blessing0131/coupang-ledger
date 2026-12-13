@@ -368,12 +368,15 @@ export function isAdProductsReport(row: ParsedDailyReport): row is AdProductsRep
 
 /** 저장을 마친 뒤 보여 줄 문장. dayLabel은 화면의 날짜 표기 함수(이 파일은 다른 파일을 가져오지 않음). */
 export function savedReportMessage(rows: ParsedDailyReport[], dayLabel: (day: string) => string, fileNameDay?: string | null) {
-  const unit = rows.every((row) => row.source === "ads_archive_month") ? "개월" : "일";
+  const months = rows.every((row) => row.source === "ads_archive_month");
   const days = [...new Set(rows.map((row) => row.report_date))].sort();
-  const products = rows.some((row) => isAdProductsReport(row) && row.sales_items.length > 0) ? " 광고 상품별 광고비도 함께 저장했습니다." : "";
+  const products = rows.some((row) => isAdProductsReport(row) && row.sales_items.length > 0) ? " 광고한 상품별 광고비도 함께 저장했어요." : "";
   const fromName = fileNameDay ? `파일 이름의 날짜 ${fileNameDay}로 저장했어요. 날짜가 틀리면 조회일을 넣고 다시 올려 주세요. ` : "";
-  if (days.length === 1 && unit === "일") return `${fromName}${dayLabel(days[0])} 자료를 저장했습니다.${products}`;
-  return `${fromName}${days.length.toLocaleString("ko-KR")}${unit}의 자료를 저장했습니다.${products}`;
+  if (days.length === 1 && !months) return `${fromName}${dayLabel(days[0])} 자료를 저장했어요.${products}`;
+  // 여러 날(달)이면 몇 일치인지와 실제 날짜 범위를 함께: "14일치(11/29~12/12) 자료를 저장했어요."
+  const short = (day: string) => months ? day.slice(0, 7) : `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  const range = days.length > 1 ? `(${short(days[0])}~${short(days[days.length - 1])})` : `(${short(days[0] ?? "")})`;
+  return `${fromName}${days.length.toLocaleString("ko-KR")}${months ? "개월" : "일"}치${range} 자료를 저장했어요.${products}`;
 }
 
 /** 저장할 때 파일 이름의 날짜를 썼다면 그 날짜(화면 메시지용). 조회일을 넣었거나 파일에 날짜 열이 있으면 null. */

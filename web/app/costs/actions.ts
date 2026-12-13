@@ -41,7 +41,7 @@ export async function saveCostRule(_prev: RuleState, form: FormData): Promise<Ru
   if (!id) return { ok: false, message: "옵션을 찾을 수 없어요." };
   if (!from) return { ok: false, message: "적용 시작일을 고르세요." };
   if (feePct === undefined) return { ok: false, message: "수수료율은 0~100 사이 숫자로 입력하세요. 예: 10.8" };
-  if (logistics === undefined) return { ok: false, message: "물류비는 원 단위 숫자로 입력하세요. 예: 2600" };
+  if (logistics === undefined) return { ok: false, message: "개당 배송·물류비는 원 단위 숫자로 입력하세요. 예: 2600" };
   if (packing === undefined) return { ok: false, message: "포장비는 원 단위 숫자로 입력하세요. 예: 300" };
 
   const db = await signedInClient();

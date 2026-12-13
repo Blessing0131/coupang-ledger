@@ -185,6 +185,9 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     # 로켓그로스를 쓰지 않는 판매자는 이 API가 권한 오류(401/403)로 거절될 수 있다.
     # 키·IP 문제라면 앞의 주문 부분에서 먼저 실패하므로, 여기서는 이 부분만 건너뛴다.
     growth_sections = {"growth_stock"}
+    # 있으면 좋은 부분: 쿠팡 일시 오류(5xx)·호출 한도(429)여도 실행 전체를 실패로 두거나 주문을 되돌리지 않는다.
+    # 기록만 남기고 다음 수집 때 다시 가져온다. 핵심 부분(주문·반품·즉시취소·매출·지급)은 지금처럼 실행 전체를 다시 한다.
+    optional_sections = {"growth_stock"}
     rows: dict[str, list[dict]] = {}
     succeeded: list[str] = []
     problems: list[str] = []
@@ -200,8 +203,13 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
                 rows[name] = []
                 print(f"{label} 건너뜀: 로켓그로스 API 권한이 없어요 ({exc})")
                 continue
-            except (TransientError, RateLimitedError):
-                raise   # 인터넷·호출 한도 문제는 다음 실행에서 다시 한다
+            except (TransientError, RateLimitedError) as exc:
+                if name not in optional_sections:
+                    raise   # 인터넷·호출 한도 문제는 다음 실행에서 다시 한다
+                problems.append(f"{label}(쿠팡 일시 오류)")
+                rows[name] = []
+                print(f"{label} 건너뜀: 쿠팡 일시 오류, 다음 수집 때 다시 가져와요 ({exc})")
+                continue
             except Exception as exc:
                 if required:
                     raise

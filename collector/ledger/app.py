@@ -521,8 +521,10 @@ class SettingsWindow:
 
     def switch_to_live(self) -> None:
         if not messagebox.askyesno(
-                APP_TITLE, "연습용 가짜 데이터를 모두 지우고 실제 쿠팡 데이터로 바꿀까요?\n"
-                           "연습하며 입력한 원가·비용도 함께 지워져요. 되돌릴 수 없어요.", parent=self.win):
+                APP_TITLE, "연습용 가짜 쿠팡 자료(주문·매출·연습 상품의 원가·가짜 환율)를 지우고 실제 쿠팡 데이터로 바꿀까요?\n"
+                           "장부 화면에서 넣은 비용·매달 나가는 돈·직접 넣은 환율·판매비용은 지우지 않아요. "
+                           "연습하며 넣은 비용이 있으면 장부 화면의 비용 입력에서 직접 지워 주세요.\n"
+                           "지운 연습 자료는 되돌릴 수 없어요.", parent=self.win):
             return
         config = self.app.config
 

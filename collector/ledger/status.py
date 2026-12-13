@@ -87,8 +87,12 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
     problems = store.get_state("section_problems")
     if problems and level == "green":
         level, title = "yellow", "일부 정보를 가져오지 못하고 있어요"
-        detail = (f"주문은 정상이에요. {problems} 정보는 프로그램을 고쳐야 해요. "
-                  f"[문제 해결 정보 복사]를 눌러 {helper(config)}에게 카톡으로 보내 주세요.")
+        temporary = all("일시 오류" in p or "서버 오류" in p for p in problems.split(", ") if p)
+        if temporary:   # 쿠팡·장부 서버가 잠시 멈춘 것: 다음 수집 때 다시 한다
+            detail = f"주문은 정상이에요. {problems} 때문에 이번에 빠졌어요. 다음 수집 때 다시 가져와요."
+        else:
+            detail = (f"주문은 정상이에요. {problems} 정보는 프로그램을 고쳐야 해요. "
+                      f"[문제 해결 정보 복사]를 눌러 {helper(config)}에게 카톡으로 보내 주세요.")
 
     if config.key_issued_at and config.mode != "mock":
         expires = config.key_issued_at + timedelta(days=KEY_LIFETIME_DAYS)

@@ -58,7 +58,8 @@ def test_supabase(sync: SupabaseSync) -> tuple[bool, str]:
 
 # ---------- 장부 서버 표 점검 (ledger supabase-check) ----------
 
-# README '실행 순서'와 같은 순서. (SQL 파일, 그 파일이 만드는 표·뷰)
+# README 'SQL 실행 순서'·docs/UPDATE_GUIDE.md·web/demo/db.ts DEMO_SQL_FILES 와 같은 순서(세 곳을 함께 고친다).
+# (SQL 파일, 그 파일이 만드는 표·뷰)
 SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("schema.sql", ("orders", "claims", "sales", "payouts", "products", "product_costs", "expenses",
                     "sync_runs", "app_state", "rg_inventory", "namhae_orders", "namhae_order_items")),
@@ -67,10 +68,11 @@ SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
                        "stock_lots", "stock_movements", "stock_balances", "inventory_sale_costs")),
     ("selling_costs.sql", ("option_fee_rates", "option_cost_rules")),
     ("cost_basis.sql", ("fx_daily", "sku_unit_costs")),
+    # 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음). 순서를 맞추려고 둔다.
+    ("daily_reports_ads_products.sql", ()),
     ("rg_settlement.sql", ("rg_settlement_uploads", "rg_settlement_lines")),
     ("recurring_expenses.sql", ("recurring_expenses",)),
 ]
-# daily_reports_ads_products.sql 은 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음).
 
 
 def check_supabase_tables(sync: SupabaseSync) -> tuple[bool, list[str]]:
@@ -109,7 +111,12 @@ MOCK_ITEM_IDS = [p.vendor_item_id for p in PRODUCTS]
 
 
 def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
-    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다."""
+    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다.
+
+    지우는 것은 가짜 쿠팡이 만든 줄(source 'mock'·'mock_rocket_growth', 연습용 상품 ID, 가짜 환율 provider 'mock',
+    연습 수집 기록)뿐이다. 비용(expenses)·매달 나가는 돈(recurring_expenses)·직접 입력 환율·판매비용은
+    가짜 쿠팡이 만들지 않고 사용자가 장부 화면에서 넣은 것이라 연습 중에 넣은 것과 구별할 수 없으므로 지우지 않는다.
+    (연습 중에 넣은 비용은 사용자가 장부 화면의 비용 입력에서 직접 지운다. 설정 창 안내 문구 참고)"""
     counts = {}
     with store.conn:
         for table in ("orders", "claims", "sales", "payouts", "option_fee_rates", "rg_inventory"):
@@ -119,7 +126,6 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         store.conn.execute(f"DELETE FROM products WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM product_costs WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         counts["fx_daily"] = store.conn.execute("DELETE FROM fx_daily WHERE provider='mock'").rowcount
-        store.conn.execute("DELETE FROM expenses")
         store.conn.execute("DELETE FROM sync_runs WHERE mode='mock'")
         store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error')")
     if sync is not None:
@@ -128,7 +134,6 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
             sync.call("DELETE", table, {"source": "in.(mock,mock_rocket_growth)"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "products", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "product_costs", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
-        sync.call("DELETE", "expenses", {"id": "gte.0"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "sync_runs", {"mode": "eq.mock"}, None, {"Prefer": "return=minimal"})
         try:
             sync.call("DELETE", "option_fee_rates", {"source": "eq.mock"}, None, {"Prefer": "return=minimal"})
