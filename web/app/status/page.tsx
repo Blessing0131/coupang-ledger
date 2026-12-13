@@ -3,6 +3,7 @@ import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { signOut } from "@/app/actions";
 import { getSnapshot, supabaseEnabled } from "@/lib/data";
+import { demoMode } from "@/lib/demo";
 import { dayLabel, daysUntil, kstDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default async function StatusPage() {
   const snapshot = await getSnapshot();
   if (!snapshot) return <NoData />;
 
+  const demo = demoMode();
   const keyDays = snapshot.keyExpiresOn ? daysUntil(snapshot.keyExpiresOn, snapshot.today) : null;
 
   return (
@@ -33,7 +35,7 @@ export default async function StatusPage() {
           </div>
           <div>
             <dt>저장 위치</dt>
-            <dd>{supabaseEnabled() ? "Supabase" : "이 PC의 파일"}</dd>
+            <dd>{demo ? "개발자 검토용 가짜 장부 (이 PC 메모리)" : supabaseEnabled() ? "Supabase" : "이 PC의 파일"}</dd>
           </div>
           <div>
             <dt>마지막 성공</dt>
@@ -62,7 +64,7 @@ export default async function StatusPage() {
           ))}
         </ul>
       </section>
-      {supabaseEnabled() && (
+      {supabaseEnabled() && !demo && (
         <form action={signOut}>
           <button type="submit" className="secondary-button">
             로그아웃
@@ -75,6 +77,11 @@ export default async function StatusPage() {
       <p className="footnote">
         <Link href="/lab" className="inline-link">개발 중 메뉴</Link> (정산·지급 화면)
       </p>
+      {demo && (
+        <p className="footnote">
+          <Link href="/lab/dev" className="inline-link">개발자 검토</Link> (가짜 데이터 안내·샘플 파일·처음으로)
+        </p>
+      )}
     </main>
   );
 }

@@ -26,7 +26,7 @@
 | --- | --- |
 | `collector/ledger/` | 수집기. 표준 라이브러리만 사용(Python 3.10 이상) |
 | `collector/ledger_app.pyw` | 트레이 프로그램(사용자가 쓰는 화면). exe 로 묶어서 준다 |
-| `collector/tests/` | 테스트 96개 (화면 `web/tests/`는 52개) |
+| `collector/tests/` | 수집기 테스트 (화면 테스트는 `web/tests/`) |
 | `web/` | 장부 화면(Next.js). 휴대폰 우선 |
 | `supabase/schema.sql` | Supabase에 만들 표 구조 |
 | `.env.example` | 설정 예시. `.env`로 복사해서 쓴다 |
@@ -100,6 +100,26 @@ npm install
 npm run dev            # PC에서 http://localhost:3000
 npm run dev:phone      # 같은 와이파이 휴대폰에서 http://PC의IP:3000
 ```
+
+## 개발자 검토 모드
+
+개발자는 쿠팡 API 키도, 사용자의 Supabase도 없다. 그래서 가짜 데이터로 모든 화면과 업로드·입력 흐름을 확인하는 모드를 둔다.
+
+```powershell
+cd web
+npm install
+npm run demo            # http://localhost:3000 , 포트 바꾸기: npm run demo -- -p 3301
+```
+
+- 로그인 없이 데모 사용자로 열린다. 화면 맨 위에 `개발자 검토용 가짜 데이터예요`가 보인다.
+- Supabase 대신 PC 메모리 안의 Postgres(PGlite)에 `supabase/`의 **실제 SQL 파일**을 설치 순서대로 올린다(목록은 `web/demo/db.ts`의 `DEMO_SQL_FILES`, 없는 파일은 건너뜀). 권한·행 수준 보안도 운영과 같이 `authenticated` 역할로 실행된다.
+- 가짜 자료(`web/demo/seed.ts`): 오늘 기준 90일, 판매자배송 주문(`api`)·로켓그로스 주문(`rocket_growth_api`, 반품 재판매 옵션 포함)·취소·매출내역·지급·로켓그로스 재고·매입·재고. Wing 파일·광고비·판매비용·원가·이번 주 환율은 일부러 몇 개 비워 `입력이 필요해요` 알림이 보이게 했다.
+- **개발 중 메뉴 → 개발자 검토**(`/lab/dev`): 확인할 흐름 목록, 샘플 업로드 파일(Wing 판매분석 엑셀, 광고비 CSV, 광고 보고서 엑셀) 내려받기, `데모 데이터 처음으로`.
+- 샘플 파일만 따로 만들기: `npm run demo:samples` → `web/demo/samples/`. 열 이름은 `web/demo/sample-files.ts` 한 곳에 있다.
+- 입력한 내용은 서버를 끄면 사라진다. 쿠팡·Supabase에는 아무것도 보내지 않는다.
+- 운영 빌드(Cloudflare)에는 들어가지 않는다. `LEDGER_DEMO=1`이 아니면 `web/next.config.ts`가 `demo/runtime.ts`를 빈 모듈로 바꾼다.
+
+수집기도 키 없이 돌려 볼 수 있다. `python -m ledger run --mock`은 가짜 쿠팡에서 판매자배송 주문(`mock`), 로켓그로스 주문(`mock_rocket_growth`)과 로켓그로스 재고까지 가져온다(위 실행 명령 참고).
 
 ## Supabase 연결 (휴대폰에서 어디서든 보기)
 

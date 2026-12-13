@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { demoMode } from "@/lib/demo";
 import { createClient, signedInClient, supabaseEnabled } from "@/lib/supabase/server";
 
 export type FormState = { ok: boolean; message: string } | null;
@@ -72,6 +73,7 @@ export async function signIn(_prev: FormState, form: FormData): Promise<FormStat
 }
 
 export async function signOut(): Promise<void> {
+  if (demoMode()) redirect("/lab/dev"); // 개발자 검토 모드에는 로그인이 없다
   if (supabaseEnabled()) {
     const supabase = await createClient();
     await supabase.auth.signOut();
