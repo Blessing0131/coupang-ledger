@@ -250,6 +250,7 @@ class MockCoupangClient:
                         "downloadableCoupon": 0,
                         "serviceFee": sign * fee,
                         "serviceFeeVat": sign * fee_vat,
+                        "serviceFeeRatio": round(line.product.fee_ratio * 100, 1),
                         "settlementAmount": sign * (sale_amount - discount - fee - fee_vat),
                     })
                 delivery = None

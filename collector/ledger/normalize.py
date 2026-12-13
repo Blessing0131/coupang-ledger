@@ -141,6 +141,29 @@ def sale_rows(record: dict, source: str, updated_at: str) -> list[dict]:
     return rows
 
 
+def fee_rate_rows(record: dict, source: str, updated_at: str) -> list[dict]:
+    """매출내역의 옵션별 판매수수료율(serviceFeeRatio, %, 부가세 별도)을 모은다.
+    쿠팡이 실제로 적용한 값이라 사용자가 수수료율을 몰라도 장부가 옵션별로 알 수 있다.
+    반품(REFUND) 줄과 비율이 없는 줄은 건너뛴다."""
+    if str(record.get("saleType", "SALE")).upper() != "SALE":
+        return []
+    day = str(record.get("saleDate") or record["recognitionDate"])[:10]
+    rows: dict[tuple[str, float], dict] = {}
+    for item in record.get("items", []):
+        ratio = item.get("serviceFeeRatio")
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not 0 <= ratio <= 100:
+            continue
+        vendor_item_id = str(item["vendorItemId"])
+        if not vendor_item_id.isdigit():
+            continue
+        fee_pct = round(float(ratio), 2)
+        rows[(vendor_item_id, fee_pct)] = {
+            "vendor_item_id": vendor_item_id, "fee_pct": fee_pct, "first_seen": day, "last_seen": day,
+            "source": source, "updated_at": updated_at,
+        }
+    return list(rows.values())
+
+
 def payout_row(record: dict, source: str, updated_at: str) -> dict:
     return {
         "payout_key": f"{record['settlementType']}:{record['settlementDate']}:{record['revenueRecognitionDateFrom']}",

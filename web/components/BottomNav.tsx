@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 // 정산·지급 화면은 사용자 요청으로 메인 메뉴에서 뺐다. 수집 상태 화면 아래 '개발 중'(/lab)에서 들어간다.
 const TABS = [
   { href: "/daily", label: "일별" },
+  { href: "/costs", label: "판매비용" },
   { href: "/purchases", label: "매입·환율" },
   { href: "/inventory", label: "재고" },
   { href: "/status", label: "수집 상태" },

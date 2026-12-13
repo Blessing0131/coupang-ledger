@@ -105,6 +105,19 @@ class SupabaseSync:
         counts["sync_runs"] = self.push_runs(store)
         return counts
 
+    def push_fee_rates(self, store: Store) -> int:
+        """옵션별 수수료율을 올린다. 표가 아직 없는 장부 서버(selling_costs.sql 실행 전)는 건너뛴다."""
+        rows = [dict(r) for r in store.conn.execute(
+            "SELECT vendor_item_id, fee_pct, first_seen, last_seen, source, updated_at FROM option_fee_rates")]
+        if not rows:
+            return 0
+        try:
+            return self.upsert("option_fee_rates", rows, "vendor_item_id,fee_pct,source")
+        except SupabaseError as exc:
+            if "PGRST205" in str(exc) or "42P01" in str(exc):
+                return 0
+            raise
+
     def push_runs(self, store: Store, limit: int = 30) -> int:
         runs = []
         for r in store.recent_runs(limit):

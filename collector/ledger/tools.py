@@ -65,7 +65,7 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
     """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다."""
     counts = {}
     with store.conn:
-        for table in ("orders", "claims", "sales", "payouts"):
+        for table in ("orders", "claims", "sales", "payouts", "option_fee_rates"):
             counts[table] = store.conn.execute(f"DELETE FROM {table} WHERE source='mock'").rowcount
         marks = ",".join("?" for _ in MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM products WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
@@ -81,6 +81,11 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         sync.call("DELETE", "product_costs", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "expenses", {"id": "gte.0"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "sync_runs", {"mode": "eq.mock"}, None, {"Prefer": "return=minimal"})
+        try:
+            sync.call("DELETE", "option_fee_rates", {"source": "eq.mock"}, None, {"Prefer": "return=minimal"})
+        except SupabaseError as exc:   # selling_costs.sql 실행 전의 장부 서버
+            if "PGRST205" not in str(exc) and "42P01" not in str(exc):
+                raise
     return counts
 
 

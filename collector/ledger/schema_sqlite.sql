@@ -132,3 +132,14 @@ CREATE TABLE IF NOT EXISTS app_state (
     value            TEXT NOT NULL,
     updated_at       TEXT NOT NULL
 );
+
+-- 쿠팡 매출내역이 알려 준 옵션별 판매수수료율(%, 부가세 별도). 같은 옵션도 기간에 따라 바뀔 수 있어 비율별로 둔다.
+CREATE TABLE IF NOT EXISTS option_fee_rates (
+    vendor_item_id   TEXT NOT NULL,
+    fee_pct          REAL NOT NULL,
+    first_seen       TEXT NOT NULL,             -- 이 비율로 결제된 첫날
+    last_seen        TEXT NOT NULL,             -- 이 비율로 결제된 마지막 날
+    source           TEXT NOT NULL,             -- api | mock
+    updated_at       TEXT NOT NULL,
+    PRIMARY KEY (vendor_item_id, fee_pct, source)
+);

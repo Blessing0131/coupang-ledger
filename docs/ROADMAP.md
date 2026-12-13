@@ -55,18 +55,27 @@
 - D5 결정을 개발 중 메뉴의 정산 요약에 반영(판매방식별 주문금액).
 - 완료 기준: 테스트 통과.
 
-### 단계 1. 비용 기초 자료 — 대기, M
+### 단계 1. 비용 기초 자료 — 진행 (판매비용 부분 완료 2026-12-13), M
 
-DB (`supabase/margin.sql` 새 파일, README에 실행 순서 추가):
+**완료 (2026-12-13)**
 
-- `option_cost_rules`: `vendor_item_id`, `effective_from`(date), `fee_pct`(numeric, 0~100), `logistics_won`(개당 입출고·배송·택배), `packing_won`(개당 포장), `memo`, `saved_at`. 기본키 (`vendor_item_id`, `effective_from`). RLS는 `daily_reports`와 같은 방식.
+- `supabase/selling_costs.sql`: `option_fee_rates`(쿠팡 매출내역 `serviceFeeRatio`, 수집기가 올림), `option_cost_rules`(사용자 입력: 적용 시작일, 수수료율(비우면 쿠팡 값), 개당 물류비, 개당 포장비, 물류비 부가세 별도 여부, 메모).
+- 수집기: `normalize.fee_rate_rows`, `Store.record_fee_rates`, `SupabaseSync.push_fee_rates`(표가 없으면 건너뜀), 연습 데이터 지우기에 포함.
+- 화면: `/costs` 판매비용(하단 메뉴). 입력이 필요한 옵션을 위에, 쿠팡 자료 수수료율과 기간 표시, 이력·지우기.
+- 계산: `web/lib/selling-costs.ts` — `sellingCostOn`(그날 적용 값), `sellingCostWon`(부가세 포함 금액, 모르는 값이 있으면 total = null). 테스트 `web/tests/selling-costs.test.ts`, `collector/tests/test_fee_rates.py`.
+
+**남은 것** (아래 원래 계획에서 위와 겹치는 부분은 위 구현을 따른다. 표 이름은 `option_cost_rules`):
+
+DB (새 SQL 파일, README에 실행 순서 추가):
+
+- ~~`option_cost_rules` 표~~ (완료, 위 참고)
 - `stock_options`에 `grade` 열 추가: `new` · `best` · `good` · `fair` · `poor`(새상품·최상·상·중·하). 기본 `new`.
 - 기존 `stock_options.platform_fee_pct`, `selling_cost_won` 값을 `option_cost_rules`의 첫 이력(적용일 2000-01-01)으로 옮기는 SQL. 옮긴 뒤 화면은 새 표만 읽는다(옛 열은 한동안 남겨 둠).
 - `sku_unit_costs` 뷰: SKU별로 확정된 매입 차수(`purchase_orders.finalized_at`)마다 그 시점까지의 이동평균 개당 원가와 적용 시작일. (D2)
 
 계산 (`web/lib/margin.ts` 새 파일, 다른 파일을 가져오지 않게 작성):
 
-- `costRuleOn(vendorItemId, date)`: 판매일 적용 판매비용.
+- 판매일 적용 판매비용은 `lib/selling-costs.ts`의 `sellingCostOn`을 쓴다.
 - `unitCostOn(vendorItemId, date)`: 옵션 → SKU → 이동평균 원가, 없으면 `product_costs` 이력, 없으면 `null`.
 - `itemMargin(item, date)`: `{ revenue, fee, logistics, cost, margin, marginRate, missing: ("cost"|"rule")[] , breakdown }`.
 - 테스트: 적용일 전후, 원가 없음, 규칙 없음, 0% 수수료, 등급 옵션 같은 SKU 공유, 반품(음수 수량).

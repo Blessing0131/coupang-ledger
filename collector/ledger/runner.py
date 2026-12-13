@@ -158,6 +158,12 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     revenue_to = min(window_to, today - timedelta(days=1))
     diag_dir = Path(config.db_path).resolve().parent / "diagnostics"
     froms = {name: section_from(name) for name in ("orders", "claims", "cancels", "sales", "payouts")}
+    fee_rates: list[dict] = []
+
+    def sale_rows_and_fee_rates(record: dict, src: str, at: str) -> list[dict]:
+        fee_rates.extend(normalize.fee_rate_rows(record, src, at))
+        return normalize.sale_rows(record, src, at)
+
     sections = [
         # (부분 이름, 쉬운 이름, 가져오기, 한 줄로 바꾸기, 꼭 필요한가)
         ("orders", "주문", lambda: fetch.iter_ordersheets(client, froms["orders"], window_to),
@@ -168,7 +174,7 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
          lambda: fetch.iter_return_requests(client, froms["cancels"], window_to, cancel_type="CANCEL"),
          normalize.claim_rows, False),
         ("sales", "매출", lambda: fetch.iter_revenue_history(client, froms["sales"], revenue_to),
-         normalize.sale_rows, False),
+         sale_rows_and_fee_rates, False),
         ("payouts", "지급", lambda: fetch.iter_settlements(client, froms["payouts"], window_to),
          lambda record, src, at: [normalize.payout_row(record, src, at)], False),
     ]
@@ -212,6 +218,8 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
         for name, section_rows in rows.items():
             target = table_of.get(name, name)
             counts[target] = counts.get(target, 0) + store.upsert(target, section_rows)
+        if "sales" in succeeded and fee_rates:
+            counts["option_fee_rates"] = store.record_fee_rates(fee_rates)
         store.touch_products(rows["orders"] + rows["sales"], today.isoformat())
         stamp = now_kst().isoformat()
         for name in succeeded:

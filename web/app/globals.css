@@ -943,3 +943,26 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .lab-note { margin: 0 0 12px; }
 .lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .lab-list .panel-note { margin: 4px 0 0; }
+
+/* 판매비용 (/costs) */
+.costs-help { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; color: var(--ink-soft); font-size: 14px; }
+.costs-summary { font-weight: 650; }
+.costs-summary.warn { color: var(--amber); }
+.cost-card summary { cursor: pointer; display: grid; gap: 2px; list-style: none; }
+.cost-card summary::-webkit-details-marker { display: none; }
+.cost-card[open] summary { margin-bottom: 8px; }
+.cost-card.needs-cost { box-shadow: inset 4px 0 0 var(--amber); }
+.cost-card-name { font-weight: 700; }
+.cost-card-meta { font-size: 13px; color: var(--ink-faint); }
+.cost-card-values { font-size: 14px; }
+.cost-missing { color: var(--amber); font-weight: 700; }
+.cost-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.cost-history li { display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  border-top: 1px solid var(--rule); padding-top: 6px; }
+.cost-history small { display: block; color: var(--ink-faint); }
+.cost-rule-form { display: grid; gap: 10px; margin-top: 4px; }
+.cost-rule-form > label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); }
+.cost-rule-form > .check-label { display: flex; gap: 8px; align-items: flex-start; }
+.cost-rule-form > .check-label input { width: auto; margin-top: 3px; }
+.cost-rule-form .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
+  font-weight: 650; min-height: 44px; }

@@ -63,6 +63,18 @@ class Store:
                 for item in order.items
             ])
 
+    def record_fee_rates(self, rows: list[dict]) -> int:
+        """같은 옵션·비율은 처음 본 날과 마지막 본 날만 넓힌다."""
+        self.conn.executemany(
+            "INSERT INTO option_fee_rates (vendor_item_id, fee_pct, first_seen, last_seen, source, updated_at) "
+            "VALUES (:vendor_item_id, :fee_pct, :first_seen, :last_seen, :source, :updated_at) "
+            "ON CONFLICT(vendor_item_id, fee_pct, source) DO UPDATE SET "
+            "first_seen=min(first_seen, excluded.first_seen), last_seen=max(last_seen, excluded.last_seen), "
+            "updated_at=excluded.updated_at",
+            rows,
+        )
+        return len(rows)
+
     def touch_products(self, rows: list[dict], seen_on: str) -> None:
         for row in rows:
             if row["vendor_item_id"] == "DELIVERY":
