@@ -2,7 +2,7 @@
 
 - 요청마다 HMAC-SHA256 서명을 붙인다.
 - 오류는 종류별로 다르게 다룬다(일시 오류는 재시도, 잘못된 요청은 즉시 중단, 인증 실패는 키 문제로 알림).
-- 발주서 외 경로·필드는 첫 실제 연결 전까지 미검증이다. 막지는 않고, 응답이 예상과 다르면
+- 응답이 예상과 다르면
   수집기가 그 부분만 건너뛰고 진단 파일을 남긴다(runner.py).
 """
 
@@ -23,12 +23,12 @@ from typing import Callable
 
 BASE_URL = "https://api-gateway.coupang.com"
 
-# 발주서 경로는 공개 자료로 확인했고, 나머지는 첫 실제 연결 때 확인한다.
 PATHS = {
     "ordersheets": "/v2/providers/openapi/apis/api/v4/vendors/{vendor_id}/ordersheets",          # 공개 자료로 확인
+    "rocket_growth_orders": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/orders",
     "return_requests": "/v2/providers/openapi/apis/api/v4/vendors/{vendor_id}/returnRequests",  # 미검증
-    "revenue_history": "/v2/providers/openapi/apis/api/v1/revenue-history",                     # 미검증
-    "settlement_histories": "/v2/providers/marketplace_openapi/apis/api/v1/settlement-histories",  # 미검증
+    "revenue_history": "/v2/providers/openapi/apis/api/v1/revenue-history",
+    "settlement_histories": "/v2/providers/marketplace_openapi/apis/api/v1/settlement-histories",
 }
 
 
@@ -170,8 +170,7 @@ class CoupangClient:
         self.secret_key = secret_key
         self.timeout = timeout
 
-    def _get(self, path: str, params: dict) -> dict:
-        keep_empty = {"token"}  # 쿠팡 매출 API는 첫 페이지에도 빈 token 이 있어야 한다.
+    def _get(self, path: str, params: dict, *, keep_empty: tuple[str, ...] = ()) -> dict:
         clean = {k: v for k, v in params.items()
                  if v is not None and (v != "" or k in keep_empty)}
         query = urllib.parse.urlencode(clean)
@@ -220,17 +219,26 @@ class CoupangClient:
             "nextToken": next_token,
         })
 
+    def list_rocket_growth_orders(self, day_from: date, day_to: date,
+                                  next_token: str | None = None) -> dict:
+        return self._get(PATHS["rocket_growth_orders"].format(vendor_id=self.vendor_id), {
+            "paidDateFrom": day_from.strftime("%Y%m%d"),
+            "paidDateTo": day_to.strftime("%Y%m%d"),
+            "nextToken": next_token,
+        })
+
     def list_revenue_history(self, day_from: date, day_to: date,
                              token: str | None = "") -> dict:
         return self._get(PATHS["revenue_history"], {
             "vendorId": self.vendor_id,
             "recognitionDateFrom": day_from.isoformat(),
             "recognitionDateTo": day_to.isoformat(),
+            # 쿠팡 매출 API는 첫 페이지에도 빈 token 이 있어야 한다.
             "token": token or "",
             "maxPerPage": 50,
-        })
+        }, keep_empty=("token",))
 
-    def list_settlement_histories(self, year_month: str) -> dict:
+    def list_settlement_histories(self, year_month: str) -> list[dict] | dict:
         return self._get(PATHS["settlement_histories"], {
             "revenueRecognitionYearMonth": year_month,
         })
@@ -238,18 +246,8 @@ class CoupangClient:
     # ---------- 로켓그로스(쿠팡 창고 출고) ----------
     # 분당 50회 제한. 문서: developers.coupang.com > Rocket Growth
     RG_PATHS = {
-        "orders": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/orders",
         "inventory": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/inventory/summaries",
     }
-
-    def list_rg_orders(self, day_from: date, day_to: date, next_token: str | None = None) -> dict:
-        """로켓그로스 주문. 결제일 기준, 한 번에 최대 30일."""
-        path = self.RG_PATHS["orders"].format(vendor_id=self.vendor_id)
-        return self._get(path, {
-            "paidDateFrom": f"{day_from:%Y%m%d}",
-            "paidDateTo": f"{day_to:%Y%m%d}",
-            "nextToken": next_token,
-        })
 
     def list_rg_inventory(self, next_token: str | None = None) -> dict:
         """로켓창고 재고 요약(모든 상품)."""

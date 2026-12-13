@@ -13,7 +13,7 @@ from ledger.alerts import MemoryNotifier
 from ledger.config import Config
 from ledger.coupang_client import AuthError, CoupangClient
 from ledger.mock_coupang import MockCoupangClient
-from ledger.normalize import ROCKET_GROWTH, rg_inventory_row, rg_order_rows
+from ledger.normalize import rg_inventory_row, rocket_growth_order_rows
 from ledger.runner import run_sync
 from ledger.store import Store
 from ledger.supabase_sync import SupabaseError, SupabaseSync
@@ -64,7 +64,7 @@ def capture_url(call):
 
 class ClientTest(unittest.TestCase):
     def test_order_request_uses_paid_dates_in_yyyymmdd(self):
-        url = capture_url(lambda: CoupangClient("A0012", "ak", "sk").list_rg_orders(
+        url = capture_url(lambda: CoupangClient("A0012", "ak", "sk").list_rocket_growth_orders(
             date(2026, 11, 1), date(2026, 11, 28)))
         self.assertEqual(url.path, "/v2/providers/rg_open_api/apis/api/v1/vendors/A0012/rg/orders")
         query = parse_qs(url.query)
@@ -80,9 +80,10 @@ class ClientTest(unittest.TestCase):
 
 class NormalizeTest(unittest.TestCase):
     def test_doc_order_becomes_order_rows(self):
-        row = rg_order_rows(DOC_ORDER, "api", "t")[0]
-        self.assertEqual(row["order_item_key"], "RG-70000000001:0")
-        self.assertEqual(row["status"], ROCKET_GROWTH)
+        row = rocket_growth_order_rows(DOC_ORDER, "t")[0]
+        self.assertEqual(row["order_item_key"], "rg:70000000001:0")
+        self.assertEqual(row["source"], "rocket_growth_api")
+        self.assertEqual(rocket_growth_order_rows(DOC_ORDER, "t", "mock_rocket_growth")[0]["source"], "mock_rocket_growth")
         self.assertEqual(row["quantity"], 2)
         self.assertEqual(row["order_amount"], 49800)
         self.assertEqual(row["ordered_at"], "2025-05-01T18:52:42+09:00")   # 1746093162000 ms
@@ -97,14 +98,14 @@ class FetchTest(unittest.TestCase):
     def test_order_requests_stay_within_30_days(self):
         client = MockCoupangClient(anchor=TODAY)
         ranges = []
-        original = client.list_rg_orders
+        original = client.list_rocket_growth_orders
 
         def spy(day_from, day_to, token=None):
             ranges.append((day_from, day_to))
             return original(day_from, day_to, token)
 
-        client.list_rg_orders = spy
-        rows = list(fetch.iter_rg_orders(client, TODAY - timedelta(days=90), TODAY))
+        client.list_rocket_growth_orders = spy
+        rows = list(fetch.iter_rocket_growth_orders(client, TODAY - timedelta(days=90), TODAY))
         self.assertTrue(rows)
         self.assertGreater(len(ranges), 3)
         for start, end in ranges:
@@ -114,7 +115,7 @@ class FetchTest(unittest.TestCase):
 class NoGrowthAccess(MockCoupangClient):
     """로켓그로스를 쓰지 않는 판매자: 이 API만 권한 오류."""
 
-    def list_rg_orders(self, *args, **kwargs):
+    def list_rocket_growth_orders(self, *args, **kwargs):
         raise AuthError("403 인증 실패 - 로켓그로스 권한 없음")
 
     def list_rg_inventory(self, *args, **kwargs):
@@ -127,8 +128,8 @@ class RunTest(unittest.TestCase):
         result = run_sync(config(), MockCoupangClient(anchor=TODAY), store, MemoryNotifier(),
                           today=TODAY, mode="mock")
         self.assertEqual(result.status, "success")
-        growth = store.conn.execute("SELECT COUNT(*) FROM orders WHERE status=?", (ROCKET_GROWTH,)).fetchone()[0]
-        seller = store.conn.execute("SELECT COUNT(*) FROM orders WHERE status<>?", (ROCKET_GROWTH,)).fetchone()[0]
+        growth = store.conn.execute("SELECT COUNT(*) FROM orders WHERE source='mock_rocket_growth'").fetchone()[0]
+        seller = store.conn.execute("SELECT COUNT(*) FROM orders WHERE source='mock'").fetchone()[0]
         self.assertGreater(growth, 0)
         self.assertGreater(seller, 0)
         self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM rg_inventory").fetchone()[0], 2)

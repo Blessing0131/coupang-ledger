@@ -10,12 +10,19 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from .report import COMPLETED_CLAIMS, build_summary
+from .report import COMPLETED_CLAIMS, build_summary, daily_order_previews
 from .runner import KEY_LIFETIME_DAYS, key_expiry_warning
 from .store import Store
 from .timeutil import now_kst
 
 MONTHS_TO_EXPORT = 4
+
+
+def _run_summary(row) -> dict:
+    counts = json.loads(row["counts_json"]) if row["counts_json"] else {}
+    growth = "failed" if counts.get("rocket_growth_failed") else "success" if "rocket_growth_orders" in counts else None
+    return {"startedAt": row["started_at"], "finishedAt": row["finished_at"], "status": row["status"],
+            "mode": row["mode"], "error": row["error"], "rocketGrowth": growth}
 
 
 def _months_back(today: date, count: int) -> list[str]:
@@ -28,23 +35,23 @@ def _months_back(today: date, count: int) -> list[str]:
 
 def product_breakdown(store: Store, month: str) -> list[dict]:
     rows = store.conn.execute(
-        "SELECT vendor_item_id, MAX(product_name) AS name, recognition_date, "
-        "SUM(quantity) AS qty, SUM(settlement_amount) AS settle "
+        "SELECT sale_key, vendor_item_id, product_name, recognition_date, quantity, settlement_amount "
         "FROM sales WHERE recognition_date LIKE ? AND vendor_item_id <> 'DELIVERY' "
-        "GROUP BY vendor_item_id, recognition_date", (f"{month}%",)).fetchall()
+        "ORDER BY vendor_item_id, recognition_date, sale_key", (f"{month}%",)).fetchall()
     products: dict[str, dict] = {}
     for row in rows:
         p = products.setdefault(row["vendor_item_id"], {
-            "vendorItemId": row["vendor_item_id"], "name": row["name"], "quantity": 0,
+            "vendorItemId": row["vendor_item_id"], "name": row["product_name"], "quantity": 0,
             "settlement": 0, "cost": 0, "profit": 0, "missingCost": False, "unitCost": None})
-        p["quantity"] += int(row["qty"])
-        p["settlement"] += int(row["settle"])
-        unit = store.cost_on(row["vendor_item_id"], row["recognition_date"])
-        if unit is None:
+        p["name"] = max(p["name"], row["product_name"])
+        p["quantity"] += int(row["quantity"])
+        p["settlement"] += int(row["settlement_amount"])
+        cost = store.sale_cost(row)
+        if cost is None:
             p["missingCost"] = True
         else:
-            p["unitCost"] = unit
-            p["cost"] += unit * int(row["qty"])
+            p["cost"] += cost[0]
+            p["unitCost"] = cost[1]
     result = []
     for p in products.values():
         p["profit"] = None if p["missingCost"] else p["settlement"] - p["cost"]
@@ -106,11 +113,7 @@ def build_snapshot(store: Store, today: date, mode: str, key_issued_at: date | N
             "SUM(final_amount) AS amt FROM payouts GROUP BY settlement_date, status "
             "ORDER BY settlement_date DESC LIMIT 12")
     ]
-    runs = [
-        {"startedAt": r["started_at"], "finishedAt": r["finished_at"], "status": r["status"],
-         "mode": r["mode"], "error": r["error"]}
-        for r in store.recent_runs(10)
-    ]
+    runs = [_run_summary(row) for row in store.recent_runs(10)]
     success = store.last_success()
     warnings = []
     key_warning = key_expiry_warning(key_issued_at, today)
@@ -129,6 +132,7 @@ def build_snapshot(store: Store, today: date, mode: str, key_issued_at: date | N
         "months": months,
         "summaries": summaries,
         "daily": daily,
+        "orderPreviews": daily_order_previews(store, f"{months[-1]}-01", mode),
         "products": products,
         "payouts": payouts,
         "runs": runs,

@@ -89,6 +89,12 @@ CREATE TABLE IF NOT EXISTS product_costs (
     UNIQUE (vendor_item_id, effective_from)
 );
 
+CREATE TABLE IF NOT EXISTS inventory_sale_costs (
+    sale_key      TEXT PRIMARY KEY,
+    quantity      INTEGER NOT NULL,
+    cost_amount   INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS expenses (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     expense_date     TEXT NOT NULL,
@@ -96,6 +102,26 @@ CREATE TABLE IF NOT EXISTS expenses (
     amount           INTEGER NOT NULL,
     memo             TEXT,
     created_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS namhae_orders (
+    order_no                 TEXT PRIMARY KEY,
+    order_status             TEXT NOT NULL,
+    shipping_amount          INTEGER,
+    shipping_payment_status  TEXT,
+    updated_at               TEXT NOT NULL,
+    pending_upload           INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS namhae_order_items (
+    order_no         TEXT NOT NULL REFERENCES namhae_orders(order_no),
+    pro_no           TEXT NOT NULL,
+    product_code     TEXT NOT NULL,
+    product_name     TEXT NOT NULL,
+    product_status   TEXT NOT NULL,
+    shop_order_no    TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    PRIMARY KEY (order_no, pro_no)
 );
 
 -- 수집 실행 이력. 시작만 있고 끝이 없는 줄 = 중간에 멈춘 실행.
@@ -115,4 +141,15 @@ CREATE TABLE IF NOT EXISTS app_state (
     key              TEXT PRIMARY KEY,
     value            TEXT NOT NULL,
     updated_at       TEXT NOT NULL
+);
+
+-- 쿠팡 매출내역이 알려 준 옵션별 판매수수료율(%, 부가세 별도). 같은 옵션도 기간에 따라 바뀔 수 있어 비율별로 둔다.
+CREATE TABLE IF NOT EXISTS option_fee_rates (
+    vendor_item_id   TEXT NOT NULL,
+    fee_pct          REAL NOT NULL,
+    first_seen       TEXT NOT NULL,             -- 이 비율로 결제된 첫날
+    last_seen        TEXT NOT NULL,             -- 이 비율로 결제된 마지막 날
+    source           TEXT NOT NULL,             -- api | mock
+    updated_at       TEXT NOT NULL,
+    PRIMARY KEY (vendor_item_id, fee_pct, source)
 );

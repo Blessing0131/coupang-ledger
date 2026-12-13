@@ -9,6 +9,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .namhae_client import NamhaeOrder
+
 SCHEMA_PATH = Path(__file__).with_name("schema_sqlite.sql")
 
 PRIMARY_KEYS = {
@@ -16,6 +18,8 @@ PRIMARY_KEYS = {
     "claims": "claim_key",
     "sales": "sale_key",
     "payouts": "payout_key",
+    "namhae_orders": "order_no",
+    "namhae_order_items": "order_no,pro_no",
 }
 
 PRIMARY_KEYS["rg_inventory"] = "vendor_item_id"   # 로켓그로스 재고
@@ -37,12 +41,40 @@ class Store:
         if not rows:
             return 0
         key = PRIMARY_KEYS[table]
+        key_columns = key.split(",")
         columns = list(rows[0].keys())
         placeholders = ", ".join("?" for _ in columns)
-        updates = ", ".join(f"{c}=excluded.{c}" for c in columns if c != key)
+        updates = ", ".join(f"{c}=excluded.{c}" for c in columns if c not in key_columns)
         sql = (f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders}) "
                f"ON CONFLICT({key}) DO UPDATE SET {updates}")
         self.conn.executemany(sql, [tuple(r[c] for c in columns) for r in rows])
+        return len(rows)
+
+    def save_namhae_order(self, order: NamhaeOrder, updated_at: str) -> None:
+        with self.conn:
+            self.upsert("namhae_orders", [{
+                "order_no": order.order_no,
+                "order_status": order.order_status,
+                "shipping_amount": order.shipping_amount,
+                "shipping_payment_status": order.shipping_payment_status,
+                "updated_at": updated_at,
+                "pending_upload": 1,
+            }])
+            self.upsert("namhae_order_items", [
+                {**item, "order_no": order.order_no, "updated_at": updated_at}
+                for item in order.items
+            ])
+
+    def record_fee_rates(self, rows: list[dict]) -> int:
+        """같은 옵션·비율은 처음 본 날과 마지막 본 날만 넓힌다."""
+        self.conn.executemany(
+            "INSERT INTO option_fee_rates (vendor_item_id, fee_pct, first_seen, last_seen, source, updated_at) "
+            "VALUES (:vendor_item_id, :fee_pct, :first_seen, :last_seen, :source, :updated_at) "
+            "ON CONFLICT(vendor_item_id, fee_pct, source) DO UPDATE SET "
+            "first_seen=min(first_seen, excluded.first_seen), last_seen=max(last_seen, excluded.last_seen), "
+            "updated_at=excluded.updated_at",
+            rows,
+        )
         return len(rows)
 
     def touch_products(self, rows: list[dict], seen_on: str) -> None:
@@ -74,6 +106,20 @@ class Store:
             (vendor_item_id, day),
         ).fetchone()
         return None if row is None else int(row["unit_cost"])
+
+    def sale_cost(self, sale: sqlite3.Row) -> tuple[int, int] | None:
+        """실제 출고가 확정된 판매의 총원가와 표시용 개당 원가. 나머지는 입력 원가를 쓴다."""
+        quantity = int(sale["quantity"])
+        if quantity:
+            row = self.conn.execute(
+                "SELECT cost_amount FROM inventory_sale_costs WHERE sale_key=? AND quantity=?",
+                (sale["sale_key"], quantity),
+            ).fetchone()
+            if row is not None:
+                cost = int(row["cost_amount"])
+                return cost, (2 * abs(cost) + abs(quantity)) // (2 * abs(quantity))
+        unit = self.cost_on(sale["vendor_item_id"], sale["recognition_date"])
+        return None if unit is None else (unit * quantity, unit)
 
     # ---------- 실행 이력 ----------
 

@@ -8,7 +8,9 @@ from datetime import date
 
 from ledger.alerts import MemoryNotifier
 from ledger.config import Config
+from ledger.export import product_breakdown
 from ledger.mock_coupang import MockCoupangClient
+from ledger.report import build_summary
 from ledger.runner import run_sync
 from ledger.store import Store
 from ledger.supabase_sync import SupabaseSync
@@ -50,6 +52,30 @@ def cfg() -> Config:
 
 
 class SupabaseSyncTest(unittest.TestCase):
+    def test_stock_costs_override_manual_cost_per_sale_and_refund(self):
+        store, rest = fresh_store(), FakeRest()
+        self.addCleanup(store.close)
+        base = {
+            "order_id": "A", "vendor_item_id": "88", "product_name": "상품",
+            "recognition_date": "2026-11-20", "sale_amount": 0, "service_fee": 0,
+            "seller_discount": 0, "source": "api", "updated_at": "2026-11-21",
+        }
+        with store.conn:
+            store.upsert("sales", [
+                {**base, "sale_key": "sale", "sale_type": "SALE", "quantity": 3, "settlement_amount": 10000},
+                {**base, "sale_key": "refund", "sale_type": "REFUND", "quantity": -1, "settlement_amount": -3000},
+                {**base, "sale_key": "legacy", "sale_type": "SALE", "quantity": 2, "settlement_amount": 6000},
+            ])
+        store.set_cost("88", 2000, "2026-11-01", "2026-11-21")
+        rest.tables["inventory_sale_costs"] = {
+            ("sale",): {"sale_key": "sale", "quantity": 3, "cost_amount": 6500},
+            ("refund",): {"sale_key": "refund", "quantity": -1, "cost_amount": -2167},
+            ("legacy",): {"sale_key": "legacy", "quantity": 1, "cost_amount": 900},
+        }
+        self.assertEqual(SupabaseSync(rest).pull_inventory_sale_costs(store), 3)
+        self.assertEqual(build_summary(store, "2026-11", TODAY).profit, 4667)
+        self.assertEqual(product_breakdown(store, "2026-11")[0]["cost"], 8333)
+
     def test_first_push_sends_everything_then_only_changed_rows(self):
         store, rest = fresh_store(), FakeRest()
         sync = SupabaseSync(rest)
@@ -86,6 +112,25 @@ class SupabaseSyncTest(unittest.TestCase):
         self.assertEqual(store.cost_on("70010001", "2026-11-15"), 8000)
         total = store.conn.execute("SELECT SUM(amount) FROM expenses").fetchone()[0]
         self.assertEqual(total, 50000)
+
+    def test_order_rows_from_an_interrupted_upload_are_retried(self):
+        store, rest = fresh_store(), FakeRest()
+        self.addCleanup(store.close)
+        before = "2026-11-20T10:00:00.000001+09:00"
+        missed = "2026-11-21T10:00:00.000001+09:00"
+        current = "2026-11-23T10:00:00.000001+09:00"
+        store.set_state("supabase_pushed", before, before)
+        base = {"shipment_box_id": "rg:1", "vendor_item_id": "88", "order_id": "1", "product_name": "컵",
+                "ordered_at": "2026-11-01T10:00:00+09:00", "status": "", "quantity": 2,
+                "order_amount": 4000, "source": "rocket_growth_api"}
+        with store.conn:
+            store.upsert("orders", [{**base, "order_item_key": name, "updated_at": at} for name, at in (
+                ("sent", before), ("missed", missed), ("current", current),
+            )])
+        sync = SupabaseSync(rest)
+        self.assertEqual(sync.push(store, current)["orders"], 2)
+        self.assertEqual(sync.push(store, current)["orders"], 2)
+        self.assertEqual(set(rest.tables["orders"]), {("missed",), ("current",)})
 
     def test_failed_run_still_reports_status(self):
         from ledger.coupang_client import AuthError

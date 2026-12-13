@@ -6,9 +6,13 @@
  * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
  */
 
+import type { DailyOrderPreviews, OrderChannel, ReportSaleItem } from "./daily-reports";
+
 export type RawOrder = {
   order_id: string;
   vendor_item_id: string;
+  product_name?: string;
+  source?: string;
   ordered_at: string;
   quantity: number;
   order_amount: number;
@@ -21,6 +25,7 @@ export type RawClaim = {
   quantity: number;
 };
 export type RawSale = {
+  sale_key?: string;
   vendor_item_id: string;
   product_name: string;
   recognition_date: string;
@@ -35,6 +40,7 @@ export type RawPayout = {
   final_amount: number;
 };
 export type RawCost = { vendor_item_id: string; unit_cost: number; effective_from: string };
+export type RawSaleCost = { sale_key: string; quantity: number; cost_amount: number };
 export type RawExpense = { expense_date: string; amount: number };
 export type RawRun = {
   started_at: string;
@@ -42,6 +48,7 @@ export type RawRun = {
   status: string;
   mode: string;
   error: string | null;
+  counts_json?: { rocket_growth_orders?: number; rocket_growth_failed?: number } | null;
 };
 export type RawLedger = {
   orders: RawOrder[];
@@ -49,6 +56,7 @@ export type RawLedger = {
   sales: RawSale[];
   payouts: RawPayout[];
   product_costs: RawCost[];
+  inventory_sale_costs?: RawSaleCost[];
   expenses: RawExpense[];
   sync_runs: RawRun[];
 };
@@ -101,9 +109,33 @@ function pyRound1(x: number): number {
   return Math.round(x * 10) / 10;
 }
 
+export function dailyOrderPreviews(orders: RawOrder[], mode: LedgerMeta["mode"] = "live"): DailyOrderPreviews {
+  const days = new Map<string, Partial<Record<OrderChannel, Map<string, ReportSaleItem>>>>();
+  for (const order of orders) {
+    if (Boolean(order.source?.startsWith("mock")) !== (mode === "mock")) continue;
+    const channel = order.source === "rocket_growth_api" || order.source === "mock_rocket_growth" ? "growth"
+      : order.source === "api" || order.source === "mock" ? "seller" : null;
+    if (!channel) continue;
+    const date = kstDate(order.ordered_at);
+    const byChannel = days.get(date) ?? {};
+    const items = byChannel[channel] ?? new Map<string, ReportSaleItem>();
+    const item = items.get(order.vendor_item_id) ?? { vendorItemId: order.vendor_item_id, name: "", channel, amount: 0, quantity: 0 };
+    item.quantity += Number(order.quantity);
+    item.amount += Number(order.order_amount);
+    if (order.product_name && order.product_name > item.name) item.name = order.product_name;
+    items.set(order.vendor_item_id, item);
+    byChannel[channel] = items;
+    days.set(date, byChannel);
+  }
+  return Object.fromEntries([...days].map(([date, channels]) => [date, Object.fromEntries(
+    Object.entries(channels).map(([channel, items]) => [channel, [...items.values()]]),
+  )]));
+}
+
 export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
   const months = monthsBack(meta.today);
   const costOn = costIndex(raw.product_costs);
+  const saleCosts = new Map((raw.inventory_sale_costs ?? []).map((row) => [row.sale_key, row]));
 
   const orders = raw.orders.map((o) => ({ ...o, day: kstDate(o.ordered_at), qty: Number(o.quantity), amt: Number(o.order_amount) }));
   const orderByKey = new Map<string, (typeof orders)[number][]>();
@@ -112,7 +144,17 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
     orderByKey.set(key, [...(orderByKey.get(key) ?? []), o]);
   }
   const claims = raw.claims.filter((c) => COMPLETED_CLAIMS.has(c.claim_status));
-  const sales = raw.sales.map((s) => ({ ...s, day: kstDate(s.recognition_date) }));
+  const sales = raw.sales.map((s) => {
+    const day = kstDate(s.recognition_date);
+    const qty = Number(s.quantity);
+    const tracked = s.sale_key ? saleCosts.get(s.sale_key) : undefined;
+    if (tracked && qty !== 0 && Number(tracked.quantity) === qty) {
+      const cost = Number(tracked.cost_amount);
+      return { ...s, day, qty, cost, unitCost: Math.round(cost / qty) };
+    }
+    const unitCost = costOn(s.vendor_item_id, day);
+    return { ...s, day, qty, unitCost, cost: unitCost === null ? null : unitCost * qty };
+  });
 
   // 취소·반품 금액을 그 주문의 주문일에 붙인다
   const claimed = claims.flatMap((c) =>
@@ -143,12 +185,11 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
         profit += settle;
         continue;
       }
-      const cost = costOn(s.vendor_item_id, s.day);
-      if (cost === null) {
+      if (s.cost === null) {
         missing.set(s.vendor_item_id, s.product_name);
         continue;
       }
-      profit += settle - cost * Number(s.quantity);
+      profit += settle - s.cost;
     }
     const expenses = raw.expenses
       .filter((e) => inMonth(kstDate(e.expense_date)))
@@ -172,15 +213,12 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
     };
 
     // 상품별
-    const byItem = new Map<string, { name: string; days: Map<string, { qty: number; settle: number }> }>();
+    const byItem = new Map<string, { name: string; rows: typeof sales }>();
     for (const s of mSales) {
       if (s.vendor_item_id === "DELIVERY") continue;
-      const item = byItem.get(s.vendor_item_id) ?? { name: s.product_name, days: new Map() };
+      const item = byItem.get(s.vendor_item_id) ?? { name: s.product_name, rows: [] };
       if (s.product_name > item.name) item.name = s.product_name;
-      const d = item.days.get(s.day) ?? { qty: 0, settle: 0 };
-      d.qty += Number(s.quantity);
-      d.settle += Number(s.settlement_amount);
-      item.days.set(s.day, d);
+      item.rows.push(s);
       byItem.set(s.vendor_item_id, item);
     }
     const rows = [...byItem.entries()].map(([vendorItemId, item]) => {
@@ -189,14 +227,13 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
       let cost = 0;
       let missingCost = false;
       let unitCost: number | null = null;
-      for (const [day, d] of [...item.days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-        quantity += d.qty;
-        settle += d.settle;
-        const unit = costOn(vendorItemId, day);
-        if (unit === null) missingCost = true;
+      for (const sale of item.rows.sort((a, b) => a.day.localeCompare(b.day) || (a.sale_key ?? "").localeCompare(b.sale_key ?? ""))) {
+        quantity += sale.qty;
+        settle += Number(sale.settlement_amount);
+        if (sale.cost === null) missingCost = true;
         else {
-          unitCost = unit;
-          cost += unit * d.qty;
+          unitCost = sale.unitCost;
+          cost += sale.cost;
         }
       }
       const rowProfit = missingCost ? null : settle - cost;
@@ -248,7 +285,9 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
   const runs = [...raw.sync_runs]
     .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
     .slice(0, 10)
-    .map((r) => ({ startedAt: r.started_at, finishedAt: r.finished_at, status: r.status, mode: r.mode, error: r.error }));
+    .map((r) => ({ startedAt: r.started_at, finishedAt: r.finished_at, status: r.status, mode: r.mode, error: r.error,
+      rocketGrowth: r.counts_json?.rocket_growth_failed ? "failed" as const
+        : typeof r.counts_json?.rocket_growth_orders === "number" ? "success" as const : undefined }));
   const lastSuccess = raw.sync_runs
     .filter((r) => r.status === "success" && r.finished_at)
     .sort((a, b) => Date.parse(b.finished_at!) - Date.parse(a.finished_at!))[0];
@@ -274,6 +313,7 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
     months,
     summaries,
     daily,
+    orderPreviews: dailyOrderPreviews(raw.orders, meta.mode),
     products,
     payouts,
     runs,

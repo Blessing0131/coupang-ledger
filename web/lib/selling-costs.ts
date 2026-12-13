@@ -1,0 +1,82 @@
+/**
+ * 옵션별 판매비용(판매수수료·물류비·포장비) 계산.
+ *
+ * - 수수료율: 사용자가 입력한 값이 있으면 그 값, 없으면 쿠팡 매출내역 API의 serviceFeeRatio(부가세 별도).
+ * - 물류비(로켓그로스 입출고·배송, 판매자배송 택배비): 쿠팡 API로 받을 수 없어 사용자가 입력한다.
+ * - 값이 없으면 0원으로 계산하지 않고 missing 에 담는다(화면에서 '마진 계산 대기').
+ * - 판매비용 금액은 부가세 포함으로 맞춘다. 쿠팡 수수료율은 부가세 별도이므로 1.1을 곱한다.
+ *
+ * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
+ */
+
+export type FeeRate = { vendor_item_id: string; fee_pct: number; first_seen: string; last_seen: string };
+export type CostRule = {
+  vendor_item_id: string;
+  effective_from: string;
+  fee_pct: number | null;
+  logistics_won: number | null;
+  packing_won: number;
+  vat_excluded: boolean;
+  memo?: string | null;
+  saved_at?: string;
+};
+export type SellingCost = {
+  feePct: number | null;
+  feeSource: "manual" | "coupang" | null;
+  coupangFee: { pct: number; firstSeen: string; lastSeen: string } | null;
+  logisticsWon: number | null;
+  packingWon: number;
+  vatExcluded: boolean;
+  ruleFrom: string | null;
+  missing: ("fee" | "logistics")[];
+};
+
+const VAT = 1.1;
+
+/** 그날 쿠팡이 적용한 수수료율. 그날을 포함하는 기간 → 그 전 마지막 기간 → 가장 이른 기간 순으로 찾는다. */
+export function coupangFeeOn(rates: FeeRate[], vendorItemId: string, day: string) {
+  const own = rates.filter((r) => r.vendor_item_id === vendorItemId);
+  if (!own.length) return null;
+  const covering = own.filter((r) => r.first_seen <= day && day <= r.last_seen)
+    .sort((a, b) => b.first_seen.localeCompare(a.first_seen))[0];
+  const before = own.filter((r) => r.last_seen < day).sort((a, b) => b.last_seen.localeCompare(a.last_seen))[0];
+  const earliest = [...own].sort((a, b) => a.first_seen.localeCompare(b.first_seen))[0];
+  const hit = covering ?? before ?? earliest;
+  return { pct: Number(hit.fee_pct), firstSeen: hit.first_seen, lastSeen: hit.last_seen };
+}
+
+/** 그날 적용되는 사용자 입력 규칙(적용 시작일이 그날 이전인 것 중 가장 늦은 것). */
+export function ruleOn(rules: CostRule[], vendorItemId: string, day: string) {
+  return rules.filter((r) => r.vendor_item_id === vendorItemId && r.effective_from <= day)
+    .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] ?? null;
+}
+
+export function sellingCostOn(vendorItemId: string, day: string, rules: CostRule[], rates: FeeRate[]): SellingCost {
+  const rule = ruleOn(rules, vendorItemId, day);
+  const coupangFee = coupangFeeOn(rates, vendorItemId, day);
+  const manualFee = rule?.fee_pct ?? null;
+  const feePct = manualFee ?? coupangFee?.pct ?? null;
+  const logisticsWon = rule?.logistics_won ?? null;
+  const missing: SellingCost["missing"] = [];
+  if (feePct === null) missing.push("fee");
+  if (logisticsWon === null) missing.push("logistics");
+  return {
+    feePct: feePct === null ? null : Number(feePct),
+    feeSource: manualFee !== null ? "manual" : coupangFee ? "coupang" : null,
+    coupangFee,
+    logisticsWon: logisticsWon === null ? null : Number(logisticsWon),
+    packingWon: Number(rule?.packing_won ?? 0),
+    vatExcluded: rule?.vat_excluded ?? true,
+    ruleFrom: rule?.effective_from ?? null,
+    missing,
+  };
+}
+
+/** 매출·수량에 대한 판매비용(원, 부가세 포함). 모르는 항목이 있으면 total 은 null. */
+export function sellingCostWon(revenue: number, quantity: number, cost: SellingCost) {
+  const fee = cost.feePct === null ? null : Math.round(revenue * cost.feePct / 100 * VAT);
+  const logistics = cost.logisticsWon === null ? null
+    : Math.round(cost.logisticsWon * quantity * (cost.vatExcluded ? VAT : 1));
+  const packing = cost.packingWon * quantity;
+  return { fee, logistics, packing, total: fee === null || logistics === null ? null : fee + logistics + packing };
+}

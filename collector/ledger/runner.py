@@ -74,7 +74,7 @@ class ResponseShapeError(CoupangError):
 
 
 def _collect_section(table: str, label: str, load, to_rows, source: str, written_at: str,
-                     diag_dir: Path) -> list[dict]:
+                     diag_dir: Path, *, include_sample: bool = True) -> list[dict]:
     """한 부분을 가져와 장부 줄로 바꾼다. 응답 모양이 다르면 구매자 정보를 지운 견본을 남긴다."""
     try:
         raw = list(load())
@@ -84,8 +84,8 @@ def _collect_section(table: str, label: str, load, to_rows, source: str, written
     try:
         result = [row for record in raw for row in to_rows(record, source, written_at)]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        _write_diagnostic(diag_dir, table, {"ok": False, "error": f"{type(exc).__name__}: {exc}",
-                                            "sample": redact(raw[:3])})
+        sample = {"sample": redact(raw[:3])} if include_sample else {}
+        _write_diagnostic(diag_dir, table, {"ok": False, "error": f"{type(exc).__name__}: {exc}", **sample})
         raise ResponseShapeError(f"쿠팡 {label} 응답 형식이 예상과 달라요 ({type(exc).__name__}: {exc})") from exc
     (diag_dir / f"{table}.json").unlink(missing_ok=True)   # 고쳐졌으면 예전 진단은 지운다
     return result
@@ -157,8 +157,13 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     source = "mock" if mode == "mock" else "api"
     revenue_to = min(window_to, today - timedelta(days=1))
     diag_dir = Path(config.db_path).resolve().parent / "diagnostics"
-    froms = {name: section_from(name)
-             for name in ("orders", "claims", "cancels", "sales", "payouts", "growth_orders")}
+    froms = {name: section_from(name) for name in ("orders", "claims", "cancels", "sales", "payouts")}
+    fee_rates: list[dict] = []
+
+    def sale_rows_and_fee_rates(record: dict, src: str, at: str) -> list[dict]:
+        fee_rates.extend(normalize.fee_rate_rows(record, src, at))
+        return normalize.sale_rows(record, src, at)
+
     sections = [
         # (부분 이름, 쉬운 이름, 가져오기, 한 줄로 바꾸기, 꼭 필요한가)
         ("orders", "주문", lambda: fetch.iter_ordersheets(client, froms["orders"], window_to),
@@ -169,20 +174,17 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
          lambda: fetch.iter_return_requests(client, froms["cancels"], window_to, cancel_type="CANCEL"),
          normalize.claim_rows, False),
         ("sales", "매출", lambda: fetch.iter_revenue_history(client, froms["sales"], revenue_to),
-         normalize.sale_rows, False),
+         sale_rows_and_fee_rates, False),
         ("payouts", "지급", lambda: fetch.iter_settlements(client, froms["payouts"], window_to),
          lambda record, src, at: [normalize.payout_row(record, src, at)], False),
-        ("growth_orders", "로켓그로스 주문",
-         lambda: fetch.iter_rg_orders(client, froms["growth_orders"], window_to),
-         normalize.rg_order_rows, False),
         ("growth_stock", "로켓그로스 재고", lambda: fetch.iter_rg_inventory(client),
          lambda record, src, at: [normalize.rg_inventory_row(record, src, at)], False),
     ]
-    # 여러 부분이 한 표에 들어간다: 즉시취소 → 취소·반품, 로켓그로스 주문 → 주문
-    table_of = {"cancels": "claims", "growth_orders": "orders", "growth_stock": "rg_inventory"}
+    # 여러 부분이 한 표에 들어간다: 즉시취소 → 취소·반품, 로켓그로스 재고 → rg_inventory
+    table_of = {"cancels": "claims", "growth_stock": "rg_inventory"}
     # 로켓그로스를 쓰지 않는 판매자는 이 API가 권한 오류(401/403)로 거절될 수 있다.
     # 키·IP 문제라면 앞의 주문 부분에서 먼저 실패하므로, 여기서는 이 부분만 건너뛴다.
-    growth_sections = {"growth_orders", "growth_stock"}
+    growth_sections = {"growth_stock"}
     rows: dict[str, list[dict]] = {}
     succeeded: list[str] = []
     problems: list[str] = []
@@ -209,10 +211,30 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
                 print(f"{label} 건너뜀: {exc}")
 
         counts: dict[str, int] = {}
+        if hasattr(client, "list_rocket_growth_orders"):
+            label = "로켓그로스 주문"
+            try:
+                growth_rows = _collect_section(
+                    "rocket_growth_orders", label,
+                    lambda: fetch.iter_rocket_growth_orders(client, section_from("rocket_growth_orders"), window_to),
+                    lambda record, _source, at: normalize.rocket_growth_order_rows(
+                        record, at, "mock_rocket_growth" if mode == "mock" else "rocket_growth_api"),
+                    source, written_at, diag_dir, include_sample=False,
+                )
+                growth_rows = list({row["order_item_key"]: row for row in growth_rows}.values())
+                rows["orders"].extend(growth_rows)
+                counts["rocket_growth_orders"] = len(growth_rows)
+                succeeded.append("rocket_growth_orders")
+            except (CoupangError, ValueError) as exc:
+                counts["rocket_growth_failed"] = 1
+                problems.append(f"{label}(권한 없음)" if isinstance(exc, AuthError) else label)
+                print(f"{label} 건너뜀: {exc}")
         for name, section_rows in rows.items():
             target = table_of.get(name, name)
             counts[target] = counts.get(target, 0) + store.upsert(target, section_rows)
-        store.touch_products(rows["orders"] + rows["growth_orders"] + rows["sales"], today.isoformat())
+        if "sales" in succeeded and fee_rates:
+            counts["option_fee_rates"] = store.record_fee_rates(fee_rates)
+        store.touch_products(rows["orders"] + rows["sales"], today.isoformat())
         stamp = now_kst().isoformat()
         for name in succeeded:
             store.set_state(f"section_ok:{name}", today.isoformat(), stamp)
@@ -228,7 +250,7 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
         return result
 
     if problems:
-        warning = f"{', '.join(problems)} 정보는 가져오지 못했어요. 주문은 정상이에요."
+        warning = f"{', '.join(problems)} 정보는 가져오지 못했어요. 판매자배송 주문은 가져왔어요."
         result.warnings.append(warning)
         notifier.send("일부 정보를 가져오지 못했습니다", warning)
     store.finish_run(run_id, now_kst().isoformat(), "success", counts=counts)

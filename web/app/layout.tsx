@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "쿠팡 장부",
-  description: "쿠팡 판매 주문·정산·이익을 한곳에서 보는 장부",
+  description: "쿠팡 판매·광고·마진을 한곳에서 보는 장부",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "쿠팡 장부", statusBarStyle: "default" },
 };
