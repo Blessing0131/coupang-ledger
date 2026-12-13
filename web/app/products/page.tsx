@@ -68,6 +68,9 @@ export default async function ProductProfitPage({ searchParams }: Props) {
   const conversionOpen = data.products.some((p) => p.options.some((o) => o.ad.conversionOpen));
   const adOnly = data.products.flatMap((p) => p.options).filter((o) => o.ad.adOnly).length;
   const afterAllAds = totals.margin === null || ads.total === null ? null : totals.margin - ads.total;
+  // '넣으러 가기'는 첫 번째 원가·비용 입력 필요 옵션의 판매비용 카드로 바로 간다
+  const firstPending = data.products.flatMap((p) => p.options).find((o) => !o.ad.adOnly && (o.margin === null || o.pendingRevenue !== 0));
+  const pendingHref = firstPending ? `/costs#option-${firstPending.vendorItemId}` : "/costs";
 
   return (
     <main className="products-profit-page">
@@ -96,22 +99,22 @@ export default async function ProductProfitPage({ searchParams }: Props) {
           <div><dt>매출{marks(totals.tentative, missingSales)}</dt><dd>{won(totals.revenue)}</dd></div>
           <div className="day-margin"><dt>판매 마진{marks(totals.tentative, pending > 0 || missingSales)}</dt>
             <dd className={totals.margin === null ? "pending" : totals.margin < 0 ? "loss" : undefined}>
-              {totals.margin === null ? "계산 대기" : won(totals.margin)}
+              {totals.margin === null ? "원가·비용 입력 필요" : won(totals.margin)}
               {totals.marginRate !== null && <small> {(totals.marginRate * 100).toFixed(1)}%</small>}</dd></div>
-          {totals.pendingRevenue !== 0 && <div className="day-pending"><dt>마진 계산 대기 매출</dt>
-            <dd><Link href="/costs">{won(totals.pendingRevenue)} · 넣으러 가기</Link></dd></div>}
+          {totals.pendingRevenue !== 0 && <div className="day-pending"><dt>원가·비용 입력 필요 매출 (마진에서 빠짐)</dt>
+            <dd><Link href={pendingHref}>{won(totals.pendingRevenue)} · 넣으러 가기</Link></dd></div>}
           {data.unitemized.revenue !== 0 && <div className="day-pending"><dt>상품별 내역 없는 매출</dt>
             <dd>{won(data.unitemized.revenue)}</dd></div>}
           <div><dt>쿠팡 광고비</dt>
             <dd>{ads.total === null ? <span className="pending">광고비 자료 없음</span> : won(ads.total)}</dd></div>
-          {ads.total !== null && <div><dt>광고비 모두 뺀 마진{marks(totals.tentative, pending > 0 || missingSales)}</dt>
-            <dd className={afterAllAds === null ? "pending" : afterAllAds < 0 ? "loss" : undefined}>{afterAllAds === null ? "계산 대기" : won(afterAllAds)}</dd></div>}
+          {ads.total !== null && <div><dt>쿠팡 광고비 뺀 마진{marks(totals.tentative, pending > 0 || missingSales)}</dt>
+            <dd className={afterAllAds === null ? "pending" : afterAllAds < 0 ? "loss" : undefined}>{afterAllAds === null ? "원가·비용 입력 필요" : won(afterAllAds)}</dd></div>}
         </dl>
         {ads.total !== null && <p className="profit-ad-split">
-          상품별로 나눈 광고비 <b>{won(ads.allocated)}</b> · 상품 미배분 광고비 <b>{won(ads.unallocated)}</b>
+          상품별로 나눈 광고비 <b>{won(ads.allocated)}</b> · 상품을 알 수 없는 광고비 <b>{won(ads.unallocated)}</b>(합계에 포함)
         </p>}
         {ads.totalOnlyDays.length > 0 && <p className="panel-note">
-          {ads.totalOnlyDays.length}일은 광고비 합계만 있어(간단 CSV) 그날 광고비 전부를 ‘상품 미배분’으로 뒀어요.
+          {ads.totalOnlyDays.length}일은 광고비 합계만 있어(간단 CSV) 그날 광고비 전부를 ‘상품 모름’으로 뒀어요.
           광고센터 상세 보고서(일별)를 <Link href="/daily#daily-upload">일별 장부에서 올리면</Link> 상품별로 나눠요.</p>}
         {ads.hasOptions && ads.partialDays > 0 && <p className="panel-note">
           그래서 상품별 광고비·광고 후 마진·광고 손해 표시는 <b>일부 기간 기준</b>이에요(광고비는 적게, 광고 후 마진은 크게 보일 수 있어요).</p>}
@@ -119,7 +122,7 @@ export default async function ProductProfitPage({ searchParams }: Props) {
           최근 14일 안의 광고는 14일 전환매출이 아직 쌓이는 중(<b>집계 중</b>)이라 광고 손해 경고에서 뺐어요. 14일이 지나 보고서를 다시 올리면 확정돼요.</p>}
         {ads.overDays.length > 0 && <p className="alert alert-danger">
           {ads.overDays.map((d) => shortDay(d.date)).join(", ")}: 상품별 광고비 합이 그날 광고비보다 {won(ads.overDays.reduce((s, d) => s + d.excess, 0))} 많아요.
-          그날 광고 보고서를 다시 올려 주세요(미배분은 0원으로 뒀어요).</p>}
+          그날 광고 보고서를 다시 올려 주세요(상품을 알 수 없는 광고비는 0원으로 뒀어요).</p>}
         {ads.noTotalDays.length > 0 && <p className="alert alert-danger">
           {ads.noTotalDays.map(shortDay).join(", ")}: 상품별 광고비는 있는데 그날 광고비 합계가 없어요. 그날 광고 보고서를 다시 올려 주세요.</p>}
         {missingSales && <p className="panel-note">상품별 합계는 <b>일부</b>예요.
@@ -133,7 +136,7 @@ export default async function ProductProfitPage({ searchParams }: Props) {
           {adOnly > 0 && <span className="profit-badge low">판매 없이 광고한 옵션 {adOnly}개</span>}
         </p>}
         {vat === "ex" && <p className="panel-note">부가세 제외는 모든 금액을 1.1로 나눈 어림값이에요.</p>}
-        <p className="panel-note">상품별 광고비는 광고를 집행한 옵션에 붙여요. <b>손익분기 광고 수익률</b>: 광고 수익률이 이 값보다 낮으면 광고할수록 손해예요(= 1 ÷ 광고 전 마진율).
+        <p className="panel-note">상품별 광고비는 광고를 집행한 옵션에 붙여요. <b>손익분기 광고 수익률</b>: 광고비를 쓴 만큼 벌려면 광고 수익률이 이 값 이상이어야 해요.
           광고비를 뺀 월 순수익은 <Link href={`/monthly?month=${period.to.slice(0, 7)}`}>월 손익</Link>에서 봐요(광고비는 한 번만 빼요).</p>
         {!data.reportsInstalled && <p className="alert alert-danger">일별 자료 저장 표가 없어 주문 기준 잠정 매출만 보여요(daily_reports.sql).</p>}
       </section>
@@ -144,12 +147,12 @@ export default async function ProductProfitPage({ searchParams }: Props) {
         <nav className="margin-sort" aria-label="정렬">
           <span>정렬</span>
           <Link href={`/products?${query({ sort: "revenue" })}`} aria-current={sort === "revenue" ? "true" : undefined}>매출 높은 순</Link>
-          <Link href={`/products?${query({ sort: "margin" })}`} aria-current={sort === "margin" ? "true" : undefined}>마진 낮은 순</Link>
+          <Link href={`/products?${query({ sort: "margin" })}`} aria-current={sort === "margin" ? "true" : undefined}>마진액 낮은 순</Link>
         </nav>
-        {ads.hasOptions && <nav className="margin-sort" aria-label="광고 수익률 기준">
-          <span>광고 수익률</span>
+        {ads.hasOptions && <nav className="margin-sort" aria-label="광고 성과 기준">
+          <span>광고 성과 기준:</span>
           {(["14d", "1d"] as const).map((w) => <Link key={w} href={`/products?${query({ ad: w })}`} aria-current={adWindow === w ? "true" : undefined}>
-            전환매출 {AD_WINDOW_NAMES[w]}</Link>)}
+            {AD_WINDOW_NAMES[w]}</Link>)}
         </nav>}
         <p className="margin-help">상품을 누르면 옵션(등급)별로, 옵션을 누르면 수수료·물류비·원가 내역이 보여요.</p>
         {data.products.length === 0 ? <p className="empty">이 기간에 판매된 상품이 없어요.</p> : <ProfitItems products={data.products} />}

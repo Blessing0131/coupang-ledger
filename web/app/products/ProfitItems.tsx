@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { channelNames } from "@/lib/daily-sales";
 import { won } from "@/lib/format";
-import type { MissingPart } from "@/lib/margin";
+import { josa } from "@/lib/daily-sales";
+import { displayName, type MissingPart } from "@/lib/margin";
 import { AD_WINDOW_NAMES } from "@/lib/ad-allocation";
 import type { OptionAd, OptionProfit, ProductProfit, ProfitWarning } from "@/lib/profit";
 import { GRADE_NAMES } from "@/lib/unit-cost";
 
-const MISSING_NAMES: Record<MissingPart, string> = { fee: "수수료율", logistics: "물류비", cost: "원가" };
+const MISSING_NAMES: Record<MissingPart, string> = { fee: "수수료율", logistics: "개당 배송·물류비", cost: "원가" };
 const num = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
 const pct = (rate: number | null) => (rate === null ? "" : `${(rate * 100).toFixed(1)}%`);
 const minus = (value: number) => (value === 0 ? "0원" : value < 0 ? `+${won(-value)}` : `−${won(value)}`);
@@ -26,11 +27,16 @@ function AdWarning({ ad }: { ad: OptionAd }) {
   return null;
 }
 
+/** 광고비를 썼는데 전환매출이 0원이면 '광고 수익률 0.0%' 대신 '광고 전환매출 0원' */
+const returnText = (adReturn: number | null, advertising: number | null) =>
+  adReturn === null ? null : adReturn === 0 && (advertising ?? 0) > 0 ? "광고 전환매출 0원" : `광고 수익률 ${pct(adReturn)}`;
+
 /** 카드 줄 아래 작은 광고 한 줄: 광고비 · 광고 수익률 · 광고 후 마진 */
 function AdLine({ advertising, adReturn, ad }: { advertising: number | null; adReturn: number | null; ad: OptionAd }) {
   if (advertising === null || advertising === 0) return null;
+  const text = returnText(adReturn, advertising);
   return <small className="profit-ad-line">
-    광고비 {won(advertising)}{adReturn !== null && ` · 광고 수익률 ${pct(adReturn)}${ad.window === "14d" && ad.conversionOpen ? "(집계 중)" : ""}`}
+    광고비 {won(advertising)}{text && ` · ${text}${ad.window === "14d" && ad.conversionOpen ? "(집계 중)" : ""}`}
     {ad.afterAds !== null && <> · 광고 후 마진 <b className={ad.afterAds < 0 ? "loss" : undefined}>{won(ad.afterAds)}</b></>}
     {ad.partial && " · 일부 기간 기준"}
   </small>;
@@ -44,12 +50,13 @@ function AdFigures({ advertising, adReturn, ad, margin }: { advertising: number 
   return <>
     <div><dt>광고비<small> 광고를 집행한 옵션 기준{ad.partial ? ` · 일부 기간 기준(광고비 합계만 있는 날 ${ad.partialDays}일은 빠짐)` : ""}</small></dt><dd>{minus(advertising)}</dd></div>
     <div><dt>광고 수익률<small> 광고 전환매출({window}{ad.window === "14d" && ad.conversionOpen ? ", 집계 중" : ""}) {revenue === null ? "자료 없음" : won(revenue)} ÷ 광고비{ad.conversionPartial ? " · 전환매출 자료가 없는 광고비는 빼고 계산" : ""}</small></dt>
-      <dd>{adReturn === null ? "—" : pct(adReturn)}</dd></div>
+      <dd>{adReturn === null ? "—" : adReturn === 0 ? "전환매출 0원" : pct(adReturn)}</dd></div>
     <div className="margin-breakdown-total"><dt>광고 후 마진<small> 판매 마진 − 광고비</small></dt>
-      <dd>{ad.afterAds === null ? <span className="margin-value margin-pending">{margin === null ? "마진 계산 대기" : "—"}</span>
+      <dd>{ad.afterAds === null ? <span className="margin-value margin-pending">{margin === null ? "원가·비용 입력 필요" : "—"}</span>
         : <span className={ad.afterAds < 0 ? "margin-value loss" : "margin-value"}><strong>{won(ad.afterAds)}</strong></span>}</dd></div>
-    <div><dt>손익분기 광고 수익률<small> 광고 수익률이 이 값보다 낮으면 광고할수록 손해예요</small></dt>
-      <dd>{ad.breakEven === null ? <small>{ad.adOnly ? "판매가 없어 계산 못 해요" : margin === null ? "마진 계산 대기" : "마진율이 0% 이하라 없음"}</small> : pct(ad.breakEven)}</dd></div>
+    <div><dt>손익분기 광고 수익률<small> 광고비를 쓴 만큼 벌려면 광고 수익률이 이 값 이상이어야 해요</small>
+      <details className="formula"><summary>계산 방법</summary><small>1 ÷ 광고 전 마진율(판매 마진 ÷ 매출)</small></details></dt>
+      <dd>{ad.breakEven === null ? <small>{ad.adOnly ? "판매가 없어 계산 못 해요" : margin === null ? "원가·비용 입력 필요" : "마진율이 0% 이하라 없음"}</small> : pct(ad.breakEven)}</dd></div>
   </>;
 }
 
@@ -75,7 +82,7 @@ function WarningNote({ ad, adReturn }: { ad: OptionAd; adReturn: number | null }
 
 function Value({ margin, rate, adOnly = false }: { margin: number | null; rate: number | null; adOnly?: boolean }) {
   if (adOnly) return <span className="margin-value">판매 없음</span>;
-  if (margin === null) return <span className="margin-value margin-pending">마진 계산 대기</span>;
+  if (margin === null) return <span className="margin-value margin-pending">원가·비용 입력 필요</span>;
   return <span className={margin < 0 ? "margin-value loss" : "margin-value"}>
     <strong>{won(margin)}</strong>{rate !== null && <small>{pct(rate)}</small>}
   </span>;
@@ -93,10 +100,10 @@ function Figures({ o }: { o: OptionProfit }) {
     <dl>
       <div><dt>수량</dt><dd>{num(o.quantity)}개</dd></div>
       <div><dt>매출</dt><dd>{won(o.revenue)}</dd></div>
-      {o.pendingRevenue !== 0 && known && <div><dt>마진 계산 대기 매출<small> 원가·판매비용이 없던 날</small></dt><dd>{minus(o.pendingRevenue)}</dd></div>}
+      {o.pendingRevenue !== 0 && known && <div><dt>원가·비용 입력 필요 매출<small> 원가·판매비용이 없던 날(마진에서 빠짐)</small></dt><dd>{minus(o.pendingRevenue)}</dd></div>}
       {known && <>
         <div><dt>판매수수료</dt><dd>{minus(o.fee)}</dd></div>
-        <div><dt>물류비·포장비</dt><dd>{minus(o.logistics)}</dd></div>
+        <div><dt>배송·물류비·포장비</dt><dd>{minus(o.logistics)}</dd></div>
         <div><dt>매입원가</dt><dd>{minus(o.cost)}</dd></div>
       </>}
       <div className="margin-breakdown-total"><dt>판매 마진<small> 광고비 빼기 전</small></dt><dd><Value margin={o.margin} rate={o.marginRate} adOnly={o.ad.adOnly} /></dd></div>
@@ -104,19 +111,25 @@ function Figures({ o }: { o: OptionProfit }) {
     </dl>
     <AdNote ad={o.ad} adReturn={o.adReturn} />
     {!o.ad.adOnly && (o.margin === null || o.pendingRevenue !== 0) && <p className="panel-note">
-      {o.missing.map((part) => MISSING_NAMES[part]).join("·") || "판매비용·원가"}이(가) 없는 판매는 0원으로 치지 않고 마진에서 뺐어요.{" "}
+      {missingText(o.missing)} 없는 판매는 0원으로 치지 않고 마진에서 뺐어요.{" "}
       <Link href={`/costs#option-${o.vendorItemId}`}>판매비용·원가 넣기</Link>
     </p>}
   </div>;
 }
 
+/** "원가가", "수수료율·개당 배송·물류비가" */
+function missingText(missing: MissingPart[]) {
+  const text = missing.map((part) => MISSING_NAMES[part]).join("·") || "판매비용·원가";
+  return text + josa(text, "이/가");
+}
+
 function optionTitle(o: OptionProfit, productName: string) {
-  if (o.name && o.name !== productName) return o.name;
+  if (o.name && o.name !== productName) return displayName(o.name);
   if (o.ad.adOnly) return `옵션 ${o.vendorItemId}`;
   return !o.resale && (o.grade ?? "new") === "new" ? `${productName} (기본 옵션)` : `옵션 ${o.vendorItemId}`;
 }
 
-function OptionRow({ o, title }: { o: OptionProfit; title: string }) {
+function OptionRow({ o, title, single = false }: { o: OptionProfit; title: string; single?: boolean }) {
   const state = o.margin === null ? " pending" : o.warning === "loss" ? " loss-row" : "";
   return <details className={`margin-row${state}`}>
     <summary>
@@ -124,8 +137,9 @@ function OptionRow({ o, title }: { o: OptionProfit; title: string }) {
         <strong>{title}</strong>
         <small>{optionMeta(o)}</small>
         <span className="margin-row-sales">{o.ad.adOnly ? "판매 없음" : `${num(o.quantity)}개 · ${won(o.revenue)}`} <Warning warning={o.warning} /> <AdWarning ad={o.ad} /></span>
-        {o.margin !== null && o.pendingRevenue !== 0 && <small className="profit-partial">마진은 일부: 대기 매출 {won(o.pendingRevenue)} 뺌</small>}
+        {o.margin !== null && o.pendingRevenue !== 0 && <small className="profit-partial">마진은 일부: 원가·비용 입력 필요 매출 {won(o.pendingRevenue)} 뺌</small>}
         <AdLine advertising={o.advertising} adReturn={o.adReturn} ad={o.ad} />
+        {single && !o.ad.adOnly && <BreakEvenLine advertising={o.advertising} ad={o.ad} />}
       </span>
       {o.ad.adOnly ? <span className="margin-value loss"><strong>{won(o.ad.afterAds ?? 0)}</strong><small>광고 후</small></span>
         : <Value margin={o.margin} rate={o.marginRate} />}
@@ -134,21 +148,27 @@ function OptionRow({ o, title }: { o: OptionProfit; title: string }) {
   </details>;
 }
 
+/** 카드 줄의 손익분기 광고 수익률(상품 묶음과 옵션 하나짜리 상품 모두 같은 모양) */
+function BreakEvenLine({ advertising, ad }: { advertising: number | null; ad: OptionAd }) {
+  if (advertising === null || advertising <= 0) return null;
+  return <small>손익분기 광고 수익률 {ad.breakEven === null ? "없음" : pct(ad.breakEven)}</small>;
+}
+
 /** 상품별 손익 카드: 상품 → 옵션(등급) 펼쳐 보기. 휴대폰에서 표 대신 카드 줄. */
 export default function ProfitItems({ products }: { products: ProductProfit[] }) {
   return <ul className="margin-groups profit-products" aria-label="상품별 손익">
     {products.map((p) => <li key={p.key} className={`margin-group${p.warning === "loss" ? " loss-group" : ""}`}>
       {p.options.length === 1
-        ? <OptionRow o={p.options[0]} title={p.name} />
+        ? <OptionRow o={p.options[0]} title={displayName(p.name)} single />
         : <details className="profit-group">
           <summary className="margin-group-head">
             <span className="margin-row-main">
-              <strong>{p.name}</strong>
-              <small>옵션 {p.options.length}개{p.sku ? ` · 재고 상품 ${p.sku}` : ""}{p.pendingCount ? ` · 대기 ${p.pendingCount}개` : ""} · 눌러서 옵션 보기</small>
+              <strong>{displayName(p.name)}</strong>
+              <small>옵션 {p.options.length}개{p.sku ? ` · 재고 상품 ${p.sku}` : ""}{p.pendingCount ? ` · 원가·비용 입력 필요 ${p.pendingCount}개` : ""} · 눌러서 옵션 보기</small>
               <span className="margin-row-sales">{num(p.quantity)}개 · {won(p.revenue)} <Warning warning={p.warning} /> <AdWarning ad={p.ad} /></span>
-              {p.margin !== null && p.pendingRevenue !== 0 && <small className="profit-partial">마진은 일부: 대기 매출 {won(p.pendingRevenue)} 뺌</small>}
+              {p.margin !== null && p.pendingRevenue !== 0 && <small className="profit-partial">마진은 일부: 원가·비용 입력 필요 매출 {won(p.pendingRevenue)} 뺌</small>}
               <AdLine advertising={p.advertising} adReturn={p.adReturn} ad={p.ad} />
-              {p.advertising !== null && p.advertising > 0 && <small>손익분기 광고 수익률 {p.ad.breakEven === null ? "없음" : pct(p.ad.breakEven)}</small>}
+              <BreakEvenLine advertising={p.advertising} ad={p.ad} />
             </span>
             <Value margin={p.margin} rate={p.marginRate} />
           </summary>

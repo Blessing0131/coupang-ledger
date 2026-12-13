@@ -23,7 +23,7 @@ import type { AdProductItem } from "./daily-reports";
 import { vatAmount, type VatView } from "./margin.ts";
 
 export type AdWindow = "14d" | "1d";
-export const AD_WINDOW_NAMES: Record<AdWindow, string> = { "14d": "14일", "1d": "1일" };
+export const AD_WINDOW_NAMES: Record<AdWindow, string> = { "14d": "14일 이내 구매", "1d": "당일 구매" };
 
 /** 옵션 하나의 광고 자료(하루 또는 기간 합). 금액은 보기 기준(부가세 포함 또는 ÷1.1). */
 export type AdOption = {

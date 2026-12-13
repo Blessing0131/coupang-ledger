@@ -25,7 +25,7 @@ export default function AttentionPanel({ items }: { items: AttentionItem[] }) {
   const urgent = items.some((item) => item.level === "urgent");
   return (
     <section className={urgent ? "attention attention-urgent" : "attention"} role="alert" aria-labelledby="attention-title">
-      <h2 id="attention-title">입력이 필요해요 <span className="attention-count">{items.length}</span></h2>
+      <h2 id="attention-title">확인할 일 {items.length}가지</h2>
       <p className="attention-lead">쿠팡이 자동으로 주지 않는 자료예요. 채우면 이 알림이 사라져요.</p>
       <AttentionList items={items.slice(0, SHOWN)} />
       {items.length > SHOWN && (

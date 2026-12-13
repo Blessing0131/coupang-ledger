@@ -5,6 +5,7 @@
  * 계산은 하지 않는다(profit.ts 결과를 표로 옮기기만).
  */
 import type { PeriodAds } from "./ad-allocation";
+import { displayName } from "./margin.ts";
 import type { MonthProfit, OptionProfit, ProductProfit } from "./profit";
 import { categoryLabel } from "./profit.ts";
 import { GRADE_NAMES } from "./unit-cost.ts";
@@ -26,18 +27,18 @@ const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(month.sl
 export const MONTH_ROWS: { label: string; value: (p: MonthProfit) => number | null; memo?: (p: MonthProfit) => string }[] = [
   { label: "매출", value: (p) => p.revenue,
     memo: (p) => [p.tentative && `주문 기준 잠정 ${p.tentativeDays}일 포함`, p.waitingDays > 0 && `판매방식 자료 대기 ${p.waitingDays}일`].filter(Boolean).join(", ") },
-  { label: "마진 계산 대기 매출", value: (p) => p.pending.revenue,
+  { label: "원가·비용 입력 필요 매출(마진에서 빠짐)", value: (p) => p.pending.revenue,
     memo: (p) => [p.pending.options > 0 && `원가·판매비용 없는 옵션 ${p.pending.options}개`, p.pending.noItemDays > 0 && `상품별 파일 없는 날 ${p.pending.noItemDays}일`]
       .filter(Boolean).join(", ") || "" },
   { label: "마진 계산한 매출", value: (p) => p.knownRevenue },
   { label: "판매수수료", value: (p) => p.fee },
-  { label: "물류비·포장비", value: (p) => p.logistics },
+  { label: "배송·물류비·포장비", value: (p) => p.logistics },
   { label: "매입원가", value: (p) => p.cost },
-  { label: "판매 마진", value: (p) => p.salesMargin, memo: (p) => (p.marginPartial ? "일부(마진 계산 대기 제외)" : "") },
+  { label: "판매 마진", value: (p) => p.salesMargin, memo: (p) => (p.marginPartial ? "일부(원가·비용 입력 필요 매출 제외)" : "") },
   { label: "판매 마진율(%)", value: (p) => pct(p.marginRate) },
   { label: "쿠팡 광고비", value: (p) => p.coupangAds,
     memo: (p) => [p.coupangAds === null ? "광고비 자료 없음" : p.adMissingDays.length ? `광고비 자료 없는 날 ${p.adMissingDays.length}일` : "",
-      p.coupangAds !== null && p.adSplit.hasOptions ? `상품별로 나눈 광고비 ${p.adSplit.allocated}원 · 미배분 ${p.adSplit.unallocated}원` : ""].filter(Boolean).join(", ") },
+      p.coupangAds !== null && p.adSplit.hasOptions ? `상품별로 나눈 광고비 ${p.adSplit.allocated}원 · 상품을 알 수 없는 광고비 ${p.adSplit.unallocated}원(합계에 포함)` : ""].filter(Boolean).join(", ") },
   { label: "외부 광고비", value: (p) => p.externalAds.amount },
 ];
 
@@ -58,17 +59,25 @@ export function monthSheet(current: MonthProfit, previous: MonthProfit | null): 
   const legacy = (p: MonthProfit | null) => (p && !p.legacyAds.excluded ? p.legacyAds.amount : 0);
   if (current.legacyAds.entries.length || previous?.legacyAds.entries.length) {
     rows.push([`고정지출: ${categoryLabel("광고비")}`, legacy(current), previous ? legacy(previous) : null, previous ? legacy(current) - legacy(previous) : null,
-      current.legacyAds.excluded ? `광고센터 광고비가 있어 빼지 않음(입력 ${current.legacyAds.entries.reduce((s, e) => s + e.amount, 0)}원)` : ""]);
+      current.legacyAds.excluded ? `이미 광고센터 자료가 있어서 이 금액은 빼지 않았어요(입력 ${current.legacyAds.entries.reduce((s, e) => s + e.amount, 0)}원)` : ""]);
   }
-  rows.push(["고정지출 합계", current.fixedTotal, previous?.fixedTotal ?? null, diff(current.fixedTotal, previous?.fixedTotal)]);
+  rows.push(["고정지출 합계", current.fixedTotal, previous?.fixedTotal ?? null, diff(current.fixedTotal, previous?.fixedTotal),
+    current.upcoming.length ? "오늘까지 나간 것만" : ""]);
   rows.push(["순수익", current.netProfit, previous?.netProfit ?? null, diff(current.netProfit, previous?.netProfit),
-    current.netProfit === null ? "판매 마진 계산 대기" : current.marginPartial || current.adMissingDays.length ? "일부 자료로 계산" : ""]);
+    current.netProfit === null ? "판매 마진 계산 대기(원가·비용 입력 필요)" : current.marginPartial || current.adMissingDays.length ? "일부 자료로 계산" : ""]);
+  if (current.upcoming.length) {
+    // 이번 달: 아직 날짜가 안 온 고정지출과 월말 예상 순수익(화면과 같음)
+    rows.push(["아직 안 나간 고정지출", current.upcomingTotal, null, null,
+      current.upcoming.map((e) => `${e.dueDay ? `${e.dueDay}일 ` : ""}${e.name} ${e.amount.toLocaleString("ko-KR")}원`).join(", ")]);
+    rows.push(["월말 예상 순수익", current.forecastNetProfit, null, null, "순수익 − 아직 안 나간 고정지출"]);
+  }
   rows.push([]);
   rows.push(["기준", `판매일 기준 매출, ${VAT_NAMES[current.vat]}${current.through ? `, ${current.through}까지` : ""}`]);
   return { name: MONTH_SHEET_NAME, rows, widths: [26, 16, 16, 14, 44] };
 }
 
-const STATUS_NAMES = { counted: "뺌", replaced: "직접 입력한 금액을 대신 씀", ads_data: "광고센터 광고비가 있어 빼지 않음" } as const;
+const STATUS_NAMES = { counted: "뺌", replaced: "직접 입력한 금액을 대신 씀", ads_data: "이미 광고센터 자료가 있어서 빼지 않음",
+  upcoming: "아직 안 나감(월말 예상에서만 뺌)" } as const;
 
 /** 월 손익의 비용 내역(직접 입력·매달 나가는 돈) */
 export function costSheet(current: MonthProfit): XlsxSheet {
@@ -88,19 +97,19 @@ export function costSheet(current: MonthProfit): XlsxSheet {
  * 광고 후 마진 = 판매 마진 − 광고비, 손익분기 광고 수익률 = 1 ÷ 광고 전 마진율(마진율이 0 이하면 빈칸).
  */
 export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: OptionProfit, p: ProductProfit) => XlsxCell }[] = [
-  { header: "상품", width: 30, value: (_, p) => p.name },
-  { header: "옵션", width: 28, value: (o) => o.name },
+  { header: "상품", width: 30, value: (_, p) => displayName(p.name) },
+  { header: "옵션", width: 28, value: (o) => displayName(o.name) },
   { header: "옵션ID", width: 14, value: (o) => o.vendorItemId },
   { header: "판매방식", width: 11, value: (o) => (o.channel ? CHANNEL_NAMES[o.channel] : "") },
   { header: "등급", width: 8, value: (o) => (o.grade && o.grade !== "new" ? GRADE_NAMES[o.grade] : o.resale ? "반품 재판매" : "") },
   { header: "수량", width: 8, value: (o) => o.quantity },
   { header: "매출", width: 14, value: (o) => o.revenue },
   { header: "판매수수료", width: 12, value: (o) => (o.margin === null ? null : o.fee) },
-  { header: "물류비·포장비", width: 13, value: (o) => (o.margin === null ? null : o.logistics) },
+  { header: "배송·물류비·포장비", width: 16, value: (o) => (o.margin === null ? null : o.logistics) },
   { header: "매입원가", width: 13, value: (o) => (o.margin === null ? null : o.cost) },
   { header: "판매 마진", width: 13, value: (o) => o.margin },
   { header: "마진율(%)", width: 10, value: (o) => pct(o.marginRate) },
-  { header: "마진 계산 대기 매출", width: 16, value: (o) => o.pendingRevenue || null },
+  { header: "원가·비용 입력 필요 매출", width: 18, value: (o) => o.pendingRevenue || null },
   { header: "광고비", width: 12, value: (o) => o.advertising },
   { header: "광고 전환매출(14일)", width: 16, value: (o) => o.ad.revenue14d },
   { header: "광고 수익률 14일(%)", width: 15, value: (o) => pct(o.ad.return14d) },
@@ -108,7 +117,7 @@ export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: Option
   { header: "광고 후 마진", width: 13, value: (o) => o.ad.afterAds },
   { header: "손익분기 광고 수익률(%)", width: 18, value: (o) => pct(o.ad.breakEven) },
   { header: "확인", width: 26, value: (o) => [o.warning === "loss" ? "적자" : o.warning === "low" ? "마진율 10% 미만" : "",
-    o.ad.adOnly ? "" : o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : "",
+    o.ad.adOnly ? "" : o.margin === null ? "원가·비용 입력 필요" : o.pendingRevenue ? "일부 원가·비용 입력 필요" : "", o.tentative ? "주문 기준 잠정 포함" : "",
     (o.ad.warning === "below" ? "광고 수익률이 손익분기보다 낮음" : o.ad.warning === "no_margin" ? "마진 없이 광고" : o.ad.warning === "no_sales" ? "판매 없이 광고" : "")
       + (o.ad.partial && (o.ad.warning === "below" || o.ad.warning === "no_margin") ? "(일부 기간 기준)" : ""),
     o.ad.partial ? `광고 값은 일부 기간 기준(광고비 합계만 있는 날 ${o.ad.partialDays}일 빠짐)` : "",
@@ -129,7 +138,7 @@ export function productSheet(products: ProductProfit[], label: string, note?: st
   if (ads && ads.total !== null) {
     rows.push(["쿠팡 광고비(기간 합계)", ads.total]);
     rows.push(["상품별로 나눈 광고비", ads.allocated]);
-    rows.push(["상품 미배분 광고비", ads.unallocated, ads.totalOnlyDays.length ? `광고비 합계만 있는 날 ${ads.totalOnlyDays.length}일 포함` : ""]);
+    rows.push(["상품을 알 수 없는 광고비(합계에 포함)", ads.unallocated, ads.totalOnlyDays.length ? `광고비 합계만 있는 날 ${ads.totalOnlyDays.length}일 포함` : ""]);
     if (ads.overDays.length) rows.push(["확인 필요", `상품별 광고비가 그날 광고비보다 많은 날 ${ads.overDays.map((d) => d.date).join(", ")}`]);
   }
   return { name: PRODUCT_SHEET_NAME, rows, widths: PRODUCT_COLUMNS.map((c) => c.width) };

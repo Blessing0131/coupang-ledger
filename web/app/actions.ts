@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { demoMode } from "@/lib/demo";
+import { categoryLabel, EXPENSE_CATEGORIES } from "@/lib/expense-categories";
+import { checkExpenseInput } from "@/lib/profit";
 import { createClient, signedInClient, supabaseEnabled } from "@/lib/supabase/server";
 
 export type FormState = { ok: boolean; message: string } | null;
@@ -38,19 +40,18 @@ export async function saveCost(_prev: FormState, form: FormData): Promise<FormSt
 }
 
 export async function addExpense(_prev: FormState, form: FormData): Promise<FormState> {
-  const date = isoDate(form.get("date"));
-  const amount = wholeWon(form.get("amount"));
-  const category = String(form.get("category") ?? "").trim();
-  const memo = String(form.get("memo") ?? "").trim().slice(0, 200) || null;
-  if (!date) return { ok: false, message: "날짜를 고르세요." };
-  if (amount === null || amount === 0) return { ok: false, message: "금액을 숫자로 입력하세요. 예: 50000" };
-  if (!category) return { ok: false, message: "항목을 고르세요." };
+  const checked = checkExpenseInput({
+    date: String(form.get("date") ?? ""), amount: String(form.get("amount") ?? ""),
+    category: String(form.get("category") ?? ""), memo: String(form.get("memo") ?? ""),
+  }, EXPENSE_CATEGORIES);
+  if (!checked.ok) return { ok: false, message: checked.message };
+  const { date, category, amount, memo } = checked.value;
 
   const supabase = await signedInClient();
   const { error } = await supabase.from("expenses").insert({ expense_date: date, category, amount, memo });
   if (error) return { ok: false, message: `저장하지 못했어요: ${error.message}` };
   revalidatePath("/", "layout");
-  return { ok: true, message: `${category} ${amount.toLocaleString("ko-KR")}원을 추가했어요.` };
+  return { ok: true, message: `${categoryLabel(category)} ${amount.toLocaleString("ko-KR")}원을 추가했어요.` };
 }
 
 export async function deleteExpense(form: FormData): Promise<void> {

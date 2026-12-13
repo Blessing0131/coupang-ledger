@@ -32,7 +32,20 @@ export type MarginContext = {
   unitCost: (vendorItemId: string, day: string) => UnitCost;
   /** 재고 상품 연결 등급(반품 재판매 최상·상·중·하). 모르면 null */
   grade?: (vendorItemId: string) => Grade | null;
+  /**
+   * 반품 재판매 옵션처럼 Wing 파일에 상품명 대신 8자리 코드만 있을 때 보여 줄 이름을 찾는다(resolveItemName).
+   * 상품 목록(products)의 이름, 재고 상품 이름 순. 모르면 null.
+   */
+  names?: NameLookup;
   vat?: VatView;
+};
+
+/** 이름 찾기 자료(margin-context.ts 가 products·stock_products 로 만든다) */
+export type NameLookup = {
+  /** 상품 목록(products 표)의 옵션 이름 */
+  product: (vendorItemId: string) => string | null;
+  /** 재고 상품(SKU) 이름 */
+  stock: (sku: string) => string | null;
 };
 
 export type MarginInput = Pick<ReportSaleItem, "vendorItemId" | "amount" | "quantity">;
@@ -146,16 +159,49 @@ export type DayMargin<T extends MarginInput = MarginInput> = {
   pendingRevenue: number;
 };
 
+const CODE_NAME = /^\d{8}$/;
+
 export function isResaleOption(item: { name?: string; productName?: string }) {
-  return /^\d{8}$/.test(String(item.name ?? "").trim());
+  return CODE_NAME.test(String(item.name ?? "").trim());
+}
+
+/** 화면·엑셀에 보여 줄 이름: '상품명, 옵션명'·'상품명,옵션명'을 '상품명 · 옵션명' 한 모양으로 */
+export function displayName(name: string | null | undefined) {
+  return String(name ?? "").replace(/\s*,\s*(?=\D|$)/g, " · ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 반품 재판매 옵션은 Wing 파일에 이름 대신 8자리 코드(예: 73088210)만 있다. 보여 줄 이름을 이 순서로 찾는다.
+ * ① 상품 목록(products)의 그 옵션 이름 ② 재고 상품 이름 + " (반품 재판매)" ③ 같은 재고 상품의 새상품 옵션 이름 + " (반품 재판매)"
+ * ④ 모르면 코드 그대로. 코드가 아닌 이름은 그대로 둔다. 같은 재고 상품의 새상품 이름은 siblings 에서 찾는다.
+ */
+export function resolveItemName(item: { vendorItemId: string; name?: string; productName?: string }, sku: string | null,
+  names: NameLookup | undefined, siblings: { name?: string; productName?: string; sku: string | null }[] = []): string {
+  const name = String(item.name ?? "").trim();
+  if (!CODE_NAME.test(name) || item.productName?.trim()) return name;
+  const listed = names?.product(item.vendorItemId)?.trim();
+  if (listed && !CODE_NAME.test(listed)) return listed;
+  const stock = sku ? names?.stock(sku)?.trim() : null;
+  if (stock) return `${stock} (반품 재판매)`;
+  const sibling = sku ? siblings.find((s) => s.sku === sku && !CODE_NAME.test(String(s.name ?? "").trim()) && (s.productName || s.name)) : undefined;
+  if (sibling) return `${(sibling.productName || sibling.name)!.trim()} (반품 재판매)`;
+  return name;
 }
 
 export function dayMargin<T extends MarginInput>(items: T[], day: string, ctx: MarginContext): DayMargin<T> {
-  const rows = items.map((item) => ({
+  const base = items.map((item) => ({
     ...item, ...itemMargin(item, day, ctx), amount: item.amount,
     grade: ctx.grade?.(item.vendorItemId) ?? null,
     resale: isResaleOption(item as { name?: string }) || Boolean(ctx.grade?.(item.vendorItemId) && ctx.grade(item.vendorItemId) !== "new"),
   }));
+  // 8자리 코드 이름(반품 재판매)은 아는 이름으로 바꾼다. 반품 재판매 표시(resale)는 위에서 코드로 이미 정했다.
+  const siblings = base.map((row) => ({ ...(row as { name?: string; productName?: string }), sku: row.breakdown.sku }));
+  const rows = base.map((row) => {
+    const named = row as typeof row & { name?: string; productName?: string };
+    if (!isResaleOption(named)) return row;
+    const name = resolveItemName(named, row.breakdown.sku, ctx.names, siblings);
+    return name === named.name ? row : { ...row, name };
+  });
   const known = rows.filter((row) => row.margin !== null);
   const pending = rows.filter((row) => row.margin === null);
   const margin = known.length ? known.reduce((sum, row) => sum + row.margin!, 0) : rows.length ? null : 0;
