@@ -5,11 +5,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
-from .timeutil import to_kst_iso
-
-ROCKET_GROWTH = "ROCKET_GROWTH"   # 로켓그로스 주문의 status. 판매자배송 주문과 구분할 때 쓴다.
+from .timeutil import KST, to_kst_iso
 
 
 def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
@@ -53,6 +52,43 @@ def claim_rows(receipt: dict, source: str, updated_at: str) -> list[dict]:
             "updated_at": updated_at,
         })
     return rows
+
+
+def rocket_growth_order_rows(record: dict, updated_at: str, source: str = "rocket_growth_api") -> list[dict]:
+    """로켓그로스 주문 → 주문 표. source: 실제는 rocket_growth_api, 연습 모드는 mock_rocket_growth."""
+    order_id = str(record["orderId"])
+    shipment_id = f"rg:{order_id}"
+    paid_at = int(record["paidAt"])
+    if not order_id.isascii() or not order_id.isdigit() or not 1_000_000_000_000 <= paid_at < 10_000_000_000_000:
+        raise ValueError("주문번호 또는 결제일시 형식이 올바르지 않아요.")
+    ordered_at = to_kst_iso(datetime.fromtimestamp(paid_at / 1000, tz=KST))
+    rows: dict[str, dict] = {}
+    items = record["orderItems"]
+    if not isinstance(items, list) or not items:
+        raise ValueError("주문 상품 목록이 비어 있어요.")
+    for item in items:
+        option_id = str(item["vendorItemId"])
+        quantity = item["salesQuantity"]
+        try:
+            price = Decimal(str(item["unitSalesPrice"]))
+        except InvalidOperation as exc:
+            raise ValueError("상품 단가를 확인할 수 없어요.") from exc
+        if (not option_id.isascii() or not option_id.isdigit() or type(quantity) is not int or quantity <= 0
+                or item["currency"] != "KRW" or not price.is_finite() or price < 0
+                or price > 9_007_199_254_740_991 or price != price.to_integral_value()):
+            raise ValueError("옵션, 수량, 단가 또는 통화를 확인할 수 없어요.")
+        if option_id not in rows:
+            rows[option_id] = {
+                "order_item_key": f"{shipment_id}:{option_id}", "order_id": order_id,
+                "shipment_box_id": shipment_id, "vendor_item_id": option_id,
+                "product_name": str(item.get("productName") or ""), "ordered_at": ordered_at,
+                "status": "", "quantity": 0, "order_amount": 0, "source": source,
+                "updated_at": updated_at,
+            }
+        row = rows[option_id]
+        row["quantity"] += quantity
+        row["order_amount"] += int(price) * quantity
+    return list(rows.values())
 
 
 def _signed(value, refund: bool) -> int:
@@ -106,6 +142,29 @@ def sale_rows(record: dict, source: str, updated_at: str) -> list[dict]:
     return rows
 
 
+def fee_rate_rows(record: dict, source: str, updated_at: str) -> list[dict]:
+    """매출내역의 옵션별 판매수수료율(serviceFeeRatio, %, 부가세 별도)을 모은다.
+    쿠팡이 실제로 적용한 값이라 사용자가 수수료율을 몰라도 장부가 옵션별로 알 수 있다.
+    반품(REFUND) 줄과 비율이 없는 줄은 건너뛴다."""
+    if str(record.get("saleType", "SALE")).upper() != "SALE":
+        return []
+    day = str(record.get("saleDate") or record["recognitionDate"])[:10]
+    rows: dict[tuple[str, float], dict] = {}
+    for item in record.get("items", []):
+        ratio = item.get("serviceFeeRatio")
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not 0 <= ratio <= 100:
+            continue
+        vendor_item_id = str(item["vendorItemId"])
+        if not vendor_item_id.isdigit():
+            continue
+        fee_pct = round(float(ratio), 2)
+        rows[(vendor_item_id, fee_pct)] = {
+            "vendor_item_id": vendor_item_id, "fee_pct": fee_pct, "first_seen": day, "last_seen": day,
+            "source": source, "updated_at": updated_at,
+        }
+    return list(rows.values())
+
+
 def payout_row(record: dict, source: str, updated_at: str) -> dict:
     return {
         "payout_key": f"{record['settlementType']}:{record['settlementDate']}:{record['revenueRecognitionDateFrom']}",
@@ -121,33 +180,6 @@ def payout_row(record: dict, source: str, updated_at: str) -> dict:
         "source": source,
         "updated_at": updated_at,
     }
-
-
-def rg_order_rows(order: dict, source: str, updated_at: str) -> list[dict]:
-    """로켓그로스 주문 → 주문 표. 배송 묶음 번호가 없어 RG-주문번호 로 채운다."""
-    order_id = str(order["orderId"])
-    paid = order["paidAt"]
-    paid_at = (to_kst_iso(datetime.fromtimestamp(int(paid) / 1000, tz=timezone.utc))
-               if isinstance(paid, (int, float)) or str(paid).isdigit() else to_kst_iso(str(paid)))
-    rows = []
-    for item in order.get("orderItems", []):
-        vendor_item_id = str(item["vendorItemId"])
-        quantity = int(item.get("salesQuantity", 0) or 0)
-        unit = int(float(item.get("unitSalesPrice", 0) or 0))
-        rows.append({
-            "order_item_key": f"RG-{order_id}:{vendor_item_id}",
-            "order_id": order_id,
-            "shipment_box_id": f"RG-{order_id}",
-            "vendor_item_id": vendor_item_id,
-            "product_name": item.get("productName", ""),
-            "ordered_at": paid_at,
-            "status": ROCKET_GROWTH,
-            "quantity": quantity,
-            "order_amount": unit * quantity,
-            "source": source,
-            "updated_at": updated_at,
-        })
-    return rows
 
 
 def rg_inventory_row(record: dict, source: str, updated_at: str) -> dict:

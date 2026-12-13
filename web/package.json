@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/parity.test.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
@@ -17,9 +17,11 @@
     "@supabase/supabase-js": "^2.119.2",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "read-excel-file": "9.3.20"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@opennextjs/cloudflare": "^1.20.19",
     "@types/node": "^22",
     "@types/react": "^19",

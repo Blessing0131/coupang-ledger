@@ -1,3 +1,4 @@
+import Link from "next/link";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { signOut } from "@/app/actions";
@@ -70,6 +71,9 @@ export default async function StatusPage() {
       )}
       <p className="footnote">
         수집은 판매자 PC가 켜져 있을 때만 돌아요. PC를 며칠 꺼 두어도 다시 켜면 최근 14일을 다시 가져와 따라잡아요.
+      </p>
+      <p className="footnote">
+        <Link href="/lab" className="inline-link">개발 중 메뉴</Link> (정산·지급 화면)
       </p>
     </main>
   );

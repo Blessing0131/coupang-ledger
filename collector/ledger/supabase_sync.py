@@ -89,15 +89,15 @@ class SupabaseSync:
     # ---------- 올리기 ----------
 
     def push(self, store: Store, run_started_at: str | None) -> dict:
-        """이번 실행에서 쓴 줄만 올린다. 처음이면 전부 올린다."""
-        first_time = store.get_state("supabase_pushed") is None
+        """성공한 마지막 업로드 이후에 갱신된 줄을 다시 보낸다."""
+        last_push = store.get_state("supabase_pushed")
         counts = {}
         for table, key in SYNC_TABLES.items():
-            if first_time or run_started_at is None:
+            if last_push is None or run_started_at is None:
                 rows = store.conn.execute(f"SELECT * FROM {table}").fetchall()
             else:
-                rows = store.conn.execute(f"SELECT * FROM {table} WHERE updated_at = ?",
-                                          (run_started_at,)).fetchall()
+                rows = store.conn.execute(f"SELECT * FROM {table} WHERE updated_at = ? OR (updated_at > ? AND updated_at < ?)",
+                                          (run_started_at, last_push, run_started_at)).fetchall()
             counts[table] = self.upsert(table, [dict(r) for r in rows], key)
 
         counts["rg_inventory"] = self.push_rg_inventory(store)
@@ -121,6 +121,19 @@ class SupabaseSync:
                 return 0
             raise
 
+    def push_fee_rates(self, store: Store) -> int:
+        """옵션별 수수료율을 올린다. 표가 아직 없는 장부 서버(selling_costs.sql 실행 전)는 건너뛴다."""
+        rows = [dict(r) for r in store.conn.execute(
+            "SELECT vendor_item_id, fee_pct, first_seen, last_seen, source, updated_at FROM option_fee_rates")]
+        if not rows:
+            return 0
+        try:
+            return self.upsert("option_fee_rates", rows, "vendor_item_id,fee_pct,source")
+        except SupabaseError as exc:
+            if "PGRST205" in str(exc) or "42P01" in str(exc):
+                return 0
+            raise
+
     def push_runs(self, store: Store, limit: int = 30) -> int:
         runs = []
         for r in store.recent_runs(limit):
@@ -128,6 +141,27 @@ class SupabaseSync:
             row["counts_json"] = json.loads(row["counts_json"]) if row["counts_json"] else None
             runs.append(row)
         return self.upsert("sync_runs", runs, "run_id")
+
+    def push_namhae(self, store: Store) -> int:
+        """두 표의 업로드가 모두 성공한 주문만 완료 처리한다."""
+        orders = store.conn.execute(
+            "SELECT order_no, order_status, shipping_amount, shipping_payment_status, updated_at "
+            "FROM namhae_orders WHERE pending_upload=1 ORDER BY order_no"
+        ).fetchall()
+        if not orders:
+            return 0
+        items = store.conn.execute(
+            "SELECT i.* FROM namhae_order_items i JOIN namhae_orders o USING (order_no) "
+            "WHERE o.pending_upload=1 ORDER BY i.order_no, i.pro_no"
+        ).fetchall()
+        self.upsert("namhae_orders", [dict(row) for row in orders], "order_no")
+        self.upsert("namhae_order_items", [dict(row) for row in items], "order_no,pro_no")
+        with store.conn:
+            store.conn.executemany(
+                "UPDATE namhae_orders SET pending_upload=0 WHERE order_no=? AND updated_at=?",
+                [(row["order_no"], row["updated_at"]) for row in orders],
+            )
+        return len(orders)
 
     def push_state(self, values: dict[str, str], now: str) -> None:
         rows = [{"key": k, "value": v, "updated_at": now} for k, v in values.items()]
@@ -152,6 +186,22 @@ class SupabaseSync:
                 [(e["id"], str(e["expense_date"])[:10], e["category"], int(e["amount"]),
                   e.get("memo"), e.get("created_at") or "") for e in expenses])
         return {"product_costs": len(costs), "expenses": len(expenses)}
+
+    def pull_inventory_sale_costs(self, store: Store) -> int:
+        try:
+            rows = self.select_all("inventory_sale_costs", "sale_key,quantity,cost_amount", order="sale_key")
+        except SupabaseError as exc:
+            # 매입·재고 SQL을 설치하기 전의 서버도 기존 장부에서 쓸 수 있다.
+            if "PGRST205" in str(exc) or "42P01" in str(exc):
+                return 0
+            raise
+        with store.conn:
+            store.conn.execute("DELETE FROM inventory_sale_costs")
+            store.conn.executemany(
+                "INSERT INTO inventory_sale_costs VALUES (?, ?, ?)",
+                [(r["sale_key"], int(r["quantity"]), int(r["cost_amount"])) for r in rows],
+            )
+        return len(rows)
 
     def push_local_costs(self, store: Store) -> int:
         """로컬에만 있는 원가(예: 명령어로 입력한 원가)를 올린다."""

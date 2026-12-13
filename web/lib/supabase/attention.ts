@@ -1,0 +1,73 @@
+import { attentionItems, type AttentionInput } from "@/lib/attention";
+import { sellingCostOn, type CostRule, type FeeRate } from "@/lib/selling-costs";
+import { fetchAll, missingRelation, todayKst } from "@/lib/supabase/read";
+import { signedInClient } from "@/lib/supabase/server";
+
+const SOLD_DAYS = 30;
+const REPORT_DAYS = 15;
+
+const shift = (day: string, delta: number) =>
+  new Date(Date.parse(day + "T00:00:00Z") + delta * 86_400_000).toISOString().slice(0, 10);
+const kstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** 사용자가 직접 넣어야 하는데 빠진 항목. 화면 상단 알림에 쓴다. */
+export async function loadAttention() {
+  const db = await signedInClient();
+  const today = todayKst();
+
+  const state = await db.from("app_state").select("key,value").in("key", ["mode", "key_expires_on"]);
+  if (state.error) throw state.error;
+  const value = (key: string) => state.data?.find((row) => row.key === key)?.value || null;
+  const mock = value("mode") === "mock";
+
+  const orders = await fetchAll<{ vendor_item_id: string; product_name: string; ordered_at: string; source: string }>((from, to) =>
+    db.from("orders").select("vendor_item_id,product_name,ordered_at,source")
+      .in("source", mock ? ["mock", "mock_rocket_growth"] : ["api", "rocket_growth_api"])
+      .gte("ordered_at", shift(today, -SOLD_DAYS) + "T00:00:00+09:00").order("order_item_key").range(from, to));
+  const sold = new Map<string, string>();
+  for (const order of orders) if (!sold.has(order.vendor_item_id) || order.product_name) sold.set(order.vendor_item_id, order.product_name);
+  const soldOptions = [...sold].map(([vendorItemId, name]) => ({ vendorItemId, name: name || `옵션 ${vendorItemId}` }));
+
+  const reports = await db.from("daily_reports").select("report_date,source").gte("report_date", shift(today, -REPORT_DAYS));
+  if (reports.error && !missingRelation(reports.error)) throw reports.error;
+
+  const rules = await db.from("option_cost_rules").select("vendor_item_id,effective_from,fee_pct,logistics_won,packing_won,vat_excluded");
+  if (rules.error && !missingRelation(rules.error)) throw rules.error;
+  let missingSellingCost: string[] | null = null;
+  if (!rules.error) {
+    const rates = await fetchAll<FeeRate>((from, to) => db.from("option_fee_rates")
+      .select("vendor_item_id,fee_pct,first_seen,last_seen").eq("source", mock ? "mock" : "api").order("vendor_item_id").range(from, to));
+    missingSellingCost = soldOptions.map((o) => o.vendorItemId)
+      .filter((id) => sellingCostOn(id, today, (rules.data ?? []) as CostRule[], rates).missing.length > 0);
+  }
+
+  const costs = await fetchAll<{ vendor_item_id: string }>((from, to) =>
+    db.from("product_costs").select("vendor_item_id").order("vendor_item_id").range(from, to));
+  const stockOptions = await db.from("stock_options").select("vendor_item_id");
+  let stock: AttentionInput["stock"] = null;
+  if (!missingRelation(stockOptions.error)) {
+    if (stockOptions.error) throw stockOptions.error;
+    const [purchases, rate] = await Promise.all([
+      db.from("purchase_orders").select("id,finalized_at"),
+      db.from("weekly_exchange_rates").select("valid_from").lte("valid_from", today).gte("valid_to", today).limit(1),
+    ]);
+    if (purchases.error) throw purchases.error;
+    if (rate.error) throw rate.error;
+    stock = {
+      purchases: purchases.data.length,
+      unfinalizedPurchases: purchases.data.filter((p) => !p.finalized_at).length,
+      rateCoversToday: rate.data.length > 0,
+    };
+  }
+
+  return attentionItems({
+    today,
+    orderDays: [...new Set(orders.map((o) => kstDay(o.ordered_at)))],
+    dailyReports: reports.error ? null : reports.data ?? [],
+    soldOptions,
+    missingSellingCost,
+    optionsWithCost: [...costs.map((c) => c.vendor_item_id), ...(stockOptions.data ?? []).map((o) => o.vendor_item_id)],
+    stock,
+    keyExpiresOn: value("key_expires_on"),
+  });
+}

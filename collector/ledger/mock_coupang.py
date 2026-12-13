@@ -251,6 +251,7 @@ class MockCoupangClient:
                         "downloadableCoupon": 0,
                         "serviceFee": sign * fee,
                         "serviceFeeVat": sign * fee_vat,
+                        "serviceFeeRatio": round(line.product.fee_ratio * 100, 1),
                         "settlementAmount": sign * (sale_amount - discount - fee - fee_vat),
                     })
                 delivery = None
@@ -323,7 +324,7 @@ class MockCoupangClient:
             day += timedelta(days=1)
         return orders
 
-    def list_rg_orders(self, day_from: date, day_to: date, next_token: str | None = None) -> dict:
+    def list_rocket_growth_orders(self, day_from: date, day_to: date, next_token: str | None = None) -> dict:
         if (day_to - day_from).days > 30:
             from .coupang_client import PermanentError
             raise PermanentError("400 요청 오류: 최대 30일까지 조회 가능합니다")

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "로그인 · 쿠팡 장부" };
 
 export default function LoginPage() {
-  if (!supabaseEnabled()) redirect("/");
+  if (!supabaseEnabled()) redirect("/daily");
   return (
     <main className="login">
       <div className="login-mark" aria-hidden>

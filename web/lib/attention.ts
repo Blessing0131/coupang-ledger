@@ -1,0 +1,149 @@
+/**
+ * 사용자가 직접 넣어야 하는 자료 중 빠진 것을 모은다. 일별 첫 화면 위 '입력이 필요해요' 알림에 쓴다.
+ *
+ * 쿠팡 API로 받을 수 없어 사람이 넣어야 하는 것:
+ * - Wing 상품별 판매 파일, 광고센터 광고비 CSV (날짜별 업로드)
+ * - 옵션별 판매비용(로켓그로스 물류비, 택배비, API에 없는 수수료율), 개당 원가
+ * - 매입 2차 결제·운임(원가 확정), 주간 적용환율
+ * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
+ *
+ * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
+ */
+
+export type AttentionItem = {
+  key: string;
+  level: "urgent" | "warn";
+  title: string;
+  detail: string;
+  href: string;
+  action: string;
+};
+
+export type AttentionInput = {
+  today: string;
+  /** 주문이 있었던 날짜(최근) */
+  orderDays: string[];
+  /** 일별 자료가 있는 (날짜, 종류). 표가 없으면 null */
+  dailyReports: { report_date: string; source: string }[] | null;
+  /** 최근 판매된 옵션과 이름 */
+  soldOptions: { vendorItemId: string; name: string }[];
+  /** 판매비용이 빠진 옵션 ID. 판매비용 표가 없으면 null */
+  missingSellingCost: string[] | null;
+  /** 직접 입력한 원가가 있거나 재고 상품에 연결된 옵션 ID */
+  optionsWithCost: string[];
+  /** 매입·재고 표가 없으면 null */
+  stock: { unfinalizedPurchases: number; purchases: number; rateCoversToday: boolean } | null;
+  keyExpiresOn: string | null;
+};
+
+const LOOKBACK_DAYS = 14;
+const WING_SOURCES = new Set(["wing_products", "wing_seller", "wing_growth", "wing_summary"]);
+const AD_SOURCES = new Set(["ads_growth", "ads_archive"]);
+
+function addDays(day: string, delta: number) {
+  return new Date(Date.parse(day + "T00:00:00Z") + delta * 86_400_000).toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string) {
+  return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86_400_000);
+}
+
+function dayList(days: string[]) {
+  const shown = days.slice(0, 3).map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join(", ");
+  return days.length > 3 ? `${shown} 외 ${days.length - 3}일` : shown;
+}
+
+function nameList(options: { name: string }[]) {
+  const shown = options.slice(0, 2).map((o) => o.name).join(", ");
+  return options.length > 2 ? `${shown} 외 ${options.length - 2}개` : shown;
+}
+
+export function attentionItems(input: AttentionInput): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  const yesterday = addDays(input.today, -1);
+  const from = addDays(input.today, -LOOKBACK_DAYS);
+  // 오늘 자료는 아직 나오지 않으므로 어제까지만 본다.
+  const recentDays = Array.from({ length: LOOKBACK_DAYS }, (_, i) => addDays(from, i)).filter((d) => d <= yesterday);
+
+  if (input.keyExpiresOn) {
+    const left = daysBetween(input.today, input.keyExpiresOn);
+    if (left <= 14) {
+      items.push({
+        key: "api-key", level: "urgent",
+        title: left < 0 ? "쿠팡 API 키가 만료됐어요" : `쿠팡 API 키가 ${left}일 뒤 만료돼요`,
+        detail: "Wing에서 키를 다시 발급해 PC 프로그램 설정에 넣어야 주문을 계속 가져와요.",
+        href: "/status", action: "확인하기",
+      });
+    }
+  }
+
+  if (input.dailyReports === null) {
+    items.push({
+      key: "setup-daily", level: "urgent", title: "일별 자료 저장 표가 아직 없어요",
+      detail: "Supabase SQL Editor에서 daily_reports.sql을 한 번 실행해 주세요.", href: "/daily", action: "일별 장부",
+    });
+  } else {
+    const has = (day: string, sources: Set<string>) => input.dailyReports!.some((r) => r.report_date === day && sources.has(r.source));
+    const sold = new Set(input.orderDays);
+    const noWing = recentDays.filter((d) => sold.has(d) && !has(d, WING_SOURCES));
+    if (noWing.length) {
+      items.push({
+        key: "wing-file", level: "warn", title: `Wing 판매 파일이 없는 날 ${noWing.length}일`,
+        detail: `${dayList(noWing)}. 지금은 주문 기준 잠정 금액이에요. Wing 판매분석에서 하루씩 내려받아 올려 주세요.`,
+        href: "/daily#daily-upload", action: "파일 올리기",
+      });
+    }
+    const noAds = recentDays.filter((d) => !has(d, AD_SOURCES));
+    if (noAds.length) {
+      items.push({
+        key: "ads-file", level: "warn", title: `광고비 자료가 없는 날 ${noAds.length}일`,
+        detail: `${dayList(noAds)}. 광고센터 매출성장 화면의 일별 CSV를 올리면 광고비를 뺀 금액이 계산돼요.`,
+        href: "/daily#daily-upload", action: "광고비 올리기",
+      });
+    }
+  }
+
+  if (input.missingSellingCost === null) {
+    items.push({
+      key: "setup-costs", level: "urgent", title: "판매비용 표가 아직 없어요",
+      detail: "Supabase SQL Editor에서 selling_costs.sql을 한 번 실행해 주세요.", href: "/costs", action: "판매비용",
+    });
+  } else {
+    const missing = new Set(input.missingSellingCost);
+    const options = input.soldOptions.filter((o) => missing.has(o.vendorItemId));
+    if (options.length) {
+      items.push({
+        key: "selling-cost", level: "warn", title: `판매비용이 없는 옵션 ${options.length}개`,
+        detail: `${nameList(options)}. 로켓그로스 물류비·택배비는 쿠팡이 알려 주지 않아 직접 넣어야 마진이 계산돼요.`,
+        href: "/costs", action: "판매비용 넣기",
+      });
+    }
+  }
+
+  const withCost = new Set(input.optionsWithCost);
+  const noCost = input.soldOptions.filter((o) => !withCost.has(o.vendorItemId));
+  if (noCost.length) {
+    items.push({
+      key: "unit-cost", level: "warn", title: `원가가 없는 옵션 ${noCost.length}개`,
+      detail: `${nameList(noCost)}. 개당 원가를 넣거나 재고 상품에 연결해 주세요.`,
+      href: "/costs", action: "원가 넣기",
+    });
+  }
+
+  if (input.stock) {
+    if (input.stock.unfinalizedPurchases > 0) {
+      items.push({
+        key: "purchase", level: "warn", title: `원가 확정을 기다리는 매입 ${input.stock.unfinalizedPurchases}건`,
+        detail: "2차 결제(운임·기타 입고비)를 입력하고 원가를 확정해 주세요.", href: "/purchases", action: "매입·환율",
+      });
+    }
+    if (input.stock.purchases > 0 && !input.stock.rateCoversToday) {
+      items.push({
+        key: "weekly-rate", level: "warn", title: "이번 주 적용환율이 없어요",
+        detail: "남해운송에 표시된 이번 주 적용환율을 넣으면 재매입 예상 원가가 계산돼요.", href: "/purchases", action: "환율 넣기",
+      });
+    }
+  }
+
+  return items.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));
+}
