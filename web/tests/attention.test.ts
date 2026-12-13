@@ -94,3 +94,28 @@ test("로켓그로스 주문이 있는데 최근 정산 리포트가 없으면 �
   // 긴급 항목이 먼저 온다.
   assert.equal(attentionItems({ ...base, ...full, keyExpiresOn: "2026-12-20", rgSettlement: { growthOrders: true, recentLines: false } })[0].key, "api-key");
 });
+
+test("이번 달 판매가 있는데 고정지출(비용 입력·매달 나가는 돈)이 하나도 없으면 낮은 순위로 알린다", () => {
+  const reports = [...everyDay("wing_products"), ...everyDay("ads_growth")];
+  const fixed = (fixedCosts: AttentionInput["fixedCosts"], orderDays = ["2026-12-03"]) =>
+    attentionItems({ ...base, orderDays, dailyReports: reports, fixedCosts });
+  const items = fixed({ expenses: 0, recurring: 0 });
+  assert.equal(items.at(-1)?.key, "fixed-costs");
+  assert.equal(items.at(-1)?.title, "이번 달 고정지출이 하나도 없어요");
+  assert.equal(items.at(-1)?.href, "/expenses#recurring");
+  assert.equal(fixed({ expenses: 1, recurring: 0 }).some((i) => i.key === "fixed-costs"), false);
+  assert.equal(fixed({ expenses: 0, recurring: 2 }).some((i) => i.key === "fixed-costs"), false);
+  // 비용 표가 없거나 확인하지 않았으면 알리지 않는다
+  assert.equal(fixed(null).some((i) => i.key === "fixed-costs"), false);
+  assert.equal(fixed(undefined).some((i) => i.key === "fixed-costs"), false);
+  // 이번 달 판매(주문·Wing 파일)가 없으면 알리지 않는다
+  assert.equal(attentionItems({ ...base, orderDays: ["2026-11-30"], dailyReports: [], fixedCosts: { expenses: 0, recurring: 0 } })
+    .some((i) => i.key === "fixed-costs"), false);
+  // Wing 파일만 있어도 이번 달 판매로 본다
+  assert.equal(attentionItems({ ...base, dailyReports: [{ report_date: "2026-12-01", source: "wing_products" }], fixedCosts: { expenses: 0, recurring: 0 } })
+    .some((i) => i.key === "fixed-costs"), true);
+  // 매달 나가는 돈 표가 없으면 설치 안내도 함께
+  const setup = fixed({ expenses: 0, recurring: null }).map((i) => i.key);
+  assert.ok(setup.includes("setup-recurring") && setup.includes("fixed-costs"));
+  assert.equal(fixed({ expenses: 3, recurring: null }).some((i) => i.key === "setup-recurring"), true);
+});

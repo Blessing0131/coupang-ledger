@@ -14,7 +14,7 @@ import { buildDemoSeed, type DemoPlan, type Row } from "./seed.ts";
 export const DEMO_SQL_FILES = [
   "schema.sql", "inventory.sql", "daily_reports.sql", "selling_costs.sql",
   // 다른 단계에서 추가될 파일. 있으면 설치하고 없으면 건너뛴다.
-  "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql",
+  "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql", "recurring_expenses.sql",
 ];
 
 export const DEMO_USER: DemoUser = { id: "00000000-0000-4000-8000-00000000d3e0", email: "demo@example.invalid" };

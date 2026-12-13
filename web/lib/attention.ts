@@ -6,6 +6,7 @@
  * - 옵션별 판매비용(로켓그로스 물류비, 택배비, API에 없는 수수료율), 개당 원가
  * - 매입 2차 결제·운임(원가 확정), 주간 적용환율, 그날 적용 환율(시장 환율 자동 수집이 멈췄을 때 직접 입력)
  * - (낮은 순위) 로켓그로스 정산 리포트 엑셀: 실제 수수료·물류비 확인용
+ * - (낮은 순위) 이번 달 고정지출(비용 입력·매달 나가는 돈): 하나도 없으면 월 순수익이 실제보다 크게 보인다
  * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
  *
  * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
@@ -46,6 +47,11 @@ export type AttentionInput = {
    * recentLines: 최근 45일(매출인식일) 정산 리포트 줄이 있는지. 표가 없거나 확인하지 않았으면 null/생략(알림 안 함).
    */
   rgSettlement?: { growthOrders: boolean; recentLines: boolean } | null;
+  /**
+   * 이번 달 고정지출. expenses: 이번 달 비용 입력 수, recurring: 이번 달에 들어가는 매달 나가는 돈 수
+   * (recurring_expenses.sql 실행 전이면 null). 비용 표가 없거나 확인하지 않았으면 null/생략(알림 안 함).
+   */
+  fixedCosts?: { expenses: number; recurring: number | null } | null;
 };
 
 const LOOKBACK_DAYS = 14;
@@ -179,6 +185,27 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       detail: "Wing → 정산 → 로켓그로스 정산현황에서 판매 수수료 리포트와 입출고비/배송비 리포트를 받아 올려 주세요. 옵션별 실제 수수료율과 개당 물류비를 보여 드려요.",
       href: "/lab/rg-settlement", action: "리포트 올리기",
     });
+  }
+
+  if (input.fixedCosts) {
+    if (input.fixedCosts.recurring === null) {
+      items.push({
+        key: "setup-recurring", level: "warn", title: "매달 나가는 돈 표가 아직 없어요",
+        detail: "Supabase SQL Editor에서 recurring_expenses.sql을 한 번 실행하면 보험료·대출이자를 한 번만 등록해도 달마다 월 손익에 들어가요.",
+        href: "/expenses#recurring", action: "비용 입력",
+      });
+    }
+    // 이번 달에 판매가 있는데 고정지출이 하나도 없으면 순수익이 실제보다 크게 보인다(낮은 순위).
+    const month = input.today.slice(0, 7);
+    const sold = input.orderDays.some((d) => d.startsWith(month))
+      || (input.dailyReports ?? []).some((r) => r.report_date.startsWith(month) && WING_SOURCES.has(r.source));
+    if (sold && input.fixedCosts.expenses === 0 && (input.fixedCosts.recurring ?? 0) === 0) {
+      items.push({
+        key: "fixed-costs", level: "warn", title: "이번 달 고정지출이 하나도 없어요",
+        detail: "보험료·대출이자·외부 광고비처럼 매달 나가는 돈을 넣어야 월 손익의 순수익이 맞아요. 매달 같은 금액이면 한 번만 등록하면 돼요.",
+        href: "/expenses#recurring", action: "고정지출 넣기",
+      });
+    }
   }
 
   return items.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));

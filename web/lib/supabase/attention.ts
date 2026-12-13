@@ -1,4 +1,5 @@
 import { attentionItems, type AttentionInput } from "@/lib/attention";
+import { monthEnd, recurringActive } from "@/lib/profit";
 import { sellingCostOn, type CostRule, type FeeRate } from "@/lib/selling-costs";
 import { appliedRate, unitCostOn } from "@/lib/unit-cost";
 import { loadCostBasis } from "@/lib/supabase/cost-basis";
@@ -88,6 +89,20 @@ export async function loadAttention() {
     if (!rg.error) rgSettlement = { growthOrders: true, recentLines: (rg.data ?? []).length > 0 };
   }
 
+  // 이번 달 고정지출: 비용 입력과 매달 나가는 돈. 비용 표가 없으면 확인하지 않는다.
+  let fixedCosts: AttentionInput["fixedCosts"] = null;
+  const month = today.slice(0, 7);
+  const expenses = await db.from("expenses").select("id").gte("expense_date", month + "-01").lte("expense_date", monthEnd(month)).limit(1);
+  if (expenses.error && !missingRelation(expenses.error)) throw expenses.error;
+  if (!expenses.error) {
+    const recurring = await fetchAllIfExists<{ start_month: string; end_month: string | null }>((a, b) =>
+      db.from("recurring_expenses").select("start_month,end_month").order("id").range(a, b));
+    fixedCosts = {
+      expenses: (expenses.data ?? []).length,
+      recurring: recurring === null ? null : recurring.filter((r) => recurringActive(r, month)).length,
+    };
+  }
+
   return attentionItems({
     today,
     orderDays: [...new Set(orders.map((o) => kstDay(o.ordered_at)))],
@@ -99,5 +114,6 @@ export async function loadAttention() {
     stock,
     keyExpiresOn: value("key_expires_on"),
     rgSettlement,
+    fixedCosts,
   });
 }
