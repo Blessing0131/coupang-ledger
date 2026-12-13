@@ -1082,3 +1082,66 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .dev-links a { border: 1px solid var(--rule); border-radius: 10px; padding: 8px 10px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; background: var(--card); }
 .dev-facts { margin: 0; display: grid; gap: 4px; font-size: 14px; }
 .dev-facts code, .dev-checklist code { font-size: 13px; background: var(--paper); padding: 1px 4px; border-radius: 4px; }
+
+/* ---------- 월 손익(/monthly) ---------- */
+.monthly-page > .vat-toggle { margin-bottom: -4px; }
+.profit-receipt .receipt-lines dt small { display: block; font-size: 12px; color: var(--ink-faint); font-weight: 500; }
+.profit-receipt .receipt-lines dt small a { color: var(--blue); }
+.profit-receipt .receipt-lines dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.profit-receipt .receipt-lines .subtotal { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 8px 0; margin: 2px 0; }
+.profit-receipt .receipt-lines .subtotal dt, .profit-receipt .receipt-lines .subtotal dd { color: var(--ink); font-weight: 750; font-size: 16px; }
+.profit-receipt .line-group { display: grid; gap: 4px; }
+.profit-receipt .pending { color: var(--amber); font-weight: 650; font-size: 14px; }
+.profit-receipt .loss { color: var(--red); }
+.receipt-total strong.pending { font-size: 24px; color: var(--amber); }
+.profit-entries { list-style: none; margin: -2px 0 2px; padding: 0 0 0 12px; display: grid; gap: 3px; font-size: 13px; color: var(--ink-soft);
+  border-inline-start: 2px solid var(--rule); }
+.profit-entries li { display: flex; justify-content: space-between; gap: 10px; }
+.profit-entries li > span:first-child { display: grid; min-width: 0; }
+.profit-entries small { font-size: 11.5px; color: var(--ink-faint); }
+.profit-entries .not-counted { color: var(--ink-faint); }
+.profit-entries-link a { color: var(--blue); font-size: 12px; text-decoration: none; }
+.profit-entry-name { overflow-wrap: anywhere; }
+.profit-notes ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.profit-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 0; }
+.profit-compare { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.profit-compare th, .profit-compare td { padding: 6px 4px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+.profit-compare th[scope="row"], .profit-compare thead th:first-child { text-align: left; font-weight: 600; color: var(--ink-soft); white-space: normal; }
+.profit-compare thead th { font-size: 12px; color: var(--ink-faint); font-weight: 600; }
+.profit-compare td.up { color: var(--green); }
+.profit-compare td.down { color: var(--red); }
+@media (max-width: 420px) { .profit-compare { font-size: 12.5px; } }
+
+/* ---------- 상품별 손익(/products) ---------- */
+.profit-badge { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; vertical-align: 1px; }
+.profit-badge.loss { background: var(--red-wash); color: var(--red); }
+.profit-badge.low { background: var(--amber-wash); color: var(--amber); }
+.profit-warn { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.profit-group > summary { cursor: pointer; list-style: none; }
+.profit-group > summary::-webkit-details-marker { display: none; }
+.profit-group > summary::after { content: "▸"; color: var(--ink-faint); align-self: center; }
+.profit-group[open] > summary::after { content: "▾"; }
+.profit-group:not([open]) > summary { border-bottom: 0; }
+.margin-group.loss-group { border-color: var(--red); }
+.period-form summary { cursor: pointer; font-weight: 650; font-size: 14px; }
+.period-form form { align-items: end; margin-top: 8px; }
+.products-profit-page .daily-metrics { margin: 0; }
+
+/* ---------- 비용 입력: 매달 나가는 돈 ---------- */
+.recurring-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.recurring-item { border: 1px solid var(--rule); border-radius: 12px; }
+.recurring-item > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; min-height: 44px; }
+.recurring-item > summary::-webkit-details-marker { display: none; }
+.recurring-item > summary > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.recurring-item small { font-size: 12px; color: var(--ink-faint); }
+.recurring-item .recurring-state { color: var(--green); }
+.recurring-item .recurring-state.replaced { color: var(--amber); }
+.recurring-amount { font-weight: 700; white-space: nowrap; }
+.recurring-amount.replaced { color: var(--ink-faint); }
+.recurring-item[open] > :not(summary) { margin: 0 12px 12px; }
+.recurring-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.month-amount-form { background: var(--paper); border-radius: 10px; padding: 10px; }
+.recurring-other summary, .recurring-add summary { cursor: pointer; font-size: 14px; padding: 6px 0; }
+.ledger-list li.not-counted .ledger-date { color: var(--ink-faint); }
+.profit-partial { color: var(--amber) !important; }
+.profit-receipt .edit-costs a { font-size: 13px; color: var(--blue); }
