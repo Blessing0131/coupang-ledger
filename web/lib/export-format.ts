@@ -108,8 +108,11 @@ export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: Option
   { header: "광고 후 마진", width: 13, value: (o) => o.ad.afterAds },
   { header: "손익분기 광고 수익률(%)", width: 18, value: (o) => pct(o.ad.breakEven) },
   { header: "확인", width: 26, value: (o) => [o.warning === "loss" ? "적자" : o.warning === "low" ? "마진율 10% 미만" : "",
-    o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : "",
-    o.ad.warning === "below" ? "광고 수익률이 손익분기보다 낮음" : o.ad.warning === "no_margin" ? "마진 없이 광고" : o.ad.warning === "no_sales" ? "판매 없이 광고" : "",
+    o.ad.adOnly ? "" : o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : "",
+    (o.ad.warning === "below" ? "광고 수익률이 손익분기보다 낮음" : o.ad.warning === "no_margin" ? "마진 없이 광고" : o.ad.warning === "no_sales" ? "판매 없이 광고" : "")
+      + (o.ad.partial && (o.ad.warning === "below" || o.ad.warning === "no_margin") ? "(일부 기간 기준)" : ""),
+    o.ad.partial ? `광고 값은 일부 기간 기준(광고비 합계만 있는 날 ${o.ad.partialDays}일 빠짐)` : "",
+    o.ad.conversionOpen ? "14일 전환매출 집계 중" : "",
   ].filter(Boolean).join(", ") },
 ];
 

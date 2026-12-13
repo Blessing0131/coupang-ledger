@@ -81,10 +81,18 @@ export default async function DailyPage({ searchParams }: Props) {
   const marginTotals = marginPeriod(Object.values(margins));
   const selectedMargin = selectedDay ? salesMargin(selectedSales, selectedDay.date, ctx) : null;
   // 상품별 광고비는 보여 주기만 한다. 광고비 뺀 마진은 위처럼 그날 합계(selectedSales.advertising)로 한 번만 뺀다.
-  const selectedAds = selectedDay ? dayAds(selectedDay.date, selectedSales.advertising, selectedDay.adItems ?? [], vat) : null;
+  const selectedAds = selectedDay ? dayAds(selectedDay.date, selectedSales.advertising, selectedDay.adItems ?? [], vat, { savedAt: selectedDay.adSavedAt }) : null;
   const soldIds = new Set(soldItems.filter((item) => item.quantity !== 0 || item.amount !== 0).map((item) => item.vendorItemId));
   const adOnlyOptions = selectedAds?.options.filter((o) => o.amount > 0 && !soldIds.has(o.vendorItemId)) ?? [];
-  const adByOption = Object.fromEntries((selectedAds?.options ?? []).map((o) => [o.vendorItemId, { amount: o.amount, adReturn: adReturn(o) }]));
+  // 같은 옵션ID가 판매방식별로 두 줄이면 매출이 큰 줄에만 붙인다(상품별 손익과 같은 규칙)
+  const adRowKey = new Map<string, string>();
+  for (const item of [...soldItems].sort((a, b) => b.amount - a.amount)) {
+    if (!adRowKey.has(item.vendorItemId)) adRowKey.set(item.vendorItemId, `${item.channel ?? ""}|${item.vendorItemId}`);
+  }
+  const adByOption = Object.fromEntries((selectedAds?.options ?? []).flatMap((o) => {
+    const key = adRowKey.get(o.vendorItemId);
+    return key ? [[key, { amount: o.amount, adReturn: adReturn(o), open: o.open14d }]] : [];
+  }));
   const shown = (value: number | null) => (value === null ? null : vatAmount(value, vat));
   const query = (patch: { vat?: string; sort?: string } = {}) => {
     const next = { vat: patch.vat ?? vat, sort: patch.sort ?? sort };

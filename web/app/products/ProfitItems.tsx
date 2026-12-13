@@ -17,8 +17,9 @@ function Warning({ warning }: { warning: ProfitWarning }) {
   return null;
 }
 
-/** 광고 경고(광고 수익률이 손익분기보다 낮음 등) */
+/** 광고 경고(광고 수익률이 손익분기보다 낮음 등). 옵션별 광고비가 기간 일부만 덮으면 단정하지 않는다 */
 function AdWarning({ ad }: { ad: OptionAd }) {
+  if ((ad.warning === "below" || ad.warning === "no_margin") && ad.partial) return <span className="profit-badge low">광고 손해 가능(일부 기간 기준)</span>;
   if (ad.warning === "below") return <span className="profit-badge loss">광고 손해</span>;
   if (ad.warning === "no_margin") return <span className="profit-badge loss">마진 없이 광고</span>;
   if (ad.warning === "no_sales") return <span className="profit-badge low">판매 없이 광고</span>;
@@ -29,8 +30,9 @@ function AdWarning({ ad }: { ad: OptionAd }) {
 function AdLine({ advertising, adReturn, ad }: { advertising: number | null; adReturn: number | null; ad: OptionAd }) {
   if (advertising === null || advertising === 0) return null;
   return <small className="profit-ad-line">
-    광고비 {won(advertising)}{adReturn !== null && ` · 광고 수익률 ${pct(adReturn)}`}
+    광고비 {won(advertising)}{adReturn !== null && ` · 광고 수익률 ${pct(adReturn)}${ad.window === "14d" && ad.conversionOpen ? "(집계 중)" : ""}`}
     {ad.afterAds !== null && <> · 광고 후 마진 <b className={ad.afterAds < 0 ? "loss" : undefined}>{won(ad.afterAds)}</b></>}
+    {ad.partial && " · 일부 기간 기준"}
   </small>;
 }
 
@@ -40,8 +42,8 @@ function AdFigures({ advertising, adReturn, ad, margin }: { advertising: number 
   const window = AD_WINDOW_NAMES[ad.window];
   const revenue = ad.window === "1d" ? ad.revenue1d : ad.revenue14d;
   return <>
-    <div><dt>광고비<small> 광고를 집행한 옵션 기준</small></dt><dd>{minus(advertising)}</dd></div>
-    <div><dt>광고 수익률<small> 광고 전환매출({window}) {revenue === null ? "자료 없음" : won(revenue)} ÷ 광고비{ad.conversionPartial ? " · 전환매출 자료가 없는 광고비는 빼고 계산" : ""}</small></dt>
+    <div><dt>광고비<small> 광고를 집행한 옵션 기준{ad.partial ? ` · 일부 기간 기준(광고비 합계만 있는 날 ${ad.partialDays}일은 빠짐)` : ""}</small></dt><dd>{minus(advertising)}</dd></div>
+    <div><dt>광고 수익률<small> 광고 전환매출({window}{ad.window === "14d" && ad.conversionOpen ? ", 집계 중" : ""}) {revenue === null ? "자료 없음" : won(revenue)} ÷ 광고비{ad.conversionPartial ? " · 전환매출 자료가 없는 광고비는 빼고 계산" : ""}</small></dt>
       <dd>{adReturn === null ? "—" : pct(adReturn)}</dd></div>
     <div className="margin-breakdown-total"><dt>광고 후 마진<small> 판매 마진 − 광고비</small></dt>
       <dd>{ad.afterAds === null ? <span className="margin-value margin-pending">{margin === null ? "마진 계산 대기" : "—"}</span>
@@ -52,6 +54,17 @@ function AdFigures({ advertising, adReturn, ad, margin }: { advertising: number 
 }
 
 function AdNote({ ad, adReturn }: { ad: OptionAd; adReturn: number | null }) {
+  const notes = [];
+  if (ad.partial && (ad.warning === "below" || ad.warning === "no_margin")) {
+    notes.push(<p key="w" className="profit-ad-warn">일부 기간 기준으로는 광고할수록 손해로 보여요. 광고비 합계만 있는 날 {ad.partialDays}일은 상품에 안 붙어 확실하지 않아요.</p>);
+  } else if (ad.warning === "no_sales") notes.push(<p key="w" className="profit-ad-warn">이 기간에 판매가 없는데 광고비가 나갔어요.</p>);
+  else if (!ad.partial && ad.warning) notes.push(<WarningNote key="w" ad={ad} adReturn={adReturn} />);
+  if (ad.partial) notes.push(<p key="p" className="panel-note">일부 기간 기준: 광고비 합계만 있는 날(간단 CSV 등) {ad.partialDays}일의 광고비는 상품에 붙지 않아, 광고비는 적게·광고 후 마진은 크게 보일 수 있어요.</p>);
+  if (ad.window === "14d" && ad.conversionOpen) notes.push(<p key="o" className="panel-note">최근 14일 안의 광고는 14일 전환매출이 아직 쌓이는 중(집계 중)이라 광고 손해 여부를 판단하지 않았어요. 14일이 지나 보고서를 다시 올리면 확정돼요.</p>);
+  return notes.length ? <>{notes}</> : null;
+}
+
+function WarningNote({ ad, adReturn }: { ad: OptionAd; adReturn: number | null }) {
   if (ad.warning === "below") {
     return <p className="profit-ad-warn">광고 수익률 {pct(adReturn)}이 손익분기 {pct(ad.breakEven)}보다 낮아요. 지금은 광고할수록 손해예요.</p>;
   }
@@ -60,7 +73,8 @@ function AdNote({ ad, adReturn }: { ad: OptionAd; adReturn: number | null }) {
   return null;
 }
 
-function Value({ margin, rate }: { margin: number | null; rate: number | null }) {
+function Value({ margin, rate, adOnly = false }: { margin: number | null; rate: number | null; adOnly?: boolean }) {
+  if (adOnly) return <span className="margin-value">판매 없음</span>;
   if (margin === null) return <span className="margin-value margin-pending">마진 계산 대기</span>;
   return <span className={margin < 0 ? "margin-value loss" : "margin-value"}>
     <strong>{won(margin)}</strong>{rate !== null && <small>{pct(rate)}</small>}
@@ -85,7 +99,7 @@ function Figures({ o }: { o: OptionProfit }) {
         <div><dt>물류비·포장비</dt><dd>{minus(o.logistics)}</dd></div>
         <div><dt>매입원가</dt><dd>{minus(o.cost)}</dd></div>
       </>}
-      <div className="margin-breakdown-total"><dt>판매 마진<small> 광고비 빼기 전</small></dt><dd><Value margin={o.margin} rate={o.marginRate} /></dd></div>
+      <div className="margin-breakdown-total"><dt>판매 마진<small> 광고비 빼기 전</small></dt><dd><Value margin={o.margin} rate={o.marginRate} adOnly={o.ad.adOnly} /></dd></div>
       <AdFigures advertising={o.advertising} adReturn={o.adReturn} ad={o.ad} margin={o.margin} />
     </dl>
     <AdNote ad={o.ad} adReturn={o.adReturn} />

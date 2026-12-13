@@ -29,10 +29,11 @@ test("광고비는 매출성장 화면의 집행 광고비를 그대로 사용�
   assert.deepEqual(rows, [
     { report_date: "2026-11-02", source: "ads_growth", amount: 61875, quantity: null },
   ]);
-  // 캠페인 ID가 있는 상세 보고서도 받는다(옵션 열이 없으면 날짜별 합계만).
+  // 캠페인 ID가 있는 상세 보고서도 받는다. 옵션 열이 없으면 날짜별 합계와 빈 옵션별 줄(예전에 올린 옵션별 광고비를 지움).
   assert.deepEqual(parseDailyReport([
     ["날짜", "캠페인 ID", "광고비"], [20261102, 1, 61885], [20261102, 2, "1,000"],
-  ], "ads_growth", ""), [{ report_date: "2026-11-02", source: "ads_pa", amount: 62885, quantity: null }]);
+  ], "ads_growth", ""), [{ report_date: "2026-11-02", source: "ads_pa", amount: 62885, quantity: null },
+    { report_date: "2026-11-02", source: "ads_products_pa", amount: 0, quantity: null, sales_items: [] }]);
 });
 
 test("광고센터 차트 CSV에 연도가 없으면 조회 시작일에서 이어 붙인다", () => {

@@ -62,7 +62,10 @@ export default async function ProductProfitPage({ searchParams }: Props) {
     const text = [tentative && "잠정", partial && "일부"].filter(Boolean).join("·");
     return text ? ` (${text})` : "";
   };
-  const adLosses = data.products.flatMap((p) => p.options).filter((o) => o.ad.warning === "below" || o.ad.warning === "no_margin").length;
+  const adLossOptions = data.products.flatMap((p) => p.options).filter((o) => o.ad.warning === "below" || o.ad.warning === "no_margin");
+  const adLosses = adLossOptions.filter((o) => !o.ad.partial).length;
+  const adMaybe = adLossOptions.length - adLosses;
+  const conversionOpen = data.products.some((p) => p.options.some((o) => o.ad.conversionOpen));
   const adOnly = data.products.flatMap((p) => p.options).filter((o) => o.ad.adOnly).length;
   const afterAllAds = totals.margin === null || ads.total === null ? null : totals.margin - ads.total;
 
@@ -110,6 +113,10 @@ export default async function ProductProfitPage({ searchParams }: Props) {
         {ads.totalOnlyDays.length > 0 && <p className="panel-note">
           {ads.totalOnlyDays.length}일은 광고비 합계만 있어(간단 CSV) 그날 광고비 전부를 ‘상품 미배분’으로 뒀어요.
           광고센터 상세 보고서(일별)를 <Link href="/daily#daily-upload">일별 장부에서 올리면</Link> 상품별로 나눠요.</p>}
+        {ads.hasOptions && ads.partialDays > 0 && <p className="panel-note">
+          그래서 상품별 광고비·광고 후 마진·광고 손해 표시는 <b>일부 기간 기준</b>이에요(광고비는 적게, 광고 후 마진은 크게 보일 수 있어요).</p>}
+        {conversionOpen && adWindow === "14d" && <p className="panel-note">
+          최근 14일 안의 광고는 14일 전환매출이 아직 쌓이는 중(<b>집계 중</b>)이라 광고 손해 경고에서 뺐어요. 14일이 지나 보고서를 다시 올리면 확정돼요.</p>}
         {ads.overDays.length > 0 && <p className="alert alert-danger">
           {ads.overDays.map((d) => shortDay(d.date)).join(", ")}: 상품별 광고비 합이 그날 광고비보다 {won(ads.overDays.reduce((s, d) => s + d.excess, 0))} 많아요.
           그날 광고 보고서를 다시 올려 주세요(미배분은 0원으로 뒀어요).</p>}
@@ -118,10 +125,11 @@ export default async function ProductProfitPage({ searchParams }: Props) {
         {missingSales && <p className="panel-note">상품별 합계는 <b>일부</b>예요.
           {data.unitemized.noItemDays > 0 && ` 상품별 내역이 없는 날 ${data.unitemized.noItemDays}일(요약 파일만 있음)의 매출 ${won(data.unitemized.revenue)}이 빠져 있어요. Wing 옵션별 판매 파일을 올리면 들어가요.`}
           {data.unitemized.waitingDays > 0 && ` 판매방식 하나의 자료가 아직 없는 날 ${data.unitemized.waitingDays}일이 있어요.`}</p>}
-        {(losses > 0 || lows > 0 || adLosses > 0 || adOnly > 0) && <p className="profit-warn">
+        {(losses > 0 || lows > 0 || adLosses > 0 || adMaybe > 0 || adOnly > 0) && <p className="profit-warn">
           {losses > 0 && <span className="profit-badge loss">적자 옵션 {losses}개</span>}
           {lows > 0 && <span className="profit-badge low">마진율 10% 미만 옵션 {lows}개</span>}
           {adLosses > 0 && <span className="profit-badge loss">광고할수록 손해인 옵션 {adLosses}개</span>}
+          {adMaybe > 0 && <span className="profit-badge low">광고 손해 가능(일부 기간 기준) 옵션 {adMaybe}개</span>}
           {adOnly > 0 && <span className="profit-badge low">판매 없이 광고한 옵션 {adOnly}개</span>}
         </p>}
         {vat === "ex" && <p className="panel-note">부가세 제외는 모든 금액을 1.1로 나눈 어림값이에요.</p>}

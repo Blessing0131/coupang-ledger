@@ -15,6 +15,8 @@ export type SalesDay = {
   advertisingCsvIgnored?: boolean;
   /** 광고센터 상세 보고서의 광고집행 옵션별 광고비(ads_products_pa + ads_products_nca 줄). 나누기는 ad-allocation.ts */
   adItems?: AdProductItem[];
+  /** 그날 매출성장 광고(없으면 신규 구매 고객 확보) 상품별 보고서를 올린 시각. 14일 전환매출이 집계 중인지 볼 때 쓴다 */
+  adSavedAt?: string;
 };
 
 export function mondayCalendarWeeks<T extends { date: string }>(month: string, days: T[]) {
@@ -99,11 +101,13 @@ export function salesMonthDays(month: string, reports: (RawDailyReport | AdProdu
   const [year, monthNumber] = month.split("-").map(Number);
   const length = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const adProducts = new Map<string, AdProductItem[]>();
+  const adSaved = new Map<string, string>();
   const bySourceAndDate = new Map<string, RawDailyReport>();
   for (const report of reports) {
     if (report.source === "ads_products_pa" || report.source === "ads_products_nca") {
       const items = Array.isArray(report.sales_items) ? report.sales_items as AdProductItem[] : [];
       adProducts.set(report.report_date, [...(adProducts.get(report.report_date) ?? []), ...items]);
+      if (report.saved_at && (report.source === "ads_products_pa" || !adSaved.has(report.report_date))) adSaved.set(report.report_date, report.saved_at);
     } else {
       bySourceAndDate.set(report.source + "|" + report.report_date, report as RawDailyReport);
     }
@@ -135,6 +139,7 @@ export function salesMonthDays(month: string, reports: (RawDailyReport | AdProdu
       advertisingSource: detailed !== null ? "ads_detail" : growth ? "ads_growth" : archive ? "ads_archive" : undefined,
       ...(detailed !== null && (growth || archive) && { advertisingCsvIgnored: true }),
       ...(adProducts.has(date) && { adItems: adProducts.get(date) }),
+      ...(adSaved.has(date) && { adSavedAt: adSaved.get(date) }),
     };
   });
 }

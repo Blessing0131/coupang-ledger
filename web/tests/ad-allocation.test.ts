@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adReturn, breakEvenAdReturn, dayAds, periodAds } from "../lib/ad-allocation.ts";
-import type { AdProductItem, AdProductsReport, RawDailyReport } from "../lib/daily-reports.ts";
+import { adReturn, breakEvenAdReturn, conversionWindowOpen, dayAds, periodAds } from "../lib/ad-allocation.ts";
+import { parseDailyReport, roundParts, validReport, type AdProductItem, type AdProductsReport, type RawDailyReport } from "../lib/daily-reports.ts";
 import { dailySales, salesMonthDays, type SalesDay } from "../lib/daily-sales.ts";
 import { PRODUCT_COLUMNS, productSheet } from "../lib/export-format.ts";
 import { marginContext, type MarginData } from "../lib/margin-context.ts";
-import { monthProfit, productProfit, profitDays } from "../lib/profit.ts";
+import { monthProfit, productProfit, productTotals, profitDays } from "../lib/profit.ts";
 import type { CostRule } from "../lib/selling-costs.ts";
 import { addDays, buildDemoSeed } from "../demo/seed.ts";
 
@@ -148,8 +148,13 @@ test("상품별 손익: 광고비는 광고집행 옵션에, 판매 없이 광�
   const cup = products.find((p) => p.sku === "CUP")!;
   assert.deepEqual(cup.options.map((o) => o.vendorItemId).sort(), ["3", "4"]);
   const adOnly = cup.options.find((o) => o.vendorItemId === "4")!;
+  // 판매 없는 광고 옵션: 판매 마진은 모름(null, 대기로 세지 않음), 광고 후 마진 = −광고비
   assert.deepEqual([adOnly.quantity, adOnly.revenue, adOnly.margin, adOnly.advertising, adOnly.ad.afterAds, adOnly.ad.adOnly, adOnly.ad.warning],
-    [0, 0, 0, 2500, -2500, true, "no_sales"]);
+    [0, 0, null, 2500, -2500, true, "no_sales"]);
+  assert.equal(cup.pendingCount, 0);
+  assert.equal(cup.margin, options.find((o) => o.vendorItemId === "3")!.margin); // 광고 옵션은 상품 판매 마진에 0원으로 섞이지 않음
+  // 12/3 은 간단 CSV만 있어 옵션 광고 값은 '일부 기간 기준'
+  assert.deepEqual([tumbler.ad.partial, tumbler.ad.partialDays, tongs.ad.partial], [true, 1, true]);
   assert.equal(cup.advertising, 2500);
   assert.equal(cup.ad.afterAds, cup.margin! - 2500);
   assert.equal(cup.ad.breakEven, 1 / cup.marginRate!);
@@ -215,4 +220,75 @@ test("데모 자료: 상세 광고 보고서 날은 상품별 합 = 그날 광�
   assert.ok(month.some((d) => (d.adItems ?? []).filter((i) => i.vendorItemId === "87412300041").length === 2));
   // 판매 없이 광고만 하는 옵션
   assert.ok(month.some((d) => d.adItems?.some((i) => i.vendorItemId === "87412300013" && i.amount > 0)));
+});
+
+test("판 옵션이 모두 마진 계산 대기인 상품에 판매 없는 광고 옵션이 있어도 판매 마진·광고 후 마진은 계산 대기", () => {
+  // 옵션 5(원가 없음, 대기)와 같은 상품명의 광고만 한 옵션 6
+  const ctx = marginContext({ ...data, rules: [...data.rules, rule("5")] });
+  const list = profitDays([day("2026-12-02", [sale("5", 9000, 1, "집게")], 3000, [{ ...ad("6", 3000), name: "집게, 블랙" }])], {}, ctx,
+    "2026-12-01", "2026-12-02");
+  const products = productProfit(list);
+  assert.equal(products.length, 1);
+  const tongs = products[0];
+  assert.deepEqual(tongs.options.map((o) => o.vendorItemId).sort(), ["5", "6"]);
+  assert.deepEqual([tongs.margin, tongs.ad.afterAds, tongs.advertising, tongs.pendingCount], [null, null, 3000, 1]);
+  assert.notEqual(tongs.ad.warning, "no_margin");
+  assert.equal(productTotals(products).margin, null); // /products '광고비 모두 뺀 마진'도 계산 대기
+  const adOnly = tongs.options.find((o) => o.vendorItemId === "6")!;
+  assert.deepEqual([adOnly.margin, adOnly.ad.afterAds, adOnly.ad.partial], [null, -3000, false]);
+});
+
+test("14일 전환매출이 아직 쌓이는 날(보고서를 광고한 날 + 14일 전에 올림)은 집계 중, 14일 기준 광고 손해 경고에서 뺀다", () => {
+  assert.equal(conversionWindowOpen("2026-12-01", "2026-12-14T23:59:00+09:00"), true);
+  assert.equal(conversionWindowOpen("2026-12-01", "2026-12-15T00:00:00+09:00"), false);
+  assert.equal(conversionWindowOpen("2026-12-01", "2026-12-14T15:00:00Z"), false); // 12/15 00:00 서울
+  assert.equal(conversionWindowOpen("2026-12-01", undefined), false); // 올린 시각을 모르면 판단하지 않음
+  const ctx = marginContext(data);
+  // 텀블러: 마진율 25% → 손익분기 400%. 14일 전환매출 8,000 ÷ 4,000 = 200% < 400%
+  const items = [ad("1", 4000, 4000, 8000)];
+  const at = (savedAt: string) => ({ ...day("2026-12-02", [sale("1", 20000, 1, "텀블러")], 4000, items), adSavedAt: savedAt });
+  const open = productProfit(profitDays([at("2026-12-03T09:00:00+09:00")], {}, ctx, "2026-12-01", "2026-12-02"))[0].options[0];
+  assert.deepEqual([open.adReturn, open.ad.conversionOpen, open.ad.warning], [2, true, null]);
+  const closed = productProfit(profitDays([at("2026-12-20T09:00:00+09:00")], {}, ctx, "2026-12-01", "2026-12-02"))[0].options[0];
+  assert.deepEqual([closed.ad.conversionOpen, closed.ad.warning, closed.ad.partial], [false, "below", false]);
+  // 1일 기준은 집계가 끝났으므로 경고한다(100% < 400%)
+  const oneDay = productProfit(profitDays([at("2026-12-03T09:00:00+09:00")], {}, ctx, "2026-12-01", "2026-12-02"), "revenue", { adWindow: "1d" })[0].options[0];
+  assert.equal(oneDay.ad.warning, "below");
+  // 일별 자료 읽기: 상품별 보고서를 올린 시각을 그날 adSavedAt 으로
+  const rows: (RawDailyReport | AdProductsReport)[] = [
+    { report_date: "2026-12-02", source: "ads_pa", amount: 4000, quantity: null },
+    { report_date: "2026-12-02", source: "ads_products_pa", amount: 4000, quantity: null, sales_items: items, saved_at: "2026-12-03T00:10:00+00:00" },
+  ];
+  assert.equal(salesMonthDays("2026-12", rows)[1].adSavedAt, "2026-12-03T00:10:00+00:00");
+});
+
+test("반올림: 옵션별 광고비는 합이 반올림한 합계와 같게 나누고, 예전 자료의 몇 원 차이는 '넘침'으로 보지 않는다", () => {
+  assert.deepEqual(roundParts([100.5, 100.5]), [101, 100]);
+  assert.deepEqual(roundParts([0.4, 0.4, 0.4]), [1, 0, 0]);
+  assert.deepEqual(roundParts([3, 7]), [3, 7]);
+  const headers = ["날짜", "캠페인 ID", "광고집행 옵션ID", "광고비"];
+  const reports = parseDailyReport([headers, [20261202, 1, "11", "100.5"], [20261202, 1, "12", "100.5"]], "ads_growth", "");
+  const total = reports.find((r) => r.source === "ads_pa")!;
+  const products = reports.find((r) => r.source === "ads_products_pa") as AdProductsReport;
+  assert.equal(total.amount, 201);
+  assert.equal(products.amount, 201);
+  assert.ok(validReport(products, "2026-12-13"));
+  assert.equal(dayAds("2026-12-02", total.amount, products.sales_items).status, "split");
+  // 예전 파서로 저장된 자료: 101 + 101 = 202 > 201 → 반올림 차이(옵션 2개 → 1원까지)
+  const old = dayAds("2026-12-02", 201, [ad("11", 101), ad("12", 101)]);
+  assert.deepEqual([old.status, old.unallocated, old.rounding, old.excess], ["split", 0, 1, 0]);
+  assert.equal(dayAds("2026-12-02", 200, [ad("11", 101), ad("12", 101)]).status, "over");
+});
+
+test("옵션 열이 없는 상세 보고서를 다시 올리면 그날 옵션별 광고비는 빈 목록으로 바뀐다(예전 줄이 남지 않음)", () => {
+  const reports = parseDailyReport([["날짜", "캠페인 ID", "광고비"], [20261202, 1, 5000]], "ads_growth", "");
+  const products = reports.find((r) => r.source === "ads_products_pa") as AdProductsReport;
+  assert.deepEqual([products.amount, products.sales_items], [0, []]);
+  assert.ok(validReport(products, "2026-12-13"));
+  // 같은 저장 이름(ads_products_pa)이라 저장할 때 예전 줄을 덮어쓴다 → 그날은 전부 미배분
+  const days = salesMonthDays("2026-12", reports);
+  const split = dayAds("2026-12-02", dailySales(days[1]).advertising, days[1].adItems ?? []);
+  assert.deepEqual([split.status, split.unallocated], ["total_only", 5000]);
+  const nca = parseDailyReport([["날짜", "캠페인 ID", "집행 광고비"], [20261202, 1, 700]], "ads_growth", "");
+  assert.deepEqual(nca.find((r) => r.source === "ads_products_nca")?.amount, 0);
 });
