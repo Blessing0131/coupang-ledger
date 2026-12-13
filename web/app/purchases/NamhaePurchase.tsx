@@ -21,11 +21,14 @@ export default function NamhaePurchase({ orders, products, links, today }: {
   const [sheet, setSheet] = useState<NamhaeSheetResult | null>(null);
   const [sheetOrder, setSheetOrder] = useState("");
   const [reading, setReading] = useState(false);
-  const order = orders.find((o) => o.orderNo === orderNo);
+  // 저장하면 화면이 새로 그려져 그 주문이 목록에서 빠진다. 저장 결과는 여기 남겨 보여 준다.
+  const [saved, setSaved] = useState<string | null>(null);
+  const order = orders.find((o) => o.orderNo === orderNo) ?? orders[0];
 
   async function readExcel(event: FormEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     setSheet(null);
+    setSaved(null);
     if (!file) return;
     if (!/\.xlsx$/i.test(file.name) || file.size > 10_000_000) {
       setSheet({ ok: false, message: "10MB 이하의 엑셀(.xlsx) 파일을 골라 주세요. 예전 .xls 파일은 엑셀에서 '다른 이름으로 저장 → .xlsx'로 바꿔 주세요.", headers: [] });
@@ -60,10 +63,11 @@ export default function NamhaePurchase({ orders, products, links, today }: {
       <label><input type="radio" name="namhae-mode" checked={mode === "excel"} onChange={() => setMode("excel")} /> 남해운송 엑셀에서</label>
     </fieldset>
 
+    {saved && <p className="form-ok namhae-saved" role="status">{saved}</p>}
     {mode === "order" && (orders.length === 0
       ? <p className="panel-note">매입으로 만들 남해운송 주문이 없어요. PC 프로그램 설정 → 남해운송에 주문번호를 넣으면 여기에 나와요.</p>
       : <StockField label="남해운송 주문">
-        <select value={orderNo} onChange={(e) => setOrderNo(e.target.value)}>
+        <select value={order?.orderNo ?? ""} onChange={(e) => { setOrderNo(e.target.value); setSaved(null); }}>
           {orders.map((o) => <option key={o.orderNo} value={o.orderNo}>{o.orderNo} · {o.status || "상태 없음"} · 상품 {o.lines.length}개</option>)}
         </select>
       </StockField>)}
@@ -85,20 +89,22 @@ export default function NamhaePurchase({ orders, products, links, today }: {
           </select>
         </StockField>}
         {sheetOrder && !orders.some((o) => o.orderNo === sheetOrder) && <p className="panel-note">
-          주문번호 {sheetOrder}는 PC 프로그램이 가져온 주문이 아니거나 이미 매입으로 만들었어요. 매입은 주문 연결 없이 만들어요.</p>}
+          주문번호 {sheetOrder}: PC 프로그램이 가져온 주문이 아니거나 이미 매입으로 만든 주문이라 주문 연결 없이 매입을 만들어요.</p>}
       </div>}
     </div>}
 
     {draft && (draft.lines.length
       ? <DraftForm key={`${draft.source}:${draft.orderNo}:${draft.lines.length}:${draft.lines[0]?.key}`} draft={draft}
-        products={products} links={links} today={today} />
+        products={products} links={links} today={today} onSaved={(message) => { setSaved(message); setSheet(null); }} />
       : <p className="panel-note">이 자료에는 상품 줄이 없어요.</p>)}
   </div>;
 }
 
 type LineState = { use: boolean; sku: string; link: boolean; qty: string; cny: string };
 
-function DraftForm({ draft, products, links, today }: { draft: Draft; products: StockProduct[]; links: Record<string, string>; today: string }) {
+function DraftForm({ draft, products, links, today, onSaved }: {
+  draft: Draft; products: StockProduct[]; links: Record<string, string>; today: string; onSaved: (message: string) => void;
+}) {
   const requestId = useRef<string | null>(null);
   const [lines, setLines] = useState<LineState[]>(() => draft.lines.map((l) => ({
     use: true, sku: links[l.key] ?? "", link: !links[l.key], qty: l.quantity === null ? "" : String(l.quantity), cny: l.unitCny ?? "",
@@ -110,7 +116,10 @@ function DraftForm({ draft, products, links, today }: { draft: Draft; products: 
       requestId.current ??= crypto.randomUUID();
       form.set("request_id", requestId.current);
       const result = await createNamhaePurchase(previous, form);
-      if (result?.ok) requestId.current = null;
+      if (result?.ok) {
+        requestId.current = null;
+        onSaved(result.message);
+      }
       return result;
     } catch {
       return { ok: false, message: "응답을 받지 못했어요. 같은 내용으로 다시 눌러 주세요." };

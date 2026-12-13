@@ -77,7 +77,7 @@ export async function createNamhaePurchase(_prev: FormState, form: FormData): Pr
   const fromNamhae = provenance.filter((p) => p.quantity_from !== "typed" || p.price_from !== "typed").length;
   return {
     ok: true,
-    message: `매입을 만들었어요(상품 ${used.length}줄, 재고 '주문 완료'에 들어감${fromNamhae ? ` · 남해운송 자료로 채운 줄 ${fromNamhae}개` : ""}). ${notes.join(" ")}`.trim(),
+    message: `매입을 만들었어요(상품 ${used.length}줄, 재고 '주문 완료'에 들어감${fromNamhae ? ` · 남해운송 자료·엑셀로 채운 줄 ${fromNamhae}개` : ""}). ${notes.join(" ")}`.trim(),
   };
 }
 

@@ -37,7 +37,7 @@ export async function applyNamhaeMove(_prev: FormState, form: FormData): Promise
     }
   }
   revalidatePath("/", "layout");
-  return { ok: true, message: `${LOCATION_NAMES[from]} → ${LOCATION_NAMES[to]}로 ${qty}개를 옮겼어요.` };
+  return { ok: true, message: `${LOCATION_NAMES[from]} → ${LOCATION_NAMES[to]}, ${qty}개를 옮겼어요.` };
 }
 
 /** 남해운송 상태 → 재고 위치 규칙 저장(사용자가 고치면 '추정' 표시가 사라진다). 위치를 비우면 옮기기 제안을 하지 않는다. */

@@ -121,7 +121,7 @@ export function moveSuggestions(input: MoveInput): MoveSuggestion[] {
     if (!purchase.namhae_order_no) continue;
     const orderItems = input.items.filter((i) => i.order_no === purchase.namhae_order_no);
     if (!orderItems.length) continue;
-    for (const lot of input.lots.filter((l) => l.purchase_id === purchase.id)) {
+    for (const lot of input.lots.filter((l) => l.purchase_id === purchase.id).sort((a, b) => Number(a.line_no) - Number(b.line_no))) {
       const line = input.lines.find((l) => l.purchase_id === purchase.id && l.line_no === lot.line_no && l.pro_no);
       const matchedBy = line ? "purchase_line" as const : "product_link" as const;
       const matched = line ? orderItems.filter((i) => i.pro_no === line.pro_no)
