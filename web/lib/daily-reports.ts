@@ -11,10 +11,14 @@ export type AdProductItem = {
   vendorItemId: string; name: string; amount: number; quantity: null;
   conversionRevenue1d: number | null; conversionRevenue14d: number | null; clicks: number | null; impressions: number | null;
 };
+/** 광고센터 상세 보고서 종류별 저장 이름: 매출성장 광고(PA), 신규 구매 고객 확보 광고(NCA). 서로 덮어쓰지 않게 따로 둔다. */
+export type AdReportKind = "pa" | "nca";
+export type AdTotalSource = "ads_pa" | "ads_nca";
+export type AdProductsSource = "ads_products_pa" | "ads_products_nca";
 export type DailyOrderPreviews = Record<string, Partial<Record<OrderChannel, ReportSaleItem[]>>>;
 export type RawDailyReport = {
   report_date: string;
-  source: DailyReportSource;
+  source: DailyReportSource | AdTotalSource;
   amount: number;
   quantity: number | null;
   sales_items?: ReportSaleItem[] | null;
@@ -22,7 +26,7 @@ export type RawDailyReport = {
 };
 export type AdProductsReport = {
   report_date: string;
-  source: "ads_products";
+  source: AdProductsSource;
   amount: number;
   quantity: null;
   sales_items: AdProductItem[];
@@ -32,7 +36,7 @@ export type ParsedDailyReport = RawDailyReport | AdProductsReport;
 
 type Cell = string | number | boolean | Date | null | undefined;
 
-function isProductReport(source: DailyReportSource): source is ProductReportSource {
+function isProductReport(source: string): source is ProductReportSource {
   return source === "wing_products" || source === "wing_seller" || source === "wing_growth";
 }
 
@@ -63,13 +67,13 @@ function validAdProducts(row: AdProductsReport) {
 
 export function validReport(row: ParsedDailyReport, today: string) {
   if (!row || !reportDate(row.report_date) || row.report_date > today) return false;
-  if (row.source === "ads_products") return validAdProducts(row);
+  if (isAdProductsReport(row)) return validAdProducts(row);
   if (row.source === "ads_archive_month") {
     return row.report_date.endsWith("-01") && row.amount >= 0 && validMonthlyAmount(row.amount)
       && row.quantity === null && row.sales_items == null;
   }
   if (!Number.isSafeInteger(row.amount)) return false;
-  if (row.source === "ads_growth" || row.source === "ads_archive") {
+  if (row.source === "ads_growth" || row.source === "ads_archive" || row.source === "ads_pa" || row.source === "ads_nca") {
     return row.amount >= 0 && row.quantity === null && row.sales_items == null;
   }
   if (row.source === "wing_summary") return validQuantity(row.quantity) && row.sales_items == null;
@@ -127,8 +131,11 @@ function looseNumber(value: Cell) {
 }
 
 /**
- * 파일 이름 속 날짜(YYYYMMDD 또는 YYYY-MM-DD). 앞뒤가 다른 숫자에 붙어 있으면(다운로드 시각 같은 긴 숫자) 날짜로 보지 않는다.
- * 같은 날짜가 두 번 나오면 하나로 센다.
+ * 파일 이름 속 날짜(YYYYMMDD 또는 YYYY-MM-DD). 보수적으로 찾는다.
+ * - 앞뒤가 다른 숫자에 붙어 있으면(20261213153000 같은 다운로드 시각) 날짜로 보지 않는다.
+ * - 날짜 뒤의 시각("2026-12-01T10-20-30", "_153000")이나 중복 다운로드 표시("(1)")는 무시하고 날짜 부분만 쓴다.
+ * - 같은 날짜가 두 번 나오면 하나로 센다. 서로 다른 날짜가 여럿이면 쓰지 않는다(businessDay가 거부).
+ * 다운로드한 날짜가 붙은 파일 이름이면 틀린 날짜일 수 있으므로, 저장 메시지에 쓴 날짜를 보여 준다(usedFileNameDay).
  */
 export function fileNameDays(name: string) {
   const days = new Set<string>();
@@ -163,12 +170,8 @@ function parseWingProducts(rows: Cell[][], headings: string[], businessDate: str
   }
   const days = new Map<string, Map<string, ReportSaleItem>>();
   if (dateCol < 0) days.set(businessDate, new Map());
-  const optional = (row: Cell[], column: number, line: number, label: string) => {
-    if (column < 0 || clean(row[column]) === "") return undefined;
-    const value = wholeNumber(row[column]);
-    if (value === null) throw new Error(`${line}번째 줄의 ${label}을 확인해 주세요.`);
-    return value;
-  };
+  // 보관만 하는 칸(총 매출·취소)은 숫자가 아니면("-", 빈칸 등) 없는 것으로 보고 파일을 거부하지 않는다.
+  const optional = (row: Cell[], column: number) => (column < 0 ? undefined : wholeNumber(row[column]) ?? undefined);
   for (const [index, row] of rows.slice(1).entries()) {
     const rawId = clean(row[idCol]);
     if (!rawId || /^(합계|총계|전체합계|total)$/i.test(rawId.replace(/\s/g, ""))) continue;
@@ -179,11 +182,11 @@ function parseWingProducts(rows: Cell[][], headings: string[], businessDate: str
     if (!id || !reportDate(date) || amount === null || quantity === null) {
       throw new Error(`${index + 2}번째 줄의 날짜, 옵션 ID, 매출(원), 판매량을 확인해 주세요.`);
     }
-    const grossAmount = optional(row, grossCol, index + 2, "총 매출(원)");
-    const cancelAmount = optional(row, cancelAmountCol, index + 2, "총 취소 금액");
-    const cancelQuantity = optional(row, cancelQuantityCol, index + 2, "총 취소된 상품수");
+    const grossAmount = optional(row, grossCol);
+    const cancelAmount = optional(row, cancelAmountCol);
+    const cancelQuantity = optional(row, cancelQuantityCol);
     const items = days.get(date) ?? new Map();
-    const rawChannel = clean(row[channelCol]);
+    const rawChannel = clean(row[channelCol]).replace(/\s/g, "");
     const channel: OrderChannel | undefined = rawChannel.includes("로켓그로스") ? "growth"
       : rawChannel.includes("판매자배송") ? "seller" : undefined;
     if (scope && channelCol >= 0 && channel !== scope) {
@@ -239,15 +242,19 @@ const detailedAdHeader = (row: Cell[]) => {
 };
 
 /**
- * 광고센터 상세 보고서 → (a) 날짜별 광고비 합계(ads_growth), (b) 날짜·광고집행 옵션별 광고비(ads_products).
+ * 광고센터 상세 보고서 → (a) 날짜별 광고비 합계, (b) 날짜·광고집행 옵션별 광고비.
  * 광고비는 전환이 난 옵션이 아니라 광고를 집행한 옵션(광고집행 옵션ID)에 붙인다.
- * 매출성장 광고는 '광고비', 신규 구매 고객 확보 광고는 '집행 광고비' 열을 쓴다.
+ * 매출성장 광고(PA)는 '광고비' 열 → ads_pa / ads_products_pa,
+ * 신규 구매 고객 확보 광고(NCA)는 '집행 광고비' 열 → ads_nca / ads_products_nca.
+ * 두 보고서는 저장 이름이 달라 같은 날을 올려도 서로 덮어쓰지 않고, 그날 광고비는 둘을 더한다.
  */
 function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDailyReport[] {
   const headings = rows[headerRow].map(header);
   const col = (...names: string[]) => headings.findIndex((c) => names.includes(c));
   const dateCol = col("날짜", "일자");
-  const amountCol = col("광고비", "집행광고비", "집행광고비원");
+  const paCol = col("광고비");
+  const kind: AdReportKind = paCol >= 0 ? "pa" : "nca";
+  const amountCol = paCol >= 0 ? paCol : col("집행광고비", "집행광고비원");
   const optionCol = col("광고집행옵션id");
   const nameCol = col("광고집행상품명");
   const revenue1dCol = col("총전환매출액1일");
@@ -302,13 +309,57 @@ function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDail
   }
   if (totals.size < 1 || totals.size > 3660) throw new Error("일별 광고비 자료가 없거나 10년 범위를 넘습니다.");
   const reports: ParsedDailyReport[] = [...totals].map(([report_date, amount]) => (
-    { report_date, source: "ads_growth", amount: Math.round(amount), quantity: null }));
+    { report_date, source: `ads_${kind}`, amount: Math.round(amount), quantity: null }));
   for (const [report_date, items] of products) {
     const sales_items = [...items.values()].map((item) => ({ ...item, amount: Math.round(item.amount) }));
-    reports.push({ report_date, source: "ads_products", quantity: null, sales_items,
+    reports.push({ report_date, source: `ads_products_${kind}`, quantity: null, sales_items,
       amount: sales_items.reduce((sum, item) => sum + item.amount, 0) });
   }
   return reports;
+}
+
+/**
+ * 서버로 나눠 보낼 묶음. 한 묶음의 JSON 크기가 maxBytes(기본 1.5MB)를 넘지 않게 줄 단위로 나눈다.
+ * (next.config.ts의 서버 액션 본문 한도 8MB보다 넉넉히 작게)
+ */
+export function reportChunks<T>(rows: T[], maxBytes = 1_500_000): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const bytes = new TextEncoder().encode(JSON.stringify(row)).length;
+    if (current.length && size + bytes > maxBytes) {
+      chunks.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(row);
+    size += bytes;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+export function isAdProductsReport(row: ParsedDailyReport): row is AdProductsReport {
+  return row.source === "ads_products_pa" || row.source === "ads_products_nca";
+}
+
+/** 저장을 마친 뒤 보여 줄 문장. dayLabel은 화면의 날짜 표기 함수(이 파일은 다른 파일을 가져오지 않음). */
+export function savedReportMessage(rows: ParsedDailyReport[], dayLabel: (day: string) => string, fileNameDay?: string | null) {
+  const unit = rows.every((row) => row.source === "ads_archive_month") ? "개월" : "일";
+  const days = [...new Set(rows.map((row) => row.report_date))].sort();
+  const products = rows.some(isAdProductsReport) ? " 광고 상품별 광고비도 함께 저장했습니다." : "";
+  const fromName = fileNameDay ? `파일 이름의 날짜 ${fileNameDay}로 저장했어요. 날짜가 틀리면 조회일을 넣고 다시 올려 주세요. ` : "";
+  if (days.length === 1 && unit === "일") return `${fromName}${dayLabel(days[0])} 자료를 저장했습니다.${products}`;
+  return `${fromName}${days.length.toLocaleString("ko-KR")}${unit}의 자료를 저장했습니다.${products}`;
+}
+
+/** 저장할 때 파일 이름의 날짜를 썼다면 그 날짜(화면 메시지용). 조회일을 넣었거나 파일에 날짜 열이 있으면 null. */
+export function usedFileNameDay(rows: Cell[][], source: DailyReportSource, rangeStart: string, fileName: string) {
+  if (!isProductReport(source) || reportDate(rangeStart)) return null;
+  if ((rows[0] ?? []).map(header).some((c) => ["날짜", "일자", "date"].includes(c))) return null;
+  const days = fileNameDays(fileName);
+  return days.length === 1 ? days[0] : null;
 }
 
 /** 파일에 날짜가 없을 때 쓸 날짜: 입력한 조회일 → 파일 이름의 날짜 순. */

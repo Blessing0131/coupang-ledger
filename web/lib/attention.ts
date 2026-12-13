@@ -50,7 +50,8 @@ export type AttentionInput = {
 
 const LOOKBACK_DAYS = 14;
 const WING_SOURCES = new Set(["wing_products", "wing_seller", "wing_growth", "wing_summary"]);
-const AD_SOURCES = new Set(["ads_growth", "ads_archive"]);
+// 광고비 자료: 예전 화면 CSV, 엑셀 보관값, 광고센터 일별 보고서(매출성장 PA·신규 구매 고객 확보 NCA) 중 하나라도 있으면 있음.
+const AD_SOURCES = new Set(["ads_growth", "ads_archive", "ads_pa", "ads_nca"]);
 
 function addDays(day: string, delta: number) {
   return new Date(Date.parse(day + "T00:00:00Z") + delta * 86_400_000).toISOString().slice(0, 10);

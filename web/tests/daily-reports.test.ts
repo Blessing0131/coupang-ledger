@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { delimitedReport, fileNameDays, parseDailyReport, validReport, type AdProductsReport, type ParsedDailyReport, type RawDailyReport } from "../lib/daily-reports.ts";
+import { delimitedReport, fileNameDays, isAdProductsReport, parseDailyReport, reportChunks, savedReportMessage, usedFileNameDay, validReport,
+  type ParsedDailyReport, type RawDailyReport } from "../lib/daily-reports.ts";
 import { readSheets, xlsxBuffer } from "./fixtures/xlsx.ts";
 import { dailySales, salesMonthDays, salesPeriod } from "../lib/daily-sales.ts";
 import { dailyOrderPreviews } from "../lib/ledger-core.ts";
@@ -31,7 +32,7 @@ test("광고비는 매출성장 화면의 집행 광고비를 그대로 사용�
   // 캠페인 ID가 있는 상세 보고서도 받는다(옵션 열이 없으면 날짜별 합계만).
   assert.deepEqual(parseDailyReport([
     ["날짜", "캠페인 ID", "광고비"], [20261102, 1, 61885], [20261102, 2, "1,000"],
-  ], "ads_growth", ""), [{ report_date: "2026-11-02", source: "ads_growth", amount: 62885, quantity: null }]);
+  ], "ads_growth", ""), [{ report_date: "2026-11-02", source: "ads_pa", amount: 62885, quantity: null }]);
 });
 
 test("광고센터 차트 CSV에 연도가 없으면 조회 시작일에서 이어 붙인다", () => {
@@ -223,12 +224,14 @@ test("매출성장 광고 일별 보고서: 날짜별 광고비 합계와 광고
   ] }]);
   const [{ data }] = await readSheets(buffer);
   const reports = parseDailyReport(data, "ads_growth", "");
-  const totals = reports.filter((r) => r.source === "ads_growth");
+  const totals = reports.filter((r) => r.source === "ads_pa");
   assert.deepEqual(totals, [
-    { report_date: "2026-12-01", source: "ads_growth", amount: 22000, quantity: null },
-    { report_date: "2026-12-02", source: "ads_growth", amount: 700, quantity: null },
+    { report_date: "2026-12-01", source: "ads_pa", amount: 22000, quantity: null },
+    { report_date: "2026-12-02", source: "ads_pa", amount: 700, quantity: null },
   ]);
-  const products = reports.filter((r): r is AdProductsReport => r.source === "ads_products");
+  assert.equal(reports.length, 4);
+  const products = reports.filter(isAdProductsReport);
+  assert.ok(products.every((r) => r.source === "ads_products_pa"));
   assert.deepEqual(products.map((r) => [r.report_date, r.amount]), [["2026-12-01", 22000], ["2026-12-02", 650]]);
   // 두 캠페인에서 같은 옵션을 같은 날 광고하면 더한다. 전환 옵션이 달라도 광고집행 옵션에 붙인다.
   assert.deepEqual(products[0].sales_items, [{ vendorItemId: "93000000001", name: "여성 티셔츠", amount: 22000, quantity: null,
@@ -247,8 +250,9 @@ test("신규 구매 고객 확보 보고서(집행 광고비, '광고집행 옵�
     ["200000001.0", 2, "영상", "93000000001", "비검색 영역", 500, 5, 300, 1, 2, 20261203],
   ];
   const reports = parseDailyReport(nca, "ads_growth", "");
-  assert.deepEqual(reports.find((r) => r.source === "ads_growth"), { report_date: "2026-12-03", source: "ads_growth", amount: 1500, quantity: null });
-  const [item] = (reports.find((r) => r.source === "ads_products") as AdProductsReport).sales_items;
+  assert.deepEqual(reports.find((r) => r.source === "ads_nca"), { report_date: "2026-12-03", source: "ads_nca", amount: 1500, quantity: null });
+  const [item] = reports.filter(isAdProductsReport)[0].sales_items;
+  assert.equal(reports.filter(isAdProductsReport)[0].source, "ads_products_nca");
   assert.deepEqual(item, { vendorItemId: "93000000001", name: "", amount: 1500, quantity: null,
     conversionRevenue1d: null, conversionRevenue14d: null, clicks: 15, impressions: 1500 });
   // 날짜 열이 없는 기간 합계 보고서는 일별 보고서를 요청한다.
@@ -277,8 +281,8 @@ test("daily_reports_ads_products.sql: 다시 실행해도 안전하고, 상품�
   [row.report_date, row.source, row.amount, row.quantity, row.sales_items ? JSON.stringify(row.sales_items) : null]);
   for (const row of [...reports, ...reports]) await save(row);
   const saved = await db.query<{ source: string; amount: string }>("select source, amount from daily_reports order by source");
-  assert.deepEqual(saved.rows.map((r) => [r.source, Number(r.amount)]), [["ads_growth", 1250], ["ads_products", 1250]]);
-  const products = reports.find((r) => r.source === "ads_products")!;
+  assert.deepEqual(saved.rows.map((r) => [r.source, Number(r.amount)]), [["ads_pa", 1250], ["ads_products_pa", 1250]]);
+  const products = reports.filter(isAdProductsReport)[0];
   await assert.rejects(save({ ...products, amount: 999 }), /check constraint/);
   await assert.rejects(save({ ...products, quantity: 1 } as unknown as ParsedDailyReport), /check constraint/);
   // 기존 종류는 그대로 저장된다.
@@ -288,4 +292,115 @@ test("daily_reports_ads_products.sql: 다시 실행해도 안전하고, 상품�
   assert.equal((await db.query("select * from daily_reports")).rows.length, 0);
   await db.exec("reset role; set role anon");
   await assert.rejects(db.query("select * from daily_reports"), /permission denied/);
+});
+
+// ---- 리뷰 후 고친 점(회귀 테스트) ----
+
+const NCA_HEADERS = ["캠페인 ID", "광고집행 옵션 ID", "노출수", "클릭수", "집행 광고비", "날짜"];
+
+test("같은 날 매출성장(PA)과 신규 구매 고객 확보(NCA) 보고서를 둘 다 올리면 광고비를 더하고, 화면 CSV는 더하지 않는다", async (t) => {
+  const pa = parseDailyReport([AD_HEADERS, adRow(20261201, 1, 93000000001, 1, 10, 1, 1000, 0, 0)], "ads_growth", "");
+  const nca = parseDailyReport([NCA_HEADERS, [2, 93000000001, 10, 1, 500, 20261201]], "ads_growth", "");
+  const csv = parseDailyReport([["날짜", "집행 광고비 (원)"], ["2026-12-01", 9999], ["2026-12-02", 300]], "ads_growth", "");
+  assert.deepEqual(new Set([...pa, ...nca].map((r) => r.source)).size, 4);
+  // 서버에 저장하는 키(날짜, 종류)가 겹치지 않는다.
+  const all = [...pa, ...nca, ...csv];
+  assert.equal(new Set(all.map((r) => `${r.report_date}|${r.source}`)).size, all.length);
+
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create schema auth; grant usage on schema auth to authenticated, anon;
+    create function auth.uid() returns uuid language sql as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;`);
+  await db.exec(readFileSync(new URL("../../supabase/daily_reports.sql", import.meta.url), "utf8"));
+  await db.exec("set role authenticated");
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", ["12345678-1234-1234-1234-123456789abc"]);
+  for (const row of all) {
+    await db.query(`insert into daily_reports (report_date, source, amount, quantity, sales_items) values ($1, $2, $3, $4, $5)
+      on conflict (owner_id, report_date, source) do update set amount = excluded.amount`,
+    [row.report_date, row.source, row.amount, row.quantity, row.sales_items ? JSON.stringify(row.sales_items) : null]);
+  }
+  const { rows } = await db.query<RawDailyReport>("select report_date::text, source, amount, quantity, sales_items from daily_reports");
+  const days = salesMonthDays("2026-12", rows);
+  assert.equal(days[0].advertisingSpend, 1500);
+  assert.equal(days[0].advertisingSource, "ads_detail");
+  assert.equal(days[0].advertisingCsvIgnored, true);
+  // 상세 보고서가 없는 날은 화면 CSV 값을 쓴다.
+  assert.deepEqual([days[1].advertisingSpend, days[1].advertisingSource, days[1].advertisingCsvIgnored], [300, "ads_growth", undefined]);
+});
+
+test("daily_reports SQL 세 파일은 어떤 순서로 다시 실행해도 같은 규칙을 남기고, 저장된 줄이 있어도 깨지지 않는다", async (t) => {
+  const read = (name: string) => readFileSync(new URL(`../../supabase/${name}.sql`, import.meta.url), "utf8");
+  const common = (text: string) => text.slice(text.indexOf("-- [공통 시작]"), text.indexOf("-- [공통 끝]"));
+  const files = ["daily_reports", "daily_reports_order_sources", "daily_reports_ads_products"];
+  assert.ok(common(read(files[0])).length > 100);
+  for (const name of files.slice(1)) assert.equal(common(read(name)), common(read(files[0])), name);
+
+  const orders = [
+    ["daily_reports", "daily_reports_ads_products", "daily_reports_order_sources", "daily_reports", "daily_reports_ads_products"],
+    ["daily_reports", "daily_reports_order_sources", "daily_reports_ads_products", "daily_reports_order_sources"],
+  ];
+  for (const order of orders) {
+    const db = new PGlite();
+    t.after(() => db.close());
+    await db.exec(`create role anon; create role authenticated; create schema auth; grant usage on schema auth to authenticated, anon;
+      create function auth.uid() returns uuid language sql as
+        $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;`);
+    const reports = [
+      ...parseDailyReport([AD_HEADERS, adRow(20261201, 1, 93000000001, 1, 10, 1, 1000, 0, 0)], "ads_growth", ""),
+      ...parseDailyReport([NCA_HEADERS, [2, 93000000001, 10, 1, 500, 20261201]], "ads_growth", ""),
+      ...parseDailyReport([["옵션 ID", "매출(원)", "판매량"], ["1", 100, 1]], "wing_seller", "2026-12-01"),
+    ];
+    for (const [index, name] of order.entries()) {
+      await db.exec(read(name));
+      if (index === 1) {
+        // 줄이 있는 상태에서 나머지 파일을 다시 실행한다.
+        await db.exec("set role authenticated");
+        await db.query("select set_config('request.jwt.claim.sub', $1, false)", ["12345678-1234-1234-1234-123456789abc"]);
+        for (const row of reports) {
+          await db.query("insert into daily_reports (report_date, source, amount, quantity, sales_items) values ($1, $2, $3, $4, $5)",
+            [row.report_date, row.source, row.amount, row.quantity, row.sales_items ? JSON.stringify(row.sales_items) : null]);
+        }
+        await db.exec("reset role");
+      }
+    }
+    assert.equal((await db.query("select * from daily_reports")).rows.length, reports.length, order.join(" → "));
+    await assert.rejects(db.query(`insert into daily_reports (owner_id, report_date, source, amount, quantity, sales_items)
+      values ('12345678-1234-1234-1234-123456789abc', '2026-12-02', 'ads_products_nca', 5, null, '[{"amount": 4}]')`), /check constraint/);
+  }
+});
+
+test("Wing 보관용 칸의 '-'는 파일을 거부하지 않고, '판매자 배송'처럼 띄어 써도 판매방식을 알아본다", () => {
+  const [report] = parseDailyReport([WING_HEADERS,
+    ["1", "흰색", 1, "생활", "판매자 배송", 1000, 1, 1, 0, 0, 0, "0%", 0, "-", "-", "-", " - ", 0],
+    ["2", "검정", 1, "생활", "로켓 그로스", 2000, 1, 2, 0, 0, 0, "0%", 0, "2,000", 2, "없음", 0, 0]], "wing_products", "2026-12-01");
+  assert.deepEqual(report.sales_items!.map((i) => [i.channel, i.grossAmount, i.cancelAmount, i.cancelQuantity]),
+    [["seller", undefined, undefined, undefined], ["growth", 2000, undefined, 0]]);
+  assert.equal(parseDailyReport([WING_HEADERS, ["1", "흰색", 1, "생활", "판매자 배송", 1000, 1, 1]], "wing_seller", "2026-12-01")[0].amount, 1000);
+  assert.equal(validReport(report, "2026-12-13"), true);
+});
+
+test("파일 이름의 날짜를 쓰면 저장 메시지에 그 날짜를 보여 주고, 시각·중복 표시는 날짜로 보지 않는다", () => {
+  assert.deepEqual(fileNameDays("SELLER_2026-12-01T10-20-30.xlsx"), ["2026-12-01"]);
+  assert.deepEqual(fileNameDays("SELLER_20261213(1).xlsx"), ["2026-12-13"]);
+  assert.deepEqual(fileNameDays("SELLER_20261213_153000.xlsx"), ["2026-12-13"]);
+  const rows = [WING_HEADERS, ["1", "흰색", 1, "생활", "판매자배송", 1000, 1, 1]];
+  const name = "SELLER_INSIGHTS_20261201.xlsx";
+  assert.equal(usedFileNameDay(rows, "wing_products", "", name), "2026-12-01");
+  assert.equal(usedFileNameDay(rows, "wing_products", "2026-12-02", name), null);
+  assert.equal(usedFileNameDay([["날짜", ...WING_HEADERS]], "wing_products", "", name), null);
+  assert.equal(usedFileNameDay(rows, "ads_growth", "", name), null);
+  const reports = parseDailyReport(rows, "wing_products", "", name);
+  assert.match(savedReportMessage(reports, (d) => d, usedFileNameDay(rows, "wing_products", "", name)),
+    /^파일 이름의 날짜 2026-12-01로 저장했어요\..*2026-12-01 자료를 저장했습니다\.$/);
+  assert.equal(savedReportMessage(reports, (d) => d), "2026-12-01 자료를 저장했습니다.");
+});
+
+test("큰 광고 보고서는 서버 한도 안의 묶음으로 나눠 보낸다", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ report_date: `2026-12-${String(i + 1).padStart(2, "0")}`, pad: "x".repeat(300) }));
+  const chunks = reportChunks(rows, 1000);
+  assert.ok(chunks.length > 1);
+  assert.deepEqual(chunks.flat(), rows);
+  assert.ok(chunks.every((chunk) => new TextEncoder().encode(JSON.stringify(chunk)).length < 1100));
+  assert.equal(reportChunks(rows).length, 1);
 });

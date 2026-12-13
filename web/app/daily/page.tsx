@@ -20,7 +20,7 @@ async function loadDailyReports(month: string, through: string): Promise<RawDail
   const [year, monthNumber] = month.split("-").map(Number);
   const nextMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10);
   const { data, error } = await db.from("daily_reports").select("report_date,source,amount,quantity,sales_items,saved_at")
-    .in("source", ["wing_products", "wing_seller", "wing_growth", "wing_summary", "ads_growth", "ads_archive"])
+    .in("source", ["wing_products", "wing_seller", "wing_growth", "wing_summary", "ads_growth", "ads_archive", "ads_pa", "ads_nca"])
     .gte("report_date", month + "-01").lt("report_date", nextMonth).lte("report_date", through)
     .order("report_date").order("source");
   if (missingRelation(error)) return null;
@@ -76,12 +76,14 @@ export default async function DailyPage({ searchParams }: Props) {
           <dl className="daily-metrics sales-day-metrics">
             <div><dt>{selectedSales.tentative ? "매출·주문금액 (잠정)" : "Wing 순매출"}</dt>
               <dd>{selectedSales.revenue === null ? "매출 자료 없음" : won(selectedSales.revenue)}</dd></div>
-            <div><dt>{selectedDay.advertisingSource === "ads_archive" ? "집행 광고비 (엑셀 보관값)" : "집행 광고비"}</dt>
+            <div><dt>{selectedDay.advertisingSource === "ads_archive" ? "집행 광고비 (엑셀 보관값)"
+              : selectedDay.advertisingSource === "ads_detail" ? "집행 광고비 (광고 보고서)" : "집행 광고비"}</dt>
               <dd>{selectedSales.advertising === null ? "광고비 자료 없음" : won(selectedSales.advertising)}</dd></div>
             <div><dt>광고비 차감액{selectedSales.tentative && " (잠정)"}</dt><dd className={(selectedSales.afterAdvertising ?? 0) < 0 ? "loss" : undefined}>
               {selectedSales.afterAdvertising === null ? "계산 대기" : won(selectedSales.afterAdvertising)}
             </dd></div>
           </dl>
+          {selectedDay.advertisingCsvIgnored && <p className="panel-note">이 날은 광고센터 일별 광고 보고서 값을 썼어요. 같은 날 올린 화면 CSV 광고비는 더하지 않았어요.</p>}
           {selectedSales.tentative && <p className="panel-note">‘주문 기준 잠정’은 수집된 주문입니다. Wing 파일을 올리면 해당 판매방식의 금액과 수량이 Wing 기준으로 바뀝니다.</p>}
           {selectedSales.waiting.length > 0 && <p className="panel-note">{selectedSales.waiting.map((channel) => channelNames[channel]).join(" · ")} 자료 대기.
             {selectedSales.waiting.includes("growth") && " 로켓그로스 주문은 출고 뒤에 조회됩니다."}</p>}

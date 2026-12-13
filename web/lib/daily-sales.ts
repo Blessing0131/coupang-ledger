@@ -9,7 +9,10 @@ export type SalesDay = {
   wingByChannel?: Partial<Record<OrderChannel, RawDailyReport>>;
   wingSource?: "wing_products" | "wing_summary";
   advertisingSpend: number | null;
-  advertisingSource?: "ads_growth" | "ads_archive";
+  /** ads_detail: 광고센터 일별 상세 보고서(매출성장 ads_pa + 신규 구매 고객 확보 ads_nca 합) */
+  advertisingSource?: "ads_growth" | "ads_archive" | "ads_detail";
+  /** 상세 보고서가 있어 같은 날의 예전 화면 CSV(ads_growth)·보관값은 쓰지 않았음 */
+  advertisingCsvIgnored?: boolean;
 };
 
 export function mondayCalendarWeeks<T extends { date: string }>(month: string, days: T[]) {
@@ -103,6 +106,10 @@ export function salesMonthDays(month: string, reports: RawDailyReport[]): SalesD
     const growthReport = get("wing_growth");
     const growth = get("ads_growth");
     const archive = get("ads_archive");
+    const pa = get("ads_pa");
+    const nca = get("ads_nca");
+    // 상세 보고서가 하나라도 있으면 그 합만 쓴다(화면 CSV를 더하면 광고비를 두 번 뺀다).
+    const detailed = pa || nca ? Number(pa?.amount ?? 0) + Number(nca?.amount ?? 0) : null;
     const sales = products ?? summary;
     const ads = growth ?? archive;
     return {
@@ -113,8 +120,9 @@ export function salesMonthDays(month: string, reports: RawDailyReport[]): SalesD
       wingSavedAt: sales?.saved_at,
       wingByChannel: sellerReport || growthReport ? { seller: sellerReport, growth: growthReport } : undefined,
       wingSource: products ? "wing_products" : summary ? "wing_summary" : undefined,
-      advertisingSpend: ads ? Number(ads.amount) : null,
-      advertisingSource: growth ? "ads_growth" : archive ? "ads_archive" : undefined,
+      advertisingSpend: detailed ?? (ads ? Number(ads.amount) : null),
+      advertisingSource: detailed !== null ? "ads_detail" : growth ? "ads_growth" : archive ? "ads_archive" : undefined,
+      ...(detailed !== null && (growth || archive) && { advertisingCsvIgnored: true }),
     };
   });
 }

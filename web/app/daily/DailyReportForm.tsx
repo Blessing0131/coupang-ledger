@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { delimitedReport, parseDailyReport, type DailyReportSource } from "@/lib/daily-reports";
+import { delimitedReport, parseDailyReport, reportChunks, savedReportMessage, usedFileNameDay, type DailyReportSource } from "@/lib/daily-reports";
+import { dayLabel } from "@/lib/format";
 import { importDailyReport } from "./actions";
 
 export default function DailyReportForm() {
@@ -38,8 +39,19 @@ export default function DailyReportForm() {
             return delimitedReport(new TextDecoder("euc-kr").decode(bytes));
           }
         });
-      const result = await importDailyReport(parseDailyReport(rows, source, String(form.get("rangeStart") ?? ""), file.name));
-      setMessage(result.message);
+      const rangeStart = String(form.get("rangeStart") ?? "");
+      const reports = parseDailyReport(rows, source, rangeStart, file.name);
+      // 상세 광고 보고서는 클 수 있어 나눠 보낸다(서버 한도 안에서).
+      const chunks = reportChunks(reports);
+      for (const [index, chunk] of chunks.entries()) {
+        if (chunks.length > 1) setMessage(`저장 중… ${index + 1} / ${chunks.length}`);
+        const result = await importDailyReport(chunk);
+        if (!result.ok) {
+          setMessage(index > 0 ? `${result.message} (앞부분은 저장됐어요. 같은 파일을 다시 올리면 덮어써요.)` : result.message);
+          return;
+        }
+      }
+      setMessage(savedReportMessage(reports, dayLabel, usedFileNameDay(rows, source, rangeStart, file.name)));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "자료 파일을 읽지 못했습니다.");
     } finally {
