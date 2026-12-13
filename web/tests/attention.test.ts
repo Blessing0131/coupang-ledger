@@ -80,3 +80,17 @@ test("매입이 없어도 재고에 옵션을 연결했으면 cost_basis.sql 설
   assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, linkedOptions: 0, rateCoversToday: false,
     appliedRateRecent: null } }), []);
 });
+
+test("로켓그로스 주문이 있는데 최근 정산 리포트가 없으면 낮은 순위로 알린다(표가 없으면 묻지 않음)", () => {
+  const full = { dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")] };
+  const item = attentionItems({ ...base, ...full, keyExpiresOn: "2026-12-20", rgSettlement: { growthOrders: true, recentLines: false } })
+    .find((i) => i.key === "rg-settlement");
+  assert.equal(item?.level, "warn");
+  assert.equal(item?.href, "/lab/rg-settlement");
+  assert.equal(item?.title, "로켓그로스 정산 리포트를 올리면 수수료·물류비가 실제 값으로 맞춰져요");
+  assert.deepEqual(keys({ ...full, rgSettlement: { growthOrders: true, recentLines: true } }), []);
+  assert.deepEqual(keys({ ...full, rgSettlement: { growthOrders: false, recentLines: false } }), []);
+  assert.deepEqual(keys({ ...full, rgSettlement: null }), []);
+  // 긴급 항목이 먼저 온다.
+  assert.equal(attentionItems({ ...base, ...full, keyExpiresOn: "2026-12-20", rgSettlement: { growthOrders: true, recentLines: false } })[0].key, "api-key");
+});

@@ -5,6 +5,7 @@
  * - Wing 상품별 판매 파일, 광고센터 광고비 CSV (날짜별 업로드)
  * - 옵션별 판매비용(로켓그로스 물류비, 택배비, API에 없는 수수료율), 개당 원가
  * - 매입 2차 결제·운임(원가 확정), 주간 적용환율, 그날 적용 환율(시장 환율 자동 수집이 멈췄을 때 직접 입력)
+ * - (낮은 순위) 로켓그로스 정산 리포트 엑셀: 실제 수수료·물류비 확인용
  * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
  *
  * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
@@ -40,6 +41,11 @@ export type AttentionInput = {
     appliedRateRecent?: boolean | null;
   } | null;
   keyExpiresOn: string | null;
+  /**
+   * 로켓그로스 정산 리포트. growthOrders: 최근 30일 로켓그로스 주문이 있었는지,
+   * recentLines: 최근 45일(매출인식일) 정산 리포트 줄이 있는지. 표가 없거나 확인하지 않았으면 null/생략(알림 안 함).
+   */
+  rgSettlement?: { growthOrders: boolean; recentLines: boolean } | null;
 };
 
 const LOOKBACK_DAYS = 14;
@@ -164,6 +170,14 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         detail: "남해운송에 표시된 이번 주 적용환율을 넣으면 재매입 예상 원가가 계산돼요.", href: "/purchases", action: "환율 넣기",
       });
     }
+  }
+
+  if (input.rgSettlement?.growthOrders && !input.rgSettlement.recentLines) {
+    items.push({
+      key: "rg-settlement", level: "warn", title: "로켓그로스 정산 리포트를 올리면 수수료·물류비가 실제 값으로 맞춰져요",
+      detail: "Wing → 정산 → 로켓그로스 정산현황에서 판매 수수료 리포트와 입출고비/배송비 리포트를 받아 올려 주세요. 옵션별 실제 수수료율과 개당 물류비를 보여 드려요.",
+      href: "/lab/rg-settlement", action: "리포트 올리기",
+    });
   }
 
   return items.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));
