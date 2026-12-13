@@ -109,7 +109,12 @@ MOCK_ITEM_IDS = [p.vendor_item_id for p in PRODUCTS]
 
 
 def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
-    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다."""
+    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다.
+
+    지우는 것은 가짜 쿠팡이 만든 줄(source 'mock'·'mock_rocket_growth', 연습용 상품 ID, 가짜 환율 provider 'mock',
+    연습 수집 기록)뿐이다. 비용(expenses)·매달 나가는 돈(recurring_expenses)·직접 입력 환율·판매비용은
+    가짜 쿠팡이 만들지 않고 사용자가 장부 화면에서 넣은 것이라 연습 중에 넣은 것과 구별할 수 없으므로 지우지 않는다.
+    (연습 중에 넣은 비용은 사용자가 장부 화면의 비용 입력에서 직접 지운다. 설정 창 안내 문구 참고)"""
     counts = {}
     with store.conn:
         for table in ("orders", "claims", "sales", "payouts", "option_fee_rates", "rg_inventory"):
@@ -119,7 +124,6 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         store.conn.execute(f"DELETE FROM products WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM product_costs WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         counts["fx_daily"] = store.conn.execute("DELETE FROM fx_daily WHERE provider='mock'").rowcount
-        store.conn.execute("DELETE FROM expenses")
         store.conn.execute("DELETE FROM sync_runs WHERE mode='mock'")
         store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error')")
     if sync is not None:
@@ -128,7 +132,6 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
             sync.call("DELETE", table, {"source": "in.(mock,mock_rocket_growth)"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "products", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "product_costs", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
-        sync.call("DELETE", "expenses", {"id": "gte.0"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "sync_runs", {"mode": "eq.mock"}, None, {"Prefer": "return=minimal"})
         try:
             sync.call("DELETE", "option_fee_rates", {"source": "eq.mock"}, None, {"Prefer": "return=minimal"})

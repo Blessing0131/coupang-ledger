@@ -101,7 +101,12 @@ class SupabaseSync:
                                           (run_started_at, last_push, run_started_at)).fetchall()
             counts[table] = self.upsert(table, [dict(r) for r in rows], key)
 
-        counts["rg_inventory"] = self.push_rg_inventory(store)
+        try:
+            counts["rg_inventory"] = self.push_rg_inventory(store)
+        except SupabaseError as exc:   # 있으면 좋은 자료: 서버가 잠시 멈춰도 주문·매출 올리기는 계속한다
+            counts["rg_inventory"] = 0
+            counts["rg_inventory_failed"] = 1
+            print(f"로켓그로스 재고 올리기 건너뜀: {exc}")
         products = [dict(r) for r in store.conn.execute("SELECT * FROM products")]
         counts["products"] = self.upsert("products", products, "vendor_item_id")
         counts["sync_runs"] = self.push_runs(store)

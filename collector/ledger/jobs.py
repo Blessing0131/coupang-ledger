@@ -81,6 +81,25 @@ def push_fx_safely(sync: SupabaseSync, store: Store) -> int:
         return 0
 
 
+def add_section_problem(store: Store, label: str) -> None:
+    """이번 실행의 '못 가져온 부분'에 한 가지를 더한다(상태 창·아침 요약·문제 해결 정보에 보임)."""
+    current = [p for p in (store.get_state("section_problems") or "").split(", ") if p]
+    if label not in current:
+        current.append(label)
+    store.set_state("section_problems", ", ".join(current), now_kst().isoformat())
+
+
+def push_fee_rates_safely(sync: SupabaseSync, store: Store) -> int:
+    """옵션별 수수료율 올리기. 장부 서버가 잠시 멈춰도(5xx·429) 기록만 남기고 다른 올리기는 계속한다.
+    이 PC에 남아 있으므로 다음 수집 때 다시 올린다."""
+    try:
+        return sync.push_fee_rates(store)
+    except SupabaseError as exc:
+        add_section_problem(store, "수수료율 올리기(장부 서버 오류)")
+        print(f"수수료율 올리기 건너뜀: {exc}")
+        return 0
+
+
 def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: str,
                        notifier: Notifier) -> str | None:
     """수집 결과를 올리고 화면에서 입력한 원가·비용을 내려받는다. 실패하면 오류 문장을 돌려준다."""
@@ -90,7 +109,9 @@ def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: st
             sync.push_local_costs(store)   # 명령어로 넣어 둔 원가를 먼저 올려 잃지 않게 한다
         if result.status == "success":
             counts = sync.push(store, result.started_at)
-            counts["option_fee_rates"] = sync.push_fee_rates(store)
+            if counts.get("rg_inventory_failed"):
+                add_section_problem(store, "로켓그로스 재고 올리기(장부 서버 오류)")
+            counts["option_fee_rates"] = push_fee_rates_safely(sync, store)
             counts["fx_daily"] = push_fx_safely(sync, store)
             store.set_state("supabase_pushed", result.started_at, now_kst().isoformat())
             print(f"Supabase 올리기: {counts}")
