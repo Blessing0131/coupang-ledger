@@ -16,7 +16,7 @@
  * - 부가세 제외 보기(vat = "ex"): /daily 와 같이 모든 금액을 1.1로 나눈 어림값. 보험료·대출이자처럼 부가세가 없는 금액도 함께 나눈다.
  */
 import type { DailyOrderPreviews, OrderChannel, ReportSaleItem } from "./daily-reports";
-import { dailySales, type SalesDay } from "./daily-sales.ts";
+import { dailySales, salesMonthDays, type SalesDay } from "./daily-sales.ts";
 import { salesMargin, vatAmount, type MarginContext, type MarginRow, type MarginSort, type MissingPart, type SalesMargin, type VatView } from "./margin.ts";
 import type { Grade } from "./unit-cost";
 import { categoryLabel, EXTERNAL_AD_CATEGORY, FIXED_CATEGORIES, LEGACY_AD_CATEGORY } from "./expense-categories.ts";
@@ -25,7 +25,11 @@ export * from "./expense-categories.ts";
 
 // ---------- 비용 항목 ----------
 
-export type ExpenseEntry = { id: number; expense_date: string; category: string; amount: number; memo: string | null };
+export type ExpenseEntry = {
+  id: number; expense_date: string; category: string; amount: number; memo: string | null;
+  /** '이 달만 다른 금액'으로 넣은 비용이면 대신하는 매달 나가는 돈의 id(이름을 바꿔도 연결 유지) */
+  recurring_id?: number | null;
+};
 export type RecurringItem = {
   id: number; category: string; name: string; amount: number;
   /** YYYY-MM */ start_month: string; /** YYYY-MM, 비어 있으면 계속 */ end_month: string | null;
@@ -37,6 +41,19 @@ const normalName = (value: string | null | undefined) => String(value ?? "").rep
 
 export function recurringActive(item: Pick<RecurringItem, "start_month" | "end_month">, month: string) {
   return item.start_month <= month && (item.end_month === null || item.end_month >= month);
+}
+
+/** 두 기간(YYYY-MM, 끝이 없으면 계속)이 겹치는지 */
+const overlaps = (a: Pick<RecurringItem, "start_month" | "end_month">, b: Pick<RecurringItem, "start_month" | "end_month">) =>
+  (a.end_month === null || a.end_month >= b.start_month) && (b.end_month === null || b.end_month >= a.start_month);
+
+/**
+ * 같은 항목·같은 이름의 매달 나가는 돈이 기간이 겹치게 두 개 있으면 '이 달만 다른 금액'이 어느 것을 대신하는지 헷갈리므로 막는다.
+ * 겹치는 다른 항목을 돌려준다(없으면 null). id 가 같은 항목(고치는 중인 자신)은 뺀다.
+ */
+export function recurringConflict(items: RecurringItem[], candidate: Pick<RecurringItem, "category" | "name" | "start_month" | "end_month"> & { id?: number }) {
+  return items.find((r) => r.id !== candidate.id && r.category === candidate.category && sameName(r.name, candidate.name)
+    && overlaps(r, candidate)) ?? null;
 }
 
 export type CostEntry = {
@@ -63,17 +80,32 @@ export function monthCosts(month: string, expenses: ExpenseEntry[], recurring: R
   const vat = options.vat ?? "in";
   const inMonth = expenses.filter((e) => e.expense_date.slice(0, 7) === month);
   const active = recurring.filter((r) => recurringActive(r, month));
-  const replaced = (r: RecurringItem) => inMonth.some((e) => e.category === r.category && sameName(e.memo, r.name));
+  // 직접 넣은 비용 하나는 매달 항목 하나만 대신한다.
+  // ① recurring_id 로 연결된 비용(이 달만 다른 금액) ② 연결이 없으면 같은 항목·같은 이름의 아직 대신되지 않은 항목 하나(id 순)
+  const replacedBy = new Map<number, number>();
+  for (const e of inMonth) {
+    if (e.recurring_id == null) continue;
+    const target = active.find((r) => r.id === Number(e.recurring_id));
+    if (target && !replacedBy.has(target.id)) replacedBy.set(target.id, e.id);
+  }
+  const linked = new Set(replacedBy.values());
+  for (const e of inMonth) {
+    if (linked.has(e.id) || e.recurring_id != null) continue;
+    const target = [...active].sort((a, b) => a.id - b.id)
+      .find((r) => !replacedBy.has(r.id) && r.category === e.category && sameName(e.memo, r.name));
+    if (target) replacedBy.set(target.id, e.id);
+  }
+  const replacing = new Set(replacedBy.values());
   const entries: CostEntry[] = [
     ...inMonth.map((e): CostEntry => ({
       key: `e${e.id}`, source: "expense", id: e.id, category: e.category, name: e.memo?.trim() || categoryLabel(e.category),
       date: e.expense_date, dayOfMonth: null, amount: vatAmount(Number(e.amount), vat),
       status: e.category === LEGACY_AD_CATEGORY && options.hasAdData ? "ads_data" : "counted",
-      replacesRecurring: active.some((r) => r.category === e.category && sameName(e.memo, r.name)),
+      replacesRecurring: replacing.has(e.id),
     })),
     ...active.map((r): CostEntry => ({
       key: `r${r.id}`, source: "recurring", id: r.id, category: r.category, name: r.name, date: null, dayOfMonth: r.day_of_month,
-      amount: vatAmount(Number(r.amount), vat), status: replaced(r) ? "replaced" : "counted", replacesRecurring: false,
+      amount: vatAmount(Number(r.amount), vat), status: replacedBy.has(r.id) ? "replaced" : "counted", replacesRecurring: false,
     })),
   ];
   const order = (category: string) => {
@@ -122,6 +154,11 @@ export function profitDays(days: SalesDay[], orders: DailyOrderPreviews, ctx: Ma
   });
 }
 
+/** daily_reports 표가 없으면 /daily 처럼 파일 없는 날짜만 만든다(주문 기준 잠정 매출로 계산됨). */
+export function orderOnlyDays(from: string, to: string): SalesDay[] {
+  return monthsBetween(from, to).flatMap((month) => salesMonthDays(month, [])).filter((day) => day.date >= from && day.date <= to);
+}
+
 // ---------- 월 손익 ----------
 
 export type MonthProfit = {
@@ -161,8 +198,11 @@ export type MonthProfit = {
   salesDays: number;
 };
 
+/**
+ * options.today: 오늘(서울). 오늘 광고비는 아직 나오지 않으므로 '광고비 자료 없는 날'에서 뺀다(/daily 알림과 같이 어제까지).
+ */
 export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseEntry[], recurring: RecurringItem[],
-  vat: VatView = "in"): MonthProfit {
+  vat: VatView = "in", options: { today?: string } = {}): MonthProfit {
   const inMonth = days.filter((d) => d.date.slice(0, 7) === month);
   const sold = inMonth.filter((d) => d.revenue !== null);
   const rows = inMonth.flatMap((d) => d.margin.rows);
@@ -195,7 +235,7 @@ export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseE
     marginRate: salesMarginValue === null || knownRevenue <= 0 ? null : salesMarginValue / knownRevenue,
     marginPartial: pendingRows.length > 0 || noItemDays > 0 || waitingDays > 0,
     coupangAds,
-    adMissingDays: sold.filter((d) => d.margin.advertising === null).map((d) => d.date),
+    adMissingDays: sold.filter((d) => d.margin.advertising === null && (!options.today || d.date < options.today)).map((d) => d.date),
     externalAds: costs.externalAds,
     legacyAds: { ...costs.legacyAds, excluded: !legacyCounted && costs.legacyAds.entries.length > 0 },
     fixed: costs.fixed,
@@ -203,6 +243,12 @@ export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseE
     netProfit: salesMarginValue === null ? null : salesMarginValue - (coupangAds ?? 0) - costs.externalAds.amount - fixedTotal,
     salesDays: sold.length,
   };
+}
+
+/** 매출도 광고비도 비용도 하나도 없는 달(지난달 비교에서 '—'로) */
+export function hasMonthData(p: MonthProfit) {
+  return p.revenue !== null || p.coupangAds !== null || p.externalAds.entries.length > 0 || p.fixed.length > 0
+    || p.legacyAds.entries.length > 0;
 }
 
 /** 지난달 대비 차이. 둘 중 하나를 모르면 null */
@@ -340,6 +386,24 @@ export function productProfit(days: ProfitDay[], sort: MarginSort = "revenue"): 
       advertising: null, adReturn: null,
     };
   }).sort(compare);
+}
+
+export type UnitemizedSales = {
+  /** 매출은 있는데 상품별 내역이 없는 날(요약 파일 등)의 매출 합계 — 상품별 손익에 들어가지 않는다 */
+  revenue: number;
+  noItemDays: number;
+  /** 판매방식 하나의 자료가 아직 없는 날(그 판매방식 매출이 빠짐) */
+  waitingDays: number;
+};
+
+/** 상품별 손익에 들어가지 못한 매출. 있으면 상품별 합계는 '일부'다. */
+export function unitemizedSales(days: ProfitDay[]): UnitemizedSales {
+  const noItems = days.filter((d) => d.margin.noItems && d.revenue !== null);
+  return {
+    revenue: noItems.reduce((s, d) => s + d.revenue!, 0),
+    noItemDays: noItems.length,
+    waitingDays: days.filter((d) => d.revenue !== null && d.waiting.length > 0).length,
+  };
 }
 
 /** 상품별 손익 전체 합계 */

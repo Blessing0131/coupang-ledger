@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
@@ -14,6 +15,11 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 const pct = (rate: number | null) => (rate === null ? "" : `${(rate * 100).toFixed(1)}%`);
 const minus = (value: number) => signedWon(-value);
 const flags = (...list: (string | false | null | undefined)[]) => list.filter(Boolean).join("·");
+/** 일별 장부와 같은 표시: " (잠정·일부)" */
+const marks = (tentative: boolean, partial: boolean) => {
+  const text = flags(tentative && "잠정", partial && "일부");
+  return text ? ` (${text})` : "";
+};
 
 function Amount({ value, pending = "계산 대기" }: { value: number | null; pending?: string }) {
   if (value === null) return <span className="pending">{pending}</span>;
@@ -45,13 +51,12 @@ function OneEntry({ line }: { line: CostLine }) {
 }
 
 function Receipt({ p, vatLabel }: { p: MonthProfit; vatLabel: string }) {
-  const tentative = p.tentative ? " (잠정)" : "";
   return (
     <section className="receipt profit-receipt" aria-labelledby="receipt-title">
       <h2 id="receipt-title" className="receipt-title">{monthLabel(p.month)} 손익</h2>
       <p className="receipt-sub">판매일 기준 · {vatLabel}{p.through ? ` · ${shortDay(p.through)}까지` : ""}</p>
       <dl className="receipt-lines">
-        <div className="line"><dt>매출{tentative}</dt><dd><Amount value={p.revenue} pending="매출 자료 없음" /></dd></div>
+        <div className="line"><dt>매출{marks(p.tentative, p.waitingDays > 0)}</dt><dd><Amount value={p.revenue} pending="매출 자료 없음" /></dd></div>
         {p.pending.revenue !== 0 && <div className="line muted">
           <dt>마진 계산 대기 매출
             <small>{flags(p.pending.options > 0 && `원가·판매비용 없는 옵션 ${p.pending.options}개`, p.pending.noItemDays > 0 && `상품별 파일 없는 날 ${p.pending.noItemDays}일`)
@@ -60,10 +65,10 @@ function Receipt({ p, vatLabel }: { p: MonthProfit; vatLabel: string }) {
         <div className="line"><dt>판매수수료</dt><dd>{minus(p.fee)}</dd></div>
         <div className="line"><dt>물류비·포장비</dt><dd>{minus(p.logistics)}</dd></div>
         <div className="line"><dt>매입원가</dt><dd>{minus(p.cost)}</dd></div>
-        <div className="line subtotal"><dt>판매 마진{p.marginPartial ? " (일부)" : ""}{tentative}
+        <div className="line subtotal"><dt>판매 마진{marks(p.tentative, p.marginPartial)}
           {p.marginRate !== null && <small>마진율 {pct(p.marginRate)}</small>}</dt>
           <dd><Amount value={p.salesMargin} /></dd></div>
-        <div className="line"><dt>쿠팡 광고비{p.adMissingDays.length > 0 && p.coupangAds !== null ? " (일부)" : ""}
+        <div className="line"><dt>쿠팡 광고비{marks(false, p.adMissingDays.length > 0 && p.coupangAds !== null)}
           {p.adMissingDays.length > 0 && <small>광고비 자료 없는 날 {p.adMissingDays.length}일</small>}</dt>
           <dd>{p.coupangAds === null ? <span className="pending">광고비 자료 없음</span> : minus(p.coupangAds)}</dd></div>
         <div className="line"><dt>외부 광고비<OneEntry line={p.externalAds} /></dt><dd>{minus(p.externalAds.amount)}</dd></div>
@@ -82,7 +87,7 @@ function Receipt({ p, vatLabel }: { p: MonthProfit; vatLabel: string }) {
         <div className="line edit-costs"><dt><Link href={`/expenses?month=${p.month}`}>고정지출·외부 광고비 넣기·고치기</Link></dt><dd /></div>
       </dl>
       <div className="receipt-total">
-        <span>순수익{p.marginPartial || p.adMissingDays.length > 0 ? " (일부)" : ""}{tentative}</span>
+        <span>순수익{marks(p.tentative, p.marginPartial || p.adMissingDays.length > 0)}</span>
         {p.netProfit === null ? <strong className="pending">계산 대기</strong>
           : <strong className={p.netProfit < 0 ? "loss" : undefined}>{won(p.netProfit)}</strong>}
       </div>
@@ -136,7 +141,15 @@ export default async function MonthlyPage({ searchParams }: Props) {
   if (!supabaseEnabled()) {
     return <main>{header}<p className="lead">월 손익은 장부 서버(Supabase)를 연결하면 볼 수 있어요. 판매비용·원가·비용 입력이 서버에 있어요.</p></main>;
   }
-  const data = await loadMonthProfit(snapshot, month, vat);
+  // 자료를 못 읽어도(표 없음 말고 다른 문제) 화면은 열고 안내한다(일별 장부와 같이).
+  let data: Awaited<ReturnType<typeof loadMonthProfit>>;
+  try {
+    data = await loadMonthProfit(snapshot, month, vat);
+  } catch (error) {
+    unstable_rethrow(error); // 로그인 이동 등 Next 내부 신호는 그대로 넘긴다
+    console.error("월 손익 자료를 읽지 못함", error);
+    return <main>{header}<p className="alert alert-danger" role="alert">월 손익 자료를 읽지 못했어요. 잠시 뒤 다시 열어 주세요. 계속되면 수집 상태 화면을 확인해 주세요.</p></main>;
+  }
   const { current, previous } = data;
 
   return (

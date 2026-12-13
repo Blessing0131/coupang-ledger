@@ -66,15 +66,13 @@ export function RecurringForm({ values }: { values: RecurringValues }) {
   );
 }
 
-/** 이번 달만 다른 금액(같은 항목·같은 이름의 비용을 그 달에 넣는다) */
-export function MonthAmountForm({ category, name, month, dayOfMonth }: { category: string; name: string; month: string; dayOfMonth: number | null }) {
+/** 이번 달만 다른 금액(그 달에 매달 항목과 연결된 비용을 넣는다. 이미 있으면 금액만 바꾼다) */
+export function MonthAmountForm({ recurringId, month }: { recurringId: number; month: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(monthAmount, null);
   return (
     <form action={action} className="form month-amount-form">
-      <input type="hidden" name="category" value={category} />
-      <input type="hidden" name="name" value={name} />
+      <input type="hidden" name="id" value={recurringId} />
       <input type="hidden" name="month" value={month} />
-      <input type="hidden" name="day_of_month" value={dayOfMonth ?? 1} />
       <label>
         {Number(month.slice(5))}월만 다른 금액(원)
         <input name="amount" inputMode="numeric" pattern="[0-9,]*" placeholder="예: 118000" required />

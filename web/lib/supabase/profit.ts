@@ -4,8 +4,8 @@ import { salesMonthDays, type SalesDay } from "@/lib/daily-sales";
 import { type VatView } from "@/lib/margin";
 import { marginContext } from "@/lib/margin-context";
 import {
-  monthEnd, monthProfit, monthsBetween, previousMonth, productProfit, profitDays,
-  type ExpenseEntry, type MonthProfit, type ProductProfit, type RecurringItem,
+  hasMonthData, monthEnd, monthProfit, orderOnlyDays, unitemizedSales, monthsBetween, previousMonth, productProfit, profitDays,
+  type ExpenseEntry, type MonthProfit, type ProductProfit, type RecurringItem, type UnitemizedSales,
 } from "@/lib/profit";
 import { loadMarginData } from "@/lib/supabase/margin";
 import { fetchAll, fetchAllIfExists, missingRelation } from "@/lib/supabase/read";
@@ -33,11 +33,26 @@ export async function loadSalesDays(db: Client, from: string, to: string): Promi
     .filter((day) => day.date >= from && day.date <= to);
 }
 
+const missingColumn = (error: unknown) => Boolean(error && typeof error === "object" && "code" in error
+  && (error.code === "42703" || error.code === "PGRST204"));
+
+/** 비용 입력(recurring_expenses.sql 실행 전이면 recurring_id 없이) */
+async function loadExpenses(db: Client, from: string, to: string) {
+  const read = (columns: string) => fetchAllIfExists<ExpenseEntry>((a, b) => db.from("expenses").select(columns)
+    .gte("expense_date", from).lte("expense_date", to).order("expense_date").order("id").range(a, b) as unknown as
+      PromiseLike<{ data: ExpenseEntry[] | null; error: unknown }>);
+  try {
+    return await read("id,expense_date,category,amount,memo,recurring_id");
+  } catch (error) {
+    if (missingColumn(error)) return read("id,expense_date,category,amount,memo");
+    throw error;
+  }
+}
+
 /** 비용 입력과 매달 나가는 돈. recurring 은 recurring_expenses.sql 실행 전이면 null. */
 export async function loadCosts(db: Client, from: string, to: string) {
   const [expenses, recurring] = await Promise.all([
-    fetchAllIfExists<ExpenseEntry>((a, b) => db.from("expenses").select("id,expense_date,category,amount,memo")
-      .gte("expense_date", from).lte("expense_date", to).order("expense_date").order("id").range(a, b)),
+    loadExpenses(db, from, to),
     fetchAllIfExists<RecurringItem>((a, b) => db.from("recurring_expenses")
       .select("id,category,name,amount,start_month,end_month,day_of_month,memo").order("id").range(a, b)),
   ]);
@@ -52,6 +67,7 @@ export type MonthProfitData = {
   current: MonthProfit;
   previous: MonthProfit | null;
   products: ProductProfit[];
+  unitemized: UnitemizedSales;
   reportsInstalled: boolean;
   recurringInstalled: boolean;
   costsInstalled: boolean;
@@ -68,14 +84,17 @@ export async function loadMonthProfit(snapshot: Snapshot, month: string, vat: Va
     loadSalesDays(db, from, to), loadMarginData(db, from), loadCosts(db, from, monthEnd(month)),
   ]);
   const ctx = marginContext(margin, vat);
-  const all = profitDays(days ?? [], snapshot.orderPreviews ?? {}, ctx, from, to);
+  const all = profitDays(days ?? orderOnlyDays(from, to), snapshot.orderPreviews ?? {}, ctx, from, to);
   const current = all.filter((d) => d.date >= `${month}-01`);
   const before = all.filter((d) => d.date < `${month}-01`);
   const recurring = costs.recurring ?? [];
+  const previous = monthProfit(prev, before, costs.expenses, recurring, vat, { today: snapshot.today });
   return {
-    current: monthProfit(month, current, costs.expenses, recurring, vat),
-    previous: before.length ? monthProfit(prev, before, costs.expenses, recurring, vat) : null,
+    current: monthProfit(month, current, costs.expenses, recurring, vat, { today: snapshot.today }),
+    // 지난달 매출·비용이 하나도 없으면 비교하지 않는다('—')
+    previous: hasMonthData(previous) ? previous : null,
     products: productProfit(current, "revenue"),
+    unitemized: unitemizedSales(current),
     reportsInstalled: days !== null, recurringInstalled: costs.recurring !== null,
     costsInstalled: margin.costsInstalled, basisInstalled: margin.basisInstalled,
   };
@@ -86,9 +105,10 @@ export async function loadProductProfit(snapshot: Snapshot, from: string, to: st
   const db = await signedInClient();
   const [days, margin] = await Promise.all([loadSalesDays(db, from, to), loadMarginData(db, from)]);
   const ctx = marginContext(margin, vat);
-  const list = profitDays(days ?? [], snapshot.orderPreviews ?? {}, ctx, from, to);
+  const list = profitDays(days ?? orderOnlyDays(from, to), snapshot.orderPreviews ?? {}, ctx, from, to);
   return {
     products: productProfit(list, sort),
+    unitemized: unitemizedSales(list),
     days: list,
     reportsInstalled: days !== null,
     costsInstalled: margin.costsInstalled,

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/app/actions";
 import { RECURRING_CATEGORIES } from "@/lib/expense-categories";
+import { recurringConflict, type RecurringItem } from "@/lib/profit";
 import { missingRelation } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 
@@ -42,10 +43,19 @@ export async function saveRecurring(_prev: FormState, form: FormData): Promise<F
   const row = { category, name, amount, start_month: start, end_month: endText || null, day_of_month: day, memo };
   const db = await signedInClient();
   const editing = id(form);
+  // 같은 항목·같은 이름이 기간이 겹치게 두 개면 '이 달만 다른 금액'이 어느 것을 대신하는지 헷갈린다.
+  const existing = await db.from("recurring_expenses").select("id,category,name,amount,start_month,end_month,day_of_month").eq("category", category);
+  if (missingRelation(existing.error)) return { ok: false, message: SETUP };
+  if (existing.error) return { ok: false, message: `저장하지 못했어요: ${existing.error.message}` };
+  const conflict = recurringConflict((existing.data ?? []) as RecurringItem[], { ...row, id: editing ?? undefined });
+  if (conflict) {
+    return { ok: false, message: `같은 항목에 '${conflict.name}'이(가) 이미 있어요(기간이 겹쳐요). 이름을 다르게 하거나, 있는 항목의 금액을 고치거나 끝나는 달을 정해 주세요.` };
+  }
   const { error } = editing
     ? await db.from("recurring_expenses").update({ ...row, updated_at: new Date().toISOString() }).eq("id", editing)
     : await db.from("recurring_expenses").insert(row);
   if (missingRelation(error)) return { ok: false, message: SETUP };
+  if (error?.code === "23505") return { ok: false, message: `같은 항목에 '${name}'이(가) 이미 있어요. 이름을 다르게 하거나 있는 항목을 고쳐 주세요.` };
   if (error) return { ok: false, message: `저장하지 못했어요: ${error.message}` };
   revalidatePath("/", "layout");
   return { ok: true, message: `${name} 매달 ${amount.toLocaleString("ko-KR")}원을 ${editing ? "고쳤어요" : "등록했어요"}.` };
@@ -81,20 +91,30 @@ export async function deleteRecurring(form: FormData): Promise<void> {
   revalidatePath("/", "layout");
 }
 
-/** 이번 달만 다른 금액: 같은 항목·같은 이름으로 비용을 넣으면 그 달은 그 금액을 쓴다. */
+/**
+ * 이 달만 다른 금액: 그 달에 매달 항목과 연결된 비용(recurring_id)을 넣는다. 그 달은 이 금액을 대신 쓴다.
+ * 그 달에 이미 연결된 비용이 있으면 금액만 바꾼다(두 번 빠지지 않게).
+ */
 export async function monthAmount(_prev: FormState, form: FormData): Promise<FormState> {
-  const category = String(form.get("category") ?? "").trim();
-  const name = String(form.get("name") ?? "").trim().slice(0, 200);
+  const recurringId = id(form);
   const month = String(form.get("month") ?? "");
   const amount = wholeWon(form.get("amount"));
-  const dayText = String(form.get("day_of_month") ?? "");
-  if (!(RECURRING_CATEGORIES as readonly string[]).includes(category) || !name || !MONTH.test(month)) return { ok: false, message: "항목을 찾을 수 없어요." };
+  if (!recurringId || !MONTH.test(month)) return { ok: false, message: "항목을 찾을 수 없어요." };
   if (amount === null || amount <= 0) return { ok: false, message: "금액을 숫자로 입력하세요. 예: 118000" };
+  const db = await signedInClient();
+  const item = await db.from("recurring_expenses").select("id,category,name,day_of_month").eq("id", recurringId).maybeSingle();
+  if (item.error || !item.data) return { ok: false, message: "항목을 찾을 수 없어요." };
+  const { category, name, day_of_month } = item.data as { category: string; name: string; day_of_month: number | null };
   const [y, m] = month.split("-").map(Number);
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const day = Math.min(Math.max(Number(dayText) || 1, 1), last);
-  const db = await signedInClient();
-  const { error } = await db.from("expenses").insert({ expense_date: `${month}-${String(day).padStart(2, "0")}`, category, amount, memo: name });
+  const day = Math.min(Math.max(Number(day_of_month) || 1, 1), last);
+  const lastDay = `${month}-${String(last).padStart(2, "0")}`;
+  const linked = await db.from("expenses").select("id").eq("recurring_id", recurringId)
+    .gte("expense_date", `${month}-01`).lte("expense_date", lastDay).order("id").limit(1);
+  if (linked.error) return { ok: false, message: `저장하지 못했어요: ${linked.error.message}` };
+  const { error } = linked.data?.length
+    ? await db.from("expenses").update({ amount }).eq("id", (linked.data[0] as { id: number }).id)
+    : await db.from("expenses").insert({ expense_date: `${month}-${String(day).padStart(2, "0")}`, category, amount, memo: name, recurring_id: recurringId });
   if (error) return { ok: false, message: `저장하지 못했어요: ${error.message}` };
   revalidatePath("/", "layout");
   return { ok: true, message: `${Number(month.slice(5))}월 ${name}은(는) ${amount.toLocaleString("ko-KR")}원으로 계산해요.` };

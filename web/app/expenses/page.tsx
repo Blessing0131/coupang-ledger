@@ -52,7 +52,7 @@ export default async function ExpensesPage({ searchParams }: Props) {
 
       <section className="panel" id="recurring" aria-labelledby="recurring-title">
         <h2 id="recurring-title">매달 나가는 돈</h2>
-        <p className="panel-note">보험료·대출이자처럼 매달 나가는 돈은 한 번만 등록하면 달마다 월 손익에 자동으로 들어가요. 어느 달만 금액이 다르면 그 달에 같은 이름으로 금액을 넣어 주세요(그 금액을 대신 써요).</p>
+        <p className="panel-note">보험료·대출이자처럼 매달 나가는 돈은 한 번만 등록하면 달마다 월 손익에 자동으로 들어가요. 어느 달만 금액이 다르면 항목을 눌러 ‘이 달만 다른 금액’을 넣어 주세요(그 달은 그 금액을 대신 써요).</p>
         {costs.recurring === null ? <p className="alert">아직 쓸 수 없어요. Supabase SQL Editor에서 recurring_expenses.sql을 한 번 실행해 주세요.</p> : <>
           {active.length === 0 && <p className="panel-note">{shortMonth(month)}에 들어가는 항목이 없어요.</p>}
           <ul className="recurring-list">
@@ -66,7 +66,7 @@ export default async function ExpensesPage({ searchParams }: Props) {
                       <small className={replaced ? "recurring-state replaced" : "recurring-state"}>{replaced ? `${shortMonth(month)}은 직접 넣은 금액을 써요` : `${shortMonth(month)} 월 손익에 자동으로 들어가요`}</small></span>
                     <span className={replaced ? "recurring-amount replaced" : "recurring-amount"}>{replaced ? <s>{won(r.amount)}</s> : won(r.amount)}</span>
                   </summary>
-                  {!replaced && <MonthAmountForm category={r.category} name={r.name} month={month} dayOfMonth={r.day_of_month} />}
+                  <MonthAmountForm recurringId={r.id} month={month} />
                   <RecurringForm values={{ ...r, memo: r.memo ?? null }} />
                   <div className="recurring-actions">
                     <form action={stopRecurring}>

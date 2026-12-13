@@ -106,7 +106,9 @@ function sheetXml(sheet: XlsxSheet) {
       if (value === null || value === undefined || value === "") return "";
       if (typeof value === "number" && Number.isFinite(value)) {
         const style = bold ? 2 : Number.isInteger(value) ? 1 : 3;
-        return `<c r="${ref}" s="${style}"><v>${value}</v></c>`;
+        // 소수는 15자리로 다듬어 0.1 + 0.2 = 0.30000000000000004 같은 꼬리를 없앤다
+        const text = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(15)));
+        return `<c r="${ref}" s="${style}"><v>${text}</v></c>`;
       }
       return `<c r="${ref}" t="inlineStr"${bold ? ' s="2"' : ""}><is><t xml:space="preserve">${xml(String(value))}</t></is></c>`;
     }).join("");

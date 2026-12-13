@@ -16,7 +16,9 @@ export const COST_SHEET_NAME = "비용 내역";
 const VAT_NAMES = { in: "부가세 포함", ex: "부가세 제외(÷1.1 어림값)" } as const;
 const CHANNEL_NAMES = { seller: "판매자배송", growth: "로켓그로스" } as const;
 const pct = (rate: number | null) => (rate === null ? null : Math.round(rate * 1000) / 10);
-const diff = (a: number | null, b: number | null | undefined) => (a === null || b === null || b === undefined ? null : a - b);
+/** 차이. 소수(마진율)는 소수 첫째 자리로 반올림해 30.6 − 33.7 = −3.1000000000000014 같은 값을 막는다 */
+const diff = (a: number | null, b: number | null | undefined) =>
+  (a === null || b === null || b === undefined ? null : Math.round((a - b) * 10) / 10);
 const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`;
 
 /** 월 손익 줄 순서(영수증 순서). value 는 그 달 값, null 이면 빈칸 */
@@ -100,12 +102,23 @@ export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: Option
     o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : ""].filter(Boolean).join(", ") },
 ];
 
-export function productSheet(products: ProductProfit[], label: string): XlsxSheet {
+/** note: 상품별 합계가 일부일 때의 안내(상품별 내역 없는 매출 등). 있으면 '확인' 줄로 붙인다 */
+export function productSheet(products: ProductProfit[], label: string, note?: string): XlsxSheet {
   const rows: XlsxCell[][] = [PRODUCT_COLUMNS.map((c) => c.header)];
   for (const product of products) for (const option of product.options) rows.push(PRODUCT_COLUMNS.map((c) => c.value(option, product)));
   rows.push([]);
   rows.push(["기간", label]);
+  if (note) rows.push(["확인", note]);
   return { name: PRODUCT_SHEET_NAME, rows, widths: PRODUCT_COLUMNS.map((c) => c.width) };
+}
+
+/** 상품별 손익에 빠진 매출 안내(없으면 undefined) */
+export function unitemizedNote(u: { revenue: number; noItemDays: number; waitingDays: number }) {
+  const parts = [
+    u.noItemDays > 0 && `상품별 내역이 없는 날 ${u.noItemDays}일의 매출 ${u.revenue.toLocaleString("ko-KR")}원은 빠져 있음`,
+    u.waitingDays > 0 && `판매방식 자료 대기 ${u.waitingDays}일`,
+  ].filter(Boolean);
+  return parts.length ? `일부: ${parts.join(", ")}` : undefined;
 }
 
 export function exportFileName(kind: "month" | "products", label: string) {

@@ -1,5 +1,5 @@
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
-import { costSheet, exportFileName, monthSheet, productSheet } from "@/lib/export-format";
+import { costSheet, exportFileName, monthSheet, productSheet, unitemizedNote } from "@/lib/export-format";
 import { vatView } from "@/lib/margin";
 import { loadMonthProfit } from "@/lib/supabase/profit";
 import { downloadHeaders, writeXlsx } from "@/lib/xlsx";
@@ -18,7 +18,8 @@ export async function GET(request: Request) {
   const label = `${month}${vat === "ex" ? "_부가세제외" : ""}`;
   const body = writeXlsx([
     monthSheet(data.current, data.previous),
-    productSheet(data.products, `${month}-01 ~ ${data.current.through ?? month}${vat === "ex" ? " (부가세 제외 ÷1.1 어림값)" : " (부가세 포함)"}`),
+    productSheet(data.products, `${month}-01 ~ ${data.current.through ?? month}${vat === "ex" ? " (부가세 제외 ÷1.1 어림값)" : " (부가세 포함)"}`,
+      unitemizedNote(data.unitemized)),
     costSheet(data.current),
   ]);
   return new Response(body as BodyInit, { headers: downloadHeaders(exportFileName("month", label)) });

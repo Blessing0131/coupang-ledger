@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import NoData from "@/components/NoData";
 import { getSnapshot, supabaseEnabled } from "@/lib/data";
 import { shortDay, won } from "@/lib/format";
@@ -39,11 +40,24 @@ export default async function ProductProfitPage({ searchParams }: Props) {
   if (!supabaseEnabled()) {
     return <main>{header}<p className="lead">상품별 손익은 장부 서버(Supabase)를 연결하면 볼 수 있어요.</p></main>;
   }
-  const data = await loadProductProfit(snapshot, period.from, period.to, vat, sort);
+  let data: Awaited<ReturnType<typeof loadProductProfit>>;
+  try {
+    data = await loadProductProfit(snapshot, period.from, period.to, vat, sort);
+  } catch (error) {
+    unstable_rethrow(error); // 로그인 이동 등 Next 내부 신호는 그대로 넘긴다
+    console.error("상품별 손익 자료를 읽지 못함", error);
+    return <main>{header}<p className="alert alert-danger" role="alert">상품별 손익 자료를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.</p></main>;
+  }
   const totals = productTotals(data.products);
   const losses = data.products.flatMap((p) => p.options).filter((o) => o.warning === "loss").length;
   const lows = data.products.flatMap((p) => p.options).filter((o) => o.warning === "low").length;
   const pending = data.products.reduce((n, p) => n + p.pendingCount, 0);
+  // 상품별 내역이 없는 날(요약 파일)·판매방식 자료 대기 날은 상품별 합계에 빠진다 → '일부'
+  const missingSales = data.unitemized.revenue !== 0 || data.unitemized.waitingDays > 0;
+  const marks = (tentative: boolean, partial: boolean) => {
+    const text = [tentative && "잠정", partial && "일부"].filter(Boolean).join("·");
+    return text ? ` (${text})` : "";
+  };
 
   return (
     <main className="products-profit-page">
@@ -68,14 +82,19 @@ export default async function ProductProfitPage({ searchParams }: Props) {
           <Link href={`/products?${query({ vat: "ex" })}`} aria-current={vat === "ex" ? "true" : undefined}>부가세 제외(÷1.1)</Link>
         </nav>
         <dl className="daily-metrics">
-          <div><dt>매출{totals.tentative ? " (잠정 포함)" : ""}</dt><dd>{won(totals.revenue)}</dd></div>
-          <div className="day-margin"><dt>판매 마진{pending ? " (일부)" : ""}</dt>
+          <div><dt>매출{marks(totals.tentative, missingSales)}</dt><dd>{won(totals.revenue)}</dd></div>
+          <div className="day-margin"><dt>판매 마진{marks(totals.tentative, pending > 0 || missingSales)}</dt>
             <dd className={totals.margin === null ? "pending" : totals.margin < 0 ? "loss" : undefined}>
               {totals.margin === null ? "계산 대기" : won(totals.margin)}
               {totals.marginRate !== null && <small> {(totals.marginRate * 100).toFixed(1)}%</small>}</dd></div>
           {totals.pendingRevenue !== 0 && <div className="day-pending"><dt>마진 계산 대기 매출</dt>
             <dd><Link href="/costs">{won(totals.pendingRevenue)} · 넣으러 가기</Link></dd></div>}
+          {data.unitemized.revenue !== 0 && <div className="day-pending"><dt>상품별 내역 없는 매출</dt>
+            <dd>{won(data.unitemized.revenue)}</dd></div>}
         </dl>
+        {missingSales && <p className="panel-note">상품별 합계는 <b>일부</b>예요.
+          {data.unitemized.noItemDays > 0 && ` 상품별 내역이 없는 날 ${data.unitemized.noItemDays}일(요약 파일만 있음)의 매출 ${won(data.unitemized.revenue)}이 빠져 있어요. Wing 옵션별 판매 파일을 올리면 들어가요.`}
+          {data.unitemized.waitingDays > 0 && ` 판매방식 하나의 자료가 아직 없는 날 ${data.unitemized.waitingDays}일이 있어요.`}</p>}
         {(losses > 0 || lows > 0) && <p className="profit-warn">
           {losses > 0 && <span className="profit-badge loss">적자 옵션 {losses}개</span>}
           {lows > 0 && <span className="profit-badge low">마진율 10% 미만 옵션 {lows}개</span>}

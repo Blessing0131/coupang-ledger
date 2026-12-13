@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
 import readXlsxFile from "read-excel-file/node";
 import type { SalesDay } from "../lib/daily-sales.ts";
-import { costSheet, monthSheet, MONTH_SHEET_NAME, PRODUCT_COLUMNS, productSheet } from "../lib/export-format.ts";
+import { costSheet, monthSheet, MONTH_SHEET_NAME, PRODUCT_COLUMNS, productSheet, unitemizedNote } from "../lib/export-format.ts";
 import { marginContext, type MarginData } from "../lib/margin-context.ts";
 import { activeTab, TABS } from "../lib/nav.ts";
 import {
-  monthCosts, monthProfit, monthsBetween, pickPeriod, previousMonth, productProfit, productTotals, profitDays, recurringActive,
+  hasMonthData, monthCosts, monthProfit, monthsBetween, orderOnlyDays, pickPeriod, previousMonth, productProfit, productTotals,
+  profitDays, recurringActive, recurringConflict, unitemizedSales,
   type ExpenseEntry, type RecurringItem,
 } from "../lib/profit.ts";
 import { wingSoldOptions, type CostRule } from "../lib/selling-costs.ts";
@@ -232,4 +235,106 @@ test("Wing 판매 파일에만 있는 옵션도 판매비용 화면과 붙여넣
     { report_date: "2026-12-03", sales_items: null },
   ]);
   assert.deepEqual(options, [{ vendorItemId: "900", name: "우산, 빨강", lastSeen: "2026-12-02", channels: ["growth", "seller"] }]);
+});
+
+test("이 달만 다른 금액은 매달 항목 하나만 대신한다(연결 id, 없으면 같은 이름 하나), 이름을 바꿔도 연결 유지", () => {
+  const twins: RecurringItem[] = [
+    { id: 1, category: "보험료", name: "자동차 보험", amount: 100000, start_month: "2026-01", end_month: null, day_of_month: null },
+    { id: 2, category: "보험료", name: "자동차 보험", amount: 90000, start_month: "2026-01", end_month: null, day_of_month: null },
+  ];
+  const total = (exp: ExpenseEntry[], items = twins) =>
+    monthCosts("2026-12", exp, items, { hasAdData: false }).fixed.find((l) => l.category === "보험료")!.amount;
+  const override = (patch: Partial<ExpenseEntry>): ExpenseEntry =>
+    ({ id: 10, expense_date: "2026-12-25", category: "보험료", amount: 120000, memo: "자동차 보험", ...patch });
+  assert.equal(total([]), 190000);
+  assert.equal(total([override({ recurring_id: 2 })]), 100000 + 120000); // 2번 대신
+  assert.equal(total([override({ recurring_id: null })]), 120000 + 90000); // 연결 없으면 하나(id 순)만
+  const costs = monthCosts("2026-12", [override({ recurring_id: 2 })], twins, { hasAdData: false });
+  assert.deepEqual(costs.entries.filter((e) => e.source === "recurring").map((e) => [e.id, e.status]), [[1, "counted"], [2, "replaced"]]);
+  // 이름을 바꿔도 연결된 비용이 그 항목을 대신한다(두 번 빠지지 않음)
+  const renamed = [{ ...twins[0], name: "차 보험" }];
+  assert.equal(total([override({ recurring_id: 1 })], renamed), 120000);
+  // 연결된 항목이 그 달에 없으면(끝남) 그냥 비용
+  assert.equal(total([override({ recurring_id: 1 })], [{ ...twins[0], end_month: "2026-11" }]), 120000);
+});
+
+test("같은 항목·같은 이름의 매달 나가는 돈은 기간이 겹치면 막는다", () => {
+  const items: RecurringItem[] = [
+    { id: 1, category: "보험료", name: "자동차 보험", amount: 100000, start_month: "2026-01", end_month: "2026-06", day_of_month: null },
+  ];
+  const base = { category: "보험료", name: " 자동차  보험 ", start_month: "2026-03", end_month: null };
+  assert.equal(recurringConflict(items, base)?.id, 1);
+  assert.equal(recurringConflict(items, { ...base, start_month: "2026-07" }), null); // 끝난 뒤 다시 시작
+  assert.equal(recurringConflict(items, { ...base, category: "대출이자" }), null);
+  assert.equal(recurringConflict(items, { ...base, name: "화재보험" }), null);
+  assert.equal(recurringConflict(items, { ...base, id: 1 }), null); // 자기 자신 고치기
+});
+
+test("광고비 자료 없는 날에서 오늘은 뺀다, 자료가 하나도 없는 달은 비교하지 않는다", () => {
+  const ctx = marginContext(data);
+  const list = profitDays(days, orders, ctx, "2026-12-01", "2026-12-04");
+  assert.deepEqual(monthProfit("2026-12", list, [], [], "in", { today: "2026-12-04" }).adMissingDays, []);
+  assert.deepEqual(monthProfit("2026-12", list, [], [], "in", { today: "2026-12-05" }).adMissingDays, ["2026-12-04"]);
+  const nothing = monthProfit("2026-11", profitDays(orderOnlyDays("2026-11-01", "2026-11-30"), {}, ctx, "2026-11-01", "2026-11-30"), [], []);
+  assert.equal(hasMonthData(nothing), false);
+  assert.equal(hasMonthData(monthProfit("2026-11", [], [expenses[3]], [])), true);
+  assert.equal(monthSheet(monthProfit("2026-12", list, [], []), null).rows[0][2], "지난달");
+});
+
+test("일별 자료 표가 없으면 주문 기준 잠정 날짜로 계산한다", () => {
+  const list = orderOnlyDays("2026-11-29", "2026-12-04");
+  assert.deepEqual([list[0].date, list.at(-1)!.date, list.length], ["2026-11-29", "2026-12-04", 6]);
+  const p = monthProfit("2026-12", profitDays(list, orders, marginContext(data), "2026-12-01", "2026-12-04"), [], []);
+  assert.deepEqual([p.revenue, p.tentative, p.salesMargin], [15000, true, 3018]);
+});
+
+test("상품별 내역이 없는 날·판매방식 대기 날 매출은 상품별 합계에서 빠지므로 따로 알린다", () => {
+  const ctx = marginContext(data);
+  const summaryOnly: SalesDay = { date: "2026-12-06", wingSales: 7000, wingQuantity: 2, wingSource: "wing_summary", advertisingSpend: null };
+  const list = profitDays([...days, summaryOnly], orders, ctx, "2026-12-01", "2026-12-06");
+  const u = unitemizedSales(list);
+  assert.deepEqual(u, { revenue: 7000, noItemDays: 1, waitingDays: 1 }); // 12/4 는 로켓그로스 자료 대기
+  assert.equal(productTotals(productProfit(list)).revenue + u.revenue, 69000 + 7000);
+  assert.match(unitemizedNote(u)!, /상품별 내역이 없는 날 1일의 매출 7,000원/);
+  assert.equal(unitemizedNote({ revenue: 0, noItemDays: 0, waitingDays: 0 }), undefined);
+  assert.deepEqual(productSheet([], "기간", unitemizedNote(u)).rows.at(-1)?.[0], "확인");
+});
+
+test("엑셀: 마진율 차이는 소수 첫째 자리로 반올림", async () => {
+  const ctx = marginContext(data);
+  const list = profitDays(days, orders, ctx, "2026-12-01", "2026-12-04");
+  const now = monthProfit("2026-12", list, [], []);
+  const before = { ...now, month: "2026-11", marginRate: 0.337 };
+  const sheet = monthSheet({ ...now, marginRate: 0.306 }, before);
+  const row = sheet.rows.find((r) => r[0] === "판매 마진율(%)")!;
+  assert.deepEqual(row.slice(1, 4), [30.6, 33.7, -3.1]);
+  const [read] = await readXlsxFile(Buffer.from(writeXlsx([{ name: "a", rows: [[0.1 + 0.2]] }])));
+  assert.deepEqual(read.data, [[0.3]]);
+});
+
+test("recurring_expenses.sql: 두 번 실행해도 안전, 겹치는 이름이 이미 있으면 색인 없이 안내, 연결 칸", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create table auth.users (id uuid);
+    create function auth.uid() returns uuid language sql as $$ select null::uuid $$;`);
+  const sql = (file: string) => readFileSync(new URL(`../../supabase/${file}.sql`, import.meta.url), "utf8");
+  await db.exec(sql("schema"));
+  await db.exec(sql("recurring_expenses"));
+  // 예전에 겹치게 넣어 둔 항목이 있는 장부를 흉내: 색인을 지우고 중복을 넣은 뒤 다시 실행
+  await db.exec("drop index recurring_expenses_open_name");
+  await db.exec(`insert into recurring_expenses (category, name, amount, start_month) values
+    ('보험료', '자동차 보험', 100000, '2026-01'), ('보험료', '자동차  보험', 90000, '2026-02')`);
+  await db.exec(sql("recurring_expenses")); // 실패하지 않음(안내만)
+  const index = async () => (await db.query("select 1 from pg_indexes where indexname = 'recurring_expenses_open_name'")).rows.length;
+  assert.equal(await index(), 0);
+  await db.exec(`update recurring_expenses set end_month = '2026-06' where amount = 100000`);
+  await db.exec(sql("recurring_expenses"));
+  assert.equal(await index(), 1);
+  await assert.rejects(db.exec(`insert into recurring_expenses (category, name, amount, start_month) values ('보험료', ' 자동차 보험', 1, '2026-08')`));
+  // 비용과 매달 항목 연결: 항목을 지우면 연결만 풀린다
+  const id = (await db.query<{ id: number }>("select id from recurring_expenses where end_month is null")).rows[0].id;
+  await db.exec(`insert into expenses (expense_date, category, amount, memo, recurring_id) values ('2026-12-25', '보험료', 120000, '자동차 보험', ${id})`);
+  await db.exec(`delete from recurring_expenses where id = ${id}`);
+  assert.deepEqual((await db.query("select recurring_id from expenses")).rows, [{ recurring_id: null }]);
 });
