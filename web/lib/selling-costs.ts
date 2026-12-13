@@ -80,3 +80,32 @@ export function sellingCostWon(revenue: number, quantity: number, cost: SellingC
   const packing = cost.packingWon * quantity;
   return { fee, logistics, packing, total: fee === null || logistics === null ? null : fee + logistics + packing };
 }
+
+/** Wing 판매 파일(daily_reports 의 sales_items) 한 줄 중 옵션 찾기에 쓰는 부분 */
+export type WingReportRow = {
+  report_date: string;
+  sales_items?: { vendorItemId?: unknown; name?: unknown; productName?: unknown; channel?: unknown }[] | null;
+};
+export type WingOption = { vendorItemId: string; name: string; lastSeen: string; channels: ("seller" | "growth")[] };
+
+/**
+ * Wing 판매 파일에만 있는 옵션(주문·상품 목록에 아직 없는 것)도 판매비용 화면 카드와 붙여넣기 '찾음'에 넣기 위해
+ * 파일 줄에서 옵션 ID·이름·마지막 판매일·판매방식을 모은다. 이름은 가장 최근 파일의 '상품명, 옵션명'.
+ */
+export function wingSoldOptions(reports: WingReportRow[]): WingOption[] {
+  const options = new Map<string, WingOption>();
+  for (const report of [...reports].sort((a, b) => a.report_date.localeCompare(b.report_date))) {
+    for (const item of report.sales_items ?? []) {
+      const id = String(item?.vendorItemId ?? "").trim();
+      if (!/^\d{1,30}$/.test(id)) continue;
+      const product = String(item.productName ?? "").trim();
+      const option = String(item.name ?? "").trim();
+      const name = product && option && !option.startsWith(product) ? `${product}, ${option}` : option || product;
+      const prev = options.get(id);
+      const channels = new Set(prev?.channels ?? []);
+      if (item.channel === "seller" || item.channel === "growth") channels.add(item.channel);
+      options.set(id, { vendorItemId: id, name: name || prev?.name || "", lastSeen: report.report_date, channels: [...channels].sort() });
+    }
+  }
+  return [...options.values()];
+}
