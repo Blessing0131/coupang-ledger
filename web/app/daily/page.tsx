@@ -97,7 +97,7 @@ export default async function DailyPage({ searchParams }: Props) {
           <dl className="ledger-month-summary sales-month-summary" aria-label="월 합계">
             {summaryMetrics.map(({ key, label, amount, partial, tentative }) =>
               <div key={key}><dt>{label}</dt><dd className={amount !== null && amount < 0 ? "loss" : undefined}>
-                {amount === null ? "—" : won(amount)}{amount !== null && (partial || tentative) && <small>{tentative ? "잠정" : "일부"}</small>}
+                {amount === null ? "—" : won(amount)}{amount !== null && (partial || tentative) && <small>{[tentative && "잠정", partial && "일부"].filter(Boolean).join("·")}</small>}
               </dd></div>)}
           </dl>
           <SalesCalendar month={month} days={calendarDays} selected={selectedDay.date} today={snapshot.today} orders={orders}
@@ -105,6 +105,8 @@ export default async function DailyPage({ searchParams }: Props) {
           {lastRun?.rocketGrowth === "failed" && <p className="panel-note">최근 로켓그로스 주문을 가져오지 못했습니다. 이전 자료로 표시하고 다음 수집 때 다시 시도합니다.</p>}
           {lastRun && ["failed", "interrupted"].includes(lastRun.status) && <p className="panel-note">최근 주문 수집이 끝나지 않았습니다. 이전에 가져온 자료를 표시합니다.</p>}
           {salesTotals.afterAdvertising.partial && <p className="panel-note">차감액 합계는 매출과 광고비가 모두 있는 날짜만 더한 금액입니다.</p>}
+          {marginTotals.afterAdvertising.partial && marginTotals.afterAdvertising.amount !== null && <p className="panel-note">
+            판매 마진에 마진 계산 대기 상품이 빠져 있어, 광고비 뺀 마진은 실제보다 낮게 보여요. 판매비용·원가를 넣으면 맞춰져요.</p>}
           {(marginTotals.margin.partial || pendingDays > 0) && <p className="panel-note">판매 마진은 판매비용과 원가를 아는 상품만 더한 금액이에요(<b>일부</b>).
             {pendingDays > 0 && <> 마진 계산 대기 상품이 있는 날 {pendingDays}일. <Link href="/costs">판매비용·원가 넣기</Link></>}</p>}
           {!connected && <p className="panel-note">장부 서버를 연결하면 판매비용과 원가로 상품별 마진을 계산해요.</p>}

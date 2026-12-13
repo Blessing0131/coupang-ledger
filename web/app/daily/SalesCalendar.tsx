@@ -29,7 +29,7 @@ function Amount({ value, missing, partial, tentative, empty = "—" }: {
   if (value === null) return <span className="calendar-no-data" aria-label={missing} title={missing}>{empty}</span>;
   return <span className={value < 0 ? "loss" : undefined}>
     {value.toLocaleString("ko-KR")}
-    {(partial || tentative) && <small className="calendar-partial">{tentative ? "잠정" : "일부"}</small>}
+    {(partial || tentative) && <small className="calendar-partial">{[tentative && "잠정", partial && "일부"].filter(Boolean).join("·")}</small>}
   </span>;
 }
 
