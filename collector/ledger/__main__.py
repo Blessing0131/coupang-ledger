@@ -27,7 +27,7 @@ from .jobs import make_client, run_collection, supabase
 from .mock_coupang import MockCoupangClient
 from .report import build_summary, format_summary
 from .runlock import AlreadyRunning, RunLock, redirect_output_to_log
-from .supabase_sync import SupabaseError
+from .tools import check_supabase_tables
 from .store import Store
 from .timeutil import now_kst, today_kst
 
@@ -136,17 +136,8 @@ def _main(args, config) -> int:
             if not config.supabase_configured:
                 print("SUPABASE_URL 과 SUPABASE_SECRET_KEY 가 .env 에 없습니다.", file=sys.stderr)
                 return 2
-            sync = supabase(config)
-            ok = True
-            for table in ("orders", "claims", "sales", "payouts", "products", "product_costs",
-                          "expenses", "sync_runs", "app_state"):
-                try:
-                    sync.call("GET", table, {"select": "*", "limit": 1}, None, {})
-                    print(f"  OK   {table}")
-                except SupabaseError as exc:
-                    ok = False
-                    print(f"  실패 {table}: {exc}")
-            print("Supabase 연결 정상" if ok else "schema.sql 을 SQL Editor 에서 실행했는지 확인하세요.")
+            ok, lines = check_supabase_tables(supabase(config))
+            print("\n".join(lines))
             return 0 if ok else 1
 
         if args.command == "demo-costs":

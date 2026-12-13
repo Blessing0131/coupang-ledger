@@ -56,6 +56,53 @@ def test_supabase(sync: SupabaseSync) -> tuple[bool, str]:
         return False, f"장부 서버에 연결하지 못했어요. ({str(exc)[:160]})"
 
 
+# ---------- 장부 서버 표 점검 (ledger supabase-check) ----------
+
+# README '실행 순서'와 같은 순서. (SQL 파일, 그 파일이 만드는 표·뷰)
+SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
+    ("schema.sql", ("orders", "claims", "sales", "payouts", "products", "product_costs", "expenses",
+                    "sync_runs", "app_state", "rg_inventory", "namhae_orders", "namhae_order_items")),
+    ("daily_reports.sql", ("daily_reports",)),
+    ("inventory.sql", ("stock_products", "stock_options", "weekly_exchange_rates", "purchase_orders",
+                       "stock_lots", "stock_movements", "stock_balances", "inventory_sale_costs")),
+    ("selling_costs.sql", ("option_fee_rates", "option_cost_rules")),
+    ("cost_basis.sql", ("fx_daily", "sku_unit_costs")),
+    ("rg_settlement.sql", ("rg_settlement_uploads", "rg_settlement_lines")),
+    ("recurring_expenses.sql", ("recurring_expenses",)),
+]
+# daily_reports_ads_products.sql 은 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음).
+
+
+def check_supabase_tables(sync: SupabaseSync) -> tuple[bool, list[str]]:
+    """장부 화면이 쓰는 표를 하나씩 읽어 보고 (모두 있는가, 출력할 줄들)을 돌려준다.
+    없는 표는 어느 SQL 파일을 실행해야 하는지 알려 준다."""
+    lines: list[str] = []
+    missing_files: list[str] = []
+    other_errors = False
+    for sql_file, tables in SQL_TABLES:
+        for table in tables:
+            try:
+                sync.call("GET", table, {"select": "*", "limit": 1}, None, {})
+                lines.append(f"  OK   {table}")
+            except SupabaseError as exc:
+                text = str(exc)
+                if "PGRST205" in text or "42P01" in text:
+                    lines.append(f"  없음 {table} -> supabase/{sql_file} 실행")
+                    if sql_file not in missing_files:
+                        missing_files.append(sql_file)
+                else:
+                    other_errors = True
+                    lines.append(f"  실패 {table}: {text[:160]}")
+    if missing_files:
+        lines.append("Supabase SQL Editor에서 아래 파일을 순서대로 실행하세요(여러 번 실행해도 안전해요):")
+        lines.extend(f"  - supabase/{name}" for name in missing_files)
+    elif other_errors:
+        lines.append("연결이나 권한을 확인하세요(SUPABASE_URL, SUPABASE_SECRET_KEY).")
+    else:
+        lines.append("Supabase 연결 정상, 필요한 표가 모두 있어요.")
+    return not missing_files and not other_errors, lines
+
+
 # ---------- 연습 데이터 지우기 ----------
 
 MOCK_ITEM_IDS = [p.vendor_item_id for p in PRODUCTS]
