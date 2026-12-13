@@ -1,4 +1,4 @@
-import type { DailyOrderPreviews, OrderChannel, RawDailyReport, ReportSaleItem } from "./daily-reports";
+import type { AdProductItem, AdProductsReport, DailyOrderPreviews, OrderChannel, RawDailyReport, ReportSaleItem } from "./daily-reports";
 
 export type SalesDay = {
   date: string;
@@ -13,6 +13,8 @@ export type SalesDay = {
   advertisingSource?: "ads_growth" | "ads_archive" | "ads_detail";
   /** 상세 보고서가 있어 같은 날의 예전 화면 CSV(ads_growth)·보관값은 쓰지 않았음 */
   advertisingCsvIgnored?: boolean;
+  /** 광고센터 상세 보고서의 광고집행 옵션별 광고비(ads_products_pa + ads_products_nca 줄). 나누기는 ad-allocation.ts */
+  adItems?: AdProductItem[];
 };
 
 export function mondayCalendarWeeks<T extends { date: string }>(month: string, days: T[]) {
@@ -93,10 +95,19 @@ export function salesPeriod(days: SalesDay[], through: string, orders: DailyOrde
   })) as Record<(typeof salesMetrics)[number]["key"], { amount: number | null; partial: boolean; tentative: boolean }>;
 }
 
-export function salesMonthDays(month: string, reports: RawDailyReport[]): SalesDay[] {
+export function salesMonthDays(month: string, reports: (RawDailyReport | AdProductsReport)[]): SalesDay[] {
   const [year, monthNumber] = month.split("-").map(Number);
   const length = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-  const bySourceAndDate = new Map(reports.map((report) => [report.source + "|" + report.report_date, report]));
+  const adProducts = new Map<string, AdProductItem[]>();
+  const bySourceAndDate = new Map<string, RawDailyReport>();
+  for (const report of reports) {
+    if (report.source === "ads_products_pa" || report.source === "ads_products_nca") {
+      const items = Array.isArray(report.sales_items) ? report.sales_items as AdProductItem[] : [];
+      adProducts.set(report.report_date, [...(adProducts.get(report.report_date) ?? []), ...items]);
+    } else {
+      bySourceAndDate.set(report.source + "|" + report.report_date, report as RawDailyReport);
+    }
+  }
   return Array.from({ length }, (_, index) => {
     const date = month + "-" + String(index + 1).padStart(2, "0");
     const get = (source: RawDailyReport["source"]) => bySourceAndDate.get(source + "|" + date);
@@ -123,6 +134,7 @@ export function salesMonthDays(month: string, reports: RawDailyReport[]): SalesD
       advertisingSpend: detailed ?? (ads ? Number(ads.amount) : null),
       advertisingSource: detailed !== null ? "ads_detail" : growth ? "ads_growth" : archive ? "ads_archive" : undefined,
       ...(detailed !== null && (growth || archive) && { advertisingCsvIgnored: true }),
+      ...(adProducts.has(date) && { adItems: adProducts.get(date) }),
     };
   });
 }

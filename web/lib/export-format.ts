@@ -4,6 +4,7 @@
  * 금액은 화면과 같은 부가세 기준(포함, 또는 ÷1.1 어림값). 빼는 금액(수수료·원가·광고비·고정지출)도 양수로 적는다.
  * 계산은 하지 않는다(profit.ts 결과를 표로 옮기기만).
  */
+import type { PeriodAds } from "./ad-allocation";
 import type { MonthProfit, OptionProfit, ProductProfit } from "./profit";
 import { categoryLabel } from "./profit.ts";
 import { GRADE_NAMES } from "./unit-cost.ts";
@@ -35,7 +36,8 @@ export const MONTH_ROWS: { label: string; value: (p: MonthProfit) => number | nu
   { label: "판매 마진", value: (p) => p.salesMargin, memo: (p) => (p.marginPartial ? "일부(마진 계산 대기 제외)" : "") },
   { label: "판매 마진율(%)", value: (p) => pct(p.marginRate) },
   { label: "쿠팡 광고비", value: (p) => p.coupangAds,
-    memo: (p) => (p.coupangAds === null ? "광고비 자료 없음" : p.adMissingDays.length ? `광고비 자료 없는 날 ${p.adMissingDays.length}일` : "") },
+    memo: (p) => [p.coupangAds === null ? "광고비 자료 없음" : p.adMissingDays.length ? `광고비 자료 없는 날 ${p.adMissingDays.length}일` : "",
+      p.coupangAds !== null && p.adSplit.hasOptions ? `상품별로 나눈 광고비 ${p.adSplit.allocated}원 · 미배분 ${p.adSplit.unallocated}원` : ""].filter(Boolean).join(", ") },
   { label: "외부 광고비", value: (p) => p.externalAds.amount },
 ];
 
@@ -81,7 +83,10 @@ export function costSheet(current: MonthProfit): XlsxSheet {
   return { name: COST_SHEET_NAME, rows, widths: [24, 28, 14, 14, 24, 30] };
 }
 
-/** 상품별 손익 열(옵션 한 줄). 단계 5에서 광고비·광고 수익률을 채운다. */
+/**
+ * 상품별 손익 열(옵션 한 줄). 광고비는 광고집행 옵션 기준(단계 5), 상품별 광고 자료가 없는 기간은 빈칸.
+ * 광고 후 마진 = 판매 마진 − 광고비, 손익분기 광고 수익률 = 1 ÷ 광고 전 마진율(마진율이 0 이하면 빈칸).
+ */
 export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: OptionProfit, p: ProductProfit) => XlsxCell }[] = [
   { header: "상품", width: 30, value: (_, p) => p.name },
   { header: "옵션", width: 28, value: (o) => o.name },
@@ -97,18 +102,33 @@ export const PRODUCT_COLUMNS: { header: string; width: number; value: (o: Option
   { header: "마진율(%)", width: 10, value: (o) => pct(o.marginRate) },
   { header: "마진 계산 대기 매출", width: 16, value: (o) => o.pendingRevenue || null },
   { header: "광고비", width: 12, value: (o) => o.advertising },
-  { header: "광고 수익률(%)", width: 13, value: (o) => pct(o.adReturn) },
-  { header: "확인", width: 22, value: (o) => [o.warning === "loss" ? "적자" : o.warning === "low" ? "마진율 10% 미만" : "",
-    o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : ""].filter(Boolean).join(", ") },
+  { header: "광고 전환매출(14일)", width: 16, value: (o) => o.ad.revenue14d },
+  { header: "광고 수익률 14일(%)", width: 15, value: (o) => pct(o.ad.return14d) },
+  { header: "광고 수익률 1일(%)", width: 14, value: (o) => pct(o.ad.return1d) },
+  { header: "광고 후 마진", width: 13, value: (o) => o.ad.afterAds },
+  { header: "손익분기 광고 수익률(%)", width: 18, value: (o) => pct(o.ad.breakEven) },
+  { header: "확인", width: 26, value: (o) => [o.warning === "loss" ? "적자" : o.warning === "low" ? "마진율 10% 미만" : "",
+    o.margin === null ? "마진 계산 대기" : o.pendingRevenue ? "일부 대기" : "", o.tentative ? "주문 기준 잠정 포함" : "",
+    o.ad.warning === "below" ? "광고 수익률이 손익분기보다 낮음" : o.ad.warning === "no_margin" ? "마진 없이 광고" : o.ad.warning === "no_sales" ? "판매 없이 광고" : "",
+  ].filter(Boolean).join(", ") },
 ];
 
-/** note: 상품별 합계가 일부일 때의 안내(상품별 내역 없는 매출 등). 있으면 '확인' 줄로 붙인다 */
-export function productSheet(products: ProductProfit[], label: string, note?: string): XlsxSheet {
+/**
+ * note: 상품별 합계가 일부일 때의 안내(상품별 내역 없는 매출 등). 있으면 '확인' 줄로 붙인다.
+ * ads: 기간 광고비의 상품별·미배분 나누기(ad-allocation.ts periodAds). 있으면 광고비 합계·나눈 광고비·미배분 줄을 붙인다.
+ */
+export function productSheet(products: ProductProfit[], label: string, note?: string, ads?: PeriodAds): XlsxSheet {
   const rows: XlsxCell[][] = [PRODUCT_COLUMNS.map((c) => c.header)];
   for (const product of products) for (const option of product.options) rows.push(PRODUCT_COLUMNS.map((c) => c.value(option, product)));
   rows.push([]);
   rows.push(["기간", label]);
   if (note) rows.push(["확인", note]);
+  if (ads && ads.total !== null) {
+    rows.push(["쿠팡 광고비(기간 합계)", ads.total]);
+    rows.push(["상품별로 나눈 광고비", ads.allocated]);
+    rows.push(["상품 미배분 광고비", ads.unallocated, ads.totalOnlyDays.length ? `광고비 합계만 있는 날 ${ads.totalOnlyDays.length}일 포함` : ""]);
+    if (ads.overDays.length) rows.push(["확인 필요", `상품별 광고비가 그날 광고비보다 많은 날 ${ads.overDays.map((d) => d.date).join(", ")}`]);
+  }
   return { name: PRODUCT_SHEET_NAME, rows, widths: PRODUCT_COLUMNS.map((c) => c.width) };
 }
 

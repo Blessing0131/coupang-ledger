@@ -1,7 +1,9 @@
 import type { Snapshot } from "@/lib/data";
 import type { RawDailyReport } from "@/lib/daily-reports";
 import { salesMonthDays, type SalesDay } from "@/lib/daily-sales";
-import { type VatView } from "@/lib/margin";
+import type { AdWindow } from "@/lib/ad-allocation";
+import { periodAds } from "@/lib/ad-allocation";
+import { type MarginContext, type VatView } from "@/lib/margin";
 import { marginContext } from "@/lib/margin-context";
 import {
   hasMonthData, monthEnd, monthProfit, orderOnlyDays, unitemizedSales, monthsBetween, previousMonth, productProfit, profitDays,
@@ -93,22 +95,27 @@ export async function loadMonthProfit(snapshot: Snapshot, month: string, vat: Va
     current: monthProfit(month, current, costs.expenses, recurring, vat, { today: snapshot.today }),
     // 지난달 매출·비용이 하나도 없으면 비교하지 않는다('—')
     previous: hasMonthData(previous) ? previous : null,
-    products: productProfit(current, "revenue"),
+    products: productProfit(current, "revenue", { lookup: optionLookup(ctx, to) }),
     unitemized: unitemizedSales(current),
     reportsInstalled: days !== null, recurringInstalled: costs.recurring !== null,
     costsInstalled: margin.costsInstalled, basisInstalled: margin.basisInstalled,
   };
 }
 
-/** 기간 상품별 손익 */
-export async function loadProductProfit(snapshot: Snapshot, from: string, to: string, vat: VatView, sort: MarginSort = "revenue") {
+/** 판매 없이 광고만 한 옵션을 재고 상품(SKU)·등급으로 묶기 위한 찾기 */
+const optionLookup = (ctx: MarginContext, day: string) => (id: string) => ({ sku: ctx.unitCost(id, day).sku, grade: ctx.grade?.(id) ?? null });
+
+/** 기간 상품별 손익. ads: 기간 광고비의 상품별·미배분 나누기 */
+export async function loadProductProfit(snapshot: Snapshot, from: string, to: string, vat: VatView, sort: MarginSort = "revenue",
+  adWindow: AdWindow = "14d") {
   const db = await signedInClient();
   const [days, margin] = await Promise.all([loadSalesDays(db, from, to), loadMarginData(db, from)]);
   const ctx = marginContext(margin, vat);
   const list = profitDays(days ?? orderOnlyDays(from, to), snapshot.orderPreviews ?? {}, ctx, from, to);
   return {
-    products: productProfit(list, sort),
+    products: productProfit(list, sort, { adWindow, lookup: optionLookup(ctx, to) }),
     unitemized: unitemizedSales(list),
+    ads: periodAds(list.map((d) => d.ads)),
     days: list,
     reportsInstalled: days !== null,
     costsInstalled: margin.costsInstalled,

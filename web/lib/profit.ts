@@ -14,7 +14,11 @@
  * - 광고비 두 번 빼기 방지: 그 달에 광고센터 보고서 광고비가 하루라도 있으면, 비용 입력의 예전 항목 `광고비`(쿠팡 광고비를 손으로 넣던 것)는
  *   빼지 않고 줄을 그어 보여 준다. `외부 광고비`는 항상 뺀다.
  * - 부가세 제외 보기(vat = "ex"): /daily 와 같이 모든 금액을 1.1로 나눈 어림값. 보험료·대출이자처럼 부가세가 없는 금액도 함께 나눈다.
+ * - 상품별 광고(단계 5): 하루 광고비를 ad-allocation.ts 로 광고집행 옵션별·미배분으로 나눠 보여 준다.
+ *   순수익은 여전히 그날 합계(쿠팡 광고비)로만 뺀다. 옵션별 '광고 후 마진'은 보여 주기용이라 순수익 계산에 다시 쓰지 않는다.
  */
+import { adReturn, breakEvenAdReturn, conversionPartial, dayAds, mergeAdOptions, periodAds,
+  type AdOption, type AdWindow, type DayAds, type PeriodAds } from "./ad-allocation.ts";
 import type { DailyOrderPreviews, OrderChannel, ReportSaleItem } from "./daily-reports";
 import { dailySales, salesMonthDays, type SalesDay } from "./daily-sales.ts";
 import { salesMargin, vatAmount, type MarginContext, type MarginRow, type MarginSort, type MissingPart, type SalesMargin, type VatView } from "./margin.ts";
@@ -139,6 +143,8 @@ export type ProfitDay = {
   revenue: number | null;
   waiting: OrderChannel[];
   margin: SalesMargin<SaleItem>;
+  /** 그날 광고비의 상품별·미배분 나누기(보여 주기용, 부가세 보기 적용) */
+  ads: DayAds;
 };
 
 /** 기간 안의 날마다 dailySales → salesMargin. /daily 달력과 같은 계산이다. */
@@ -150,6 +156,7 @@ export function profitDays(days: SalesDay[], orders: DailyOrderPreviews, ctx: Ma
       revenue: sales.revenue === null ? null : vatAmount(sales.revenue, ctx.vat ?? "in"),
       waiting: sales.waiting,
       margin: salesMargin(sales, day.date, ctx),
+      ads: dayAds(day.date, sales.advertising, day.adItems ?? [], ctx.vat ?? "in"),
     };
   });
 }
@@ -189,6 +196,8 @@ export type MonthProfit = {
   coupangAds: number | null;
   /** 매출은 있는데 광고비 자료가 없는 날 */
   adMissingDays: string[];
+  /** 쿠팡 광고비의 상품별·미배분 나누기(보여 주기만, 순수익 계산에는 쓰지 않음) */
+  adSplit: PeriodAds;
   externalAds: CostLine;
   legacyAds: CostLine & { excluded: boolean };
   fixed: CostLine[];
@@ -236,6 +245,7 @@ export function monthProfit(month: string, days: ProfitDay[], expenses: ExpenseE
     marginPartial: pendingRows.length > 0 || noItemDays > 0 || waitingDays > 0,
     coupangAds,
     adMissingDays: sold.filter((d) => d.margin.advertising === null && (!options.today || d.date < options.today)).map((d) => d.date),
+    adSplit: periodAds(inMonth.map((d) => d.ads)),
     externalAds: costs.externalAds,
     legacyAds: { ...costs.legacyAds, excluded: !legacyCounted && costs.legacyAds.entries.length > 0 },
     fixed: costs.fixed,
@@ -282,10 +292,41 @@ export type OptionProfit = {
   /** 주문 기준 잠정 줄이 섞였는지 */
   tentative: boolean;
   warning: ProfitWarning;
-  /** 단계 5(상품별 광고)에서 채운다: 상품에 붙은 광고비와 광고 수익률(광고 전환매출 ÷ 광고비) */
+  /**
+   * 상품별 광고(단계 5). 광고집행 옵션에 붙은 광고비. 기간 안에 상품별 광고 자료가 하루도 없으면 null(모름),
+   * 있으면 합계(그 자료에 없던 옵션은 0원). 간단 CSV만 있는 날의 광고비는 '상품 미배분 광고비'로 따로 본다.
+   */
   advertising: number | null;
+  /** 광고 수익률(고른 기준 1일·14일, 1 = 100%) = 광고 전환매출 ÷ 광고비 */
   adReturn: number | null;
+  ad: OptionAd;
 };
+
+/** 옵션·상품의 광고 자세한 값 */
+export type OptionAd = {
+  window: AdWindow;
+  revenue1d: number | null;
+  revenue14d: number | null;
+  /** 전환매출 자료가 있는 광고비(광고 수익률의 분모) */
+  spend1d: number;
+  spend14d: number;
+  return1d: number | null;
+  return14d: number | null;
+  clicks: number | null;
+  impressions: number | null;
+  /** 전환매출 칸이 없는 보고서(신규 구매 고객 확보)의 광고비가 섞여 광고 수익률을 일부 광고비로만 계산함 */
+  conversionPartial: boolean;
+  /** 광고 후 마진 = 판매 마진 − 광고비. 둘 중 하나라도 모르면 null */
+  afterAds: number | null;
+  /** 손익분기 광고 수익률(1 = 100%) = 1 ÷ 광고 전 마진율. 마진율을 모르거나 0 이하면 null */
+  breakEven: number | null;
+  /** below: 광고 수익률이 손익분기보다 낮음, no_margin: 판매 마진율이 0 이하인데 광고비를 씀, no_sales: 판매 없이 광고비만 씀 */
+  warning: AdWarning;
+  /** 이 기간에 판매가 없고 광고비만 있는 옵션 */
+  adOnly: boolean;
+};
+
+export type AdWarning = "below" | "no_margin" | "no_sales" | null;
 
 export type ProfitWarning = "loss" | "low" | null;
 /** 마진율이 이보다 낮으면 '저마진' 경고 */
@@ -323,32 +364,73 @@ function addUp(list: Totals[]): Totals {
   };
 }
 
+/** 옵션·상품 광고 값. sums: 기간 동안 그 옵션(들)의 광고 합, adKnown: 기간 안에 상품별 광고 자료가 하루라도 있는지 */
+function optionAd(sums: AdOption | null, adKnown: boolean, margin: number | null, marginRate: number | null, sold: boolean,
+  window: AdWindow): { advertising: number | null; adReturn: number | null; ad: OptionAd } {
+  const advertising = sums ? sums.amount : adKnown ? 0 : null;
+  const return1d = sums ? adReturn(sums, "1d") : null;
+  const return14d = sums ? adReturn(sums, "14d") : null;
+  const chosen = window === "1d" ? return1d : return14d;
+  const breakEven = breakEvenAdReturn(marginRate);
+  const spent = (advertising ?? 0) > 0;
+  const warning: AdWarning = !spent ? null : !sold ? "no_sales"
+    : margin !== null && margin <= 0 ? "no_margin"
+    : breakEven !== null && chosen !== null && chosen < breakEven ? "below" : null;
+  return {
+    advertising, adReturn: chosen,
+    ad: {
+      window, revenue1d: sums?.revenue1d ?? null, revenue14d: sums?.revenue14d ?? null, spend1d: sums?.spend1d ?? 0, spend14d: sums?.spend14d ?? 0,
+      return1d, return14d, clicks: sums?.clicks ?? null, impressions: sums?.impressions ?? null,
+      conversionPartial: sums ? conversionPartial(sums) : false,
+      afterAds: margin === null || advertising === null ? null : margin - advertising,
+      breakEven, warning, adOnly: spent && !sold,
+    },
+  };
+}
+
+/** 옵션 광고 값을 다시 AdOption 모양으로(상품 묶음 합계용) */
+const adSums = (o: OptionProfit): AdOption | null => (o.advertising === null ? null : {
+  vendorItemId: o.vendorItemId, name: o.name, amount: o.advertising, revenue1d: o.ad.revenue1d, revenue14d: o.ad.revenue14d,
+  spend1d: o.ad.spend1d, spend14d: o.ad.spend14d, clicks: o.ad.clicks, impressions: o.ad.impressions,
+});
+
+export type ProductProfitOptions = {
+  /** 광고 수익률 기준(기본 14일) */
+  adWindow?: AdWindow;
+  /** 판매 없이 광고만 한 옵션을 같은 재고 상품으로 묶기 위한 찾기(margin-context 의 원가·등급 자료) */
+  lookup?: (vendorItemId: string) => { sku: string | null; grade: Grade | null };
+};
+
 /**
  * 기간 안의 상품별 손익: 옵션(같은 판매방식)마다 여러 날을 더하고, 같은 재고 상품(SKU)의 등급 옵션은 한 상품 아래로,
  * 연결 안 된 옵션은 상품명으로 묶는다(margin.ts groupByProduct 와 같은 규칙).
  * 판 것이 없는 줄(수량 0·매출 0)은 뺀다. 마진은 아는 줄만 더하고, 모르는 줄의 매출은 pendingRevenue.
+ * 광고비(단계 5)는 광고집행 옵션ID가 같은 옵션에 붙인다. 같은 옵션ID가 판매방식별로 둘이면 매출이 큰 쪽에 붙인다.
+ * 기간에 판매는 없고 광고비만 있는 옵션도 줄로 넣는다(판매 마진 0원, 광고 후 마진 = −광고비).
  */
-export function productProfit(days: ProfitDay[], sort: MarginSort = "revenue"): ProductProfit[] {
-  const options = new Map<string, { rows: MarginRow<SaleItem>[]; last: string }>();
+export function productProfit(days: ProfitDay[], sort: MarginSort = "revenue", options: ProductProfitOptions = {}): ProductProfit[] {
+  const window = options.adWindow ?? "14d";
+  const byOption = new Map<string, { rows: MarginRow<SaleItem>[]; last: string }>();
   for (const day of days) {
     for (const row of day.margin.rows) {
       if (row.quantity === 0 && row.amount === 0) continue;
       const key = `${row.vendorItemId}|${row.channel ?? ""}`;
-      const entry = options.get(key) ?? { rows: [], last: day.date };
+      const entry = byOption.get(key) ?? { rows: [], last: day.date };
       entry.rows.push(row);
       entry.last = day.date;
-      options.set(key, entry);
+      byOption.set(key, entry);
     }
   }
+  const ads = periodAds(days.map((d) => d.ads));
+  const adById = new Map(ads.options.map((o) => [o.vendorItemId, o]));
   const compare = sort === "margin" ? byMargin : byRevenue;
-  const list: OptionProfit[] = [...options.entries()].map(([key, { rows }]) => {
+  const sales = [...byOption.entries()].map(([key, { rows }]) => {
     const known = rows.filter((r) => r.margin !== null);
     const pending = rows.filter((r) => r.margin === null);
     const latest = rows[rows.length - 1];
     const named = [...rows].reverse().find((r) => r.origin === "wing") ?? latest;
     const margin = known.length ? known.reduce((s, r) => s + r.margin!, 0) : null;
     const knownRevenue = known.reduce((s, r) => s + r.revenue, 0);
-    const marginRate = rateOf(margin, knownRevenue);
     return {
       key, vendorItemId: latest.vendorItemId, channel: latest.channel ?? null,
       name: (named.name || latest.name || "").trim(), productName: rows.map((r) => r.productName).findLast(Boolean)?.trim() || null,
@@ -359,12 +441,29 @@ export function productProfit(days: ProfitDay[], sort: MarginSort = "revenue"): 
       fee: known.reduce((s, r) => s + r.fee!, 0),
       logistics: known.reduce((s, r) => s + r.logistics! + r.packing, 0),
       cost: known.reduce((s, r) => s + r.cost!, 0),
-      margin, knownRevenue, marginRate,
+      margin, knownRevenue, marginRate: rateOf(margin, knownRevenue),
       pendingRevenue: pending.reduce((s, r) => s + r.revenue, 0),
       missing: [...new Set(pending.flatMap((r) => r.missing))],
       tentative: rows.some((r) => r.origin === "order"),
-      warning: warningOf(margin, marginRate),
-      advertising: null, adReturn: null,
+    };
+  });
+  // 광고비를 붙일 옵션: 같은 옵션ID 중 매출이 큰 것
+  const adTarget = new Map<string, string>();
+  for (const o of [...sales].sort((a, b) => b.revenue - a.revenue)) if (!adTarget.has(o.vendorItemId)) adTarget.set(o.vendorItemId, o.key);
+  const list: OptionProfit[] = sales.map((o) => {
+    const sums = adTarget.get(o.vendorItemId) === o.key ? adById.get(o.vendorItemId) ?? null : null;
+    return { ...o, warning: warningOf(o.margin, o.marginRate),
+      ...optionAd(sums, ads.hasOptions, o.margin, o.marginRate, o.quantity !== 0 || o.revenue !== 0, window) };
+  });
+  // 판매 없이 광고비만 있는 옵션
+  const adOnly: OptionProfit[] = ads.options.filter((a) => !adTarget.has(a.vendorItemId)).map((a) => {
+    const info = options.lookup?.(a.vendorItemId) ?? { sku: null, grade: null };
+    return {
+      key: `${a.vendorItemId}|ad`, vendorItemId: a.vendorItemId, channel: null, name: a.name, productName: null,
+      sku: info.sku, grade: info.grade, resale: Boolean(info.grade && info.grade !== "new"),
+      quantity: 0, revenue: 0, fee: 0, logistics: 0, cost: 0, margin: 0, knownRevenue: 0, marginRate: null,
+      pendingRevenue: 0, missing: [], tentative: false, warning: null,
+      ...optionAd(a, true, 0, null, false, window),
     };
   });
   const groups = new Map<string, OptionProfit[]>();
@@ -373,17 +472,31 @@ export function productProfit(days: ProfitDay[], sort: MarginSort = "revenue"): 
     const key = option.sku ? `sku:${option.sku}` : label ? `name:${label}` : `option:${option.vendorItemId}`;
     groups.set(key, [...(groups.get(key) ?? []), option]);
   }
+  const labels = [...groups.keys()].filter((k) => k.startsWith("name:")).map((k) => k.slice(5)).sort((a, b) => b.length - a.length);
+  for (const option of adOnly) {
+    // 재고 상품으로 묶이거나, 광고 보고서의 상품명이 '상품명, 옵션'이면 판매된 같은 상품 아래로 넣는다.
+    const label = !option.sku ? labels.find((l) => option.name === l || option.name.startsWith(l + ",")) : undefined;
+    if (label) {
+      option.productName = label;
+      option.name = option.name.slice(label.length).replace(/^,\s*/, "").trim();
+    }
+    const key = option.sku ? `sku:${option.sku}` : label ? `name:${label}` : option.name ? `name:${option.name}` : `option:${option.vendorItemId}`;
+    groups.set(key, [...(groups.get(key) ?? []), option]);
+  }
   return [...groups.entries()].map(([key, opts]): ProductProfit => {
     const totals = addUp(opts);
     const main = opts.find((o) => !o.resale && (o.grade ?? "new") === "new" && o.productName)
       ?? opts.find((o) => o.productName) ?? opts.find((o) => !o.resale) ?? opts[0];
     const marginRate = rateOf(totals.margin, totals.knownRevenue);
+    const sums = opts.map(adSums).filter((a): a is AdOption => a !== null);
+    const merged = sums.length ? mergeAdOptions(sums.map((a) => ({ ...a, vendorItemId: key })))[0] : null;
+    const adKnown = opts.some((o) => o.advertising !== null);
     return {
       key, name: (main.productName || main.name).trim() || "상품명 자료 없음", sku: opts[0].sku,
       ...totals, marginRate, warning: warningOf(totals.margin, marginRate),
       options: [...opts].sort(compare),
       pendingCount: opts.filter((o) => o.pendingRevenue !== 0 || o.margin === null).length,
-      advertising: null, adReturn: null,
+      ...optionAd(merged, adKnown, totals.margin, marginRate, totals.quantity !== 0 || totals.revenue !== 0, window),
     };
   }).sort(compare);
 }
