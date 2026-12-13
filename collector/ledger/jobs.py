@@ -9,6 +9,7 @@ from .alerts import Notifier
 from .config import Config
 from .coupang_client import CoupangClient
 from .export import write_snapshot
+from .fx import collect_fx
 from .mock_coupang import MockCoupangClient
 from .namhae_client import NamhaeAuthError, NamhaeClient, NamhaeError
 from .runner import KEY_LIFETIME_DAYS, RunResult, current_public_ip, run_sync
@@ -79,10 +80,12 @@ def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: st
         if result.status == "success":
             counts = sync.push(store, result.started_at)
             counts["option_fee_rates"] = sync.push_fee_rates(store)
+            counts["fx_daily"] = sync.push_fx(store)
             store.set_state("supabase_pushed", result.started_at, now_kst().isoformat())
             print(f"Supabase 올리기: {counts}")
         else:
             sync.push_runs(store)
+            sync.push_fx(store)   # 환율은 쿠팡 수집 결과와 상관없이 올린다
         expires = (config.key_issued_at + timedelta(days=KEY_LIFETIME_DAYS)).isoformat() \
             if config.key_issued_at else ""
         sync.push_state({"mode": mode, "key_expires_on": expires}, now_kst().isoformat())
@@ -107,6 +110,8 @@ def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str
     try:
         ip_lookup = current_public_ip if mode == "live" else None
         result = run_sync(config, client, store, notifier, today=today, mode=mode, ip_lookup=ip_lookup)
+        saved, fx_error = collect_fx(store, today, mode)   # 실패해도 기록만 남긴다
+        print(fx_error or f"시장 환율 {saved}일치를 확인했어요.")
         if config.supabase_configured:
             sync_with_supabase(config, store, result, mode, notifier)
         if mode == "live" and config.has_namhae_keys and config.namhae_order_numbers:

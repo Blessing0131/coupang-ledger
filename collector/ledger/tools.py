@@ -71,6 +71,7 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         marks = ",".join("?" for _ in MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM products WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM product_costs WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
+        counts["fx_daily"] = store.conn.execute("DELETE FROM fx_daily WHERE provider='mock'").rowcount
         store.conn.execute("DELETE FROM expenses")
         store.conn.execute("DELETE FROM sync_runs WHERE mode='mock'")
         store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error')")
@@ -85,6 +86,11 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         try:
             sync.call("DELETE", "option_fee_rates", {"source": "eq.mock"}, None, {"Prefer": "return=minimal"})
         except SupabaseError as exc:   # selling_costs.sql 실행 전의 장부 서버
+            if "PGRST205" not in str(exc) and "42P01" not in str(exc):
+                raise
+        try:
+            sync.call("DELETE", "fx_daily", {"provider": "eq.mock"}, None, {"Prefer": "return=minimal"})
+        except SupabaseError as exc:   # cost_basis.sql 실행 전의 장부 서버
             if "PGRST205" not in str(exc) and "42P01" not in str(exc):
                 raise
         try:

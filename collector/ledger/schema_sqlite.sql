@@ -153,3 +153,13 @@ CREATE TABLE IF NOT EXISTS option_fee_rates (
     updated_at       TEXT NOT NULL,
     PRIMARY KEY (vendor_item_id, fee_pct, source)
 );
+
+-- 위안 → 원 시장 환율(하루 한 줄). provider: frankfurter | mock(연습용). pending_upload=1 이면 장부 서버에 아직 안 올림.
+-- 장부 서버(fx_daily)에는 source='market' 으로 올린다. 사용자가 화면에서 직접 넣은 환율은 서버에만 있다.
+CREATE TABLE IF NOT EXISTS fx_daily (
+    day              TEXT PRIMARY KEY,
+    krw_per_cny      REAL NOT NULL,
+    provider         TEXT NOT NULL,
+    fetched_at       TEXT NOT NULL,
+    pending_upload   INTEGER NOT NULL DEFAULT 1
+);

@@ -77,6 +77,18 @@ class Store:
         )
         return len(rows)
 
+    def record_fx(self, rates: dict[str, float], provider: str, fetched_at: str) -> int:
+        """날짜별 시장 환율을 저장한다. 값이 바뀐 날만 다시 올리도록 표시한다."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO fx_daily (day, krw_per_cny, provider, fetched_at, pending_upload) VALUES (?, ?, ?, ?, 1) "
+                "ON CONFLICT(day) DO UPDATE SET krw_per_cny=excluded.krw_per_cny, provider=excluded.provider, "
+                "fetched_at=excluded.fetched_at, pending_upload=CASE WHEN fx_daily.krw_per_cny <> excluded.krw_per_cny "
+                "OR fx_daily.provider <> excluded.provider THEN 1 ELSE fx_daily.pending_upload END",
+                [(day, rate, provider, fetched_at) for day, rate in sorted(rates.items())],
+            )
+        return len(rates)
+
     def touch_products(self, rows: list[dict], seen_on: str) -> None:
         for row in rows:
             if row["vendor_item_id"] == "DELIVERY":
