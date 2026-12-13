@@ -3,78 +3,137 @@ import { deleteExpense } from "@/app/actions";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
-import { monthLabel, shortDay, won } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { dailySales } from "@/lib/daily-sales";
+import { monthLabel, shortDay, shortMonth, won } from "@/lib/format";
+import { categoryLabel, LEGACY_AD_CATEGORY, monthCosts, monthEnd, recurringActive, type RecurringItem } from "@/lib/profit";
+import { loadCosts, loadSalesDays } from "@/lib/supabase/profit";
+import { signedInClient } from "@/lib/supabase/server";
+import { deleteRecurring, resumeRecurring, stopRecurring } from "./actions";
 import ExpenseForm from "./ExpenseForm";
+import { MonthAmountForm, RecurringForm } from "./RecurringForms";
 
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
-type Expense = { id: number; expense_date: string; category: string; amount: number; memo: string | null };
 
-async function loadExpenses(month: string): Promise<Expense[]> {
-  const supabase = await createClient();
-  const [y, m] = month.split("-").map(Number);
-  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
-  const { data } = await supabase
-    .from("expenses")
-    .select("id,expense_date,category,amount,memo")
-    .gte("expense_date", `${month}-01`)
-    .lt("expense_date", next)
-    .order("expense_date", { ascending: false });
-  return (data ?? []) as Expense[];
-}
+const monthText = (month: string) => `${month.slice(0, 4)}.${Number(month.slice(5))}`;
+const period = (r: RecurringItem) => `${monthText(r.start_month)}부터${r.end_month ? ` ${monthText(r.end_month)}까지` : ""}`;
 
 export default async function ExpensesPage({ searchParams }: Props) {
   const snapshot = await getSnapshot();
   if (!snapshot) return <NoData />;
   const month = pickMonth(snapshot, (await searchParams).month);
+  const header = <PageHeader snapshot={snapshot} title="비용 입력" month={month} basePath="/expenses" />;
 
   if (!supabaseEnabled()) {
-    return (
-      <main>
-        <PageHeader snapshot={snapshot} title="비용" month={month} basePath="/expenses" />
-        <p className="lead">비용 입력은 Supabase를 연결하면 쓸 수 있어요.</p>
-      </main>
-    );
+    return <main>{header}<p className="lead">비용 입력은 Supabase를 연결하면 쓸 수 있어요.</p></main>;
   }
 
-  const expenses = await loadExpenses(month);
-  const total = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+  const db = await signedInClient();
+  const [costs, days] = await Promise.all([loadCosts(db, `${month}-01`, monthEnd(month)), loadSalesDays(db, `${month}-01`, monthEnd(month))]);
+  // 광고비는 일별 장부와 같은 계산(dailySales)으로 그 달에 광고센터 광고비가 있는지 본다.
+  const hasAdData = (days ?? []).some((day) => day.date <= snapshot.today && dailySales(day).advertising !== null);
+  const recurring = costs.recurring ?? [];
+  const lines = monthCosts(month, costs.expenses, recurring, { hasAdData });
+  const counted = lines.entries.filter((e) => e.status === "counted");
+  const total = counted.reduce((sum, e) => sum + e.amount, 0);
+  const expenseEntries = lines.entries.filter((e) => e.source === "expense").sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.id - a.id);
+  const recurringStatus = new Map(lines.entries.filter((e) => e.source === "recurring").map((e) => [e.id, e]));
+  const active = recurring.filter((r) => recurringActive(r, month));
+  const other = recurring.filter((r) => !recurringActive(r, month));
   const defaultDate = snapshot.today.startsWith(month) ? snapshot.today : `${month}-01`;
 
   return (
-    <main>
-      <PageHeader snapshot={snapshot} title="비용" month={month} basePath="/expenses" />
+    <main className="expenses-page">
+      {header}
       <p className="lead">
-        {monthLabel(month)} 비용 <strong>{won(total)}</strong>. 예상이익에서 빠져요.
+        {monthLabel(month)} 비용 <strong>{won(total)}</strong>(매달 나가는 돈 포함). <Link href={`/monthly?month=${month}`} className="inline-link">월 손익</Link>에서 판매 마진에서 빠져요.
       </p>
+
+      <section className="panel" id="recurring" aria-labelledby="recurring-title">
+        <h2 id="recurring-title">매달 나가는 돈</h2>
+        <p className="panel-note">보험료·대출이자처럼 매달 나가는 돈은 한 번만 등록하면 달마다 월 손익에 자동으로 들어가요. 어느 달만 금액이 다르면 그 달에 같은 이름으로 금액을 넣어 주세요(그 금액을 대신 써요).</p>
+        {costs.recurring === null ? <p className="alert">아직 쓸 수 없어요. Supabase SQL Editor에서 recurring_expenses.sql을 한 번 실행해 주세요.</p> : <>
+          {active.length === 0 && <p className="panel-note">{shortMonth(month)}에 들어가는 항목이 없어요.</p>}
+          <ul className="recurring-list">
+            {active.map((r) => {
+              const entry = recurringStatus.get(r.id);
+              const replaced = entry?.status === "replaced";
+              return <li key={r.id}>
+                <details className="recurring-item">
+                  <summary>
+                    <span><strong>{r.name}</strong><small>{categoryLabel(r.category)}{r.day_of_month ? ` · 매달 ${r.day_of_month}일` : ""} · {period(r)}</small>
+                      <small className={replaced ? "recurring-state replaced" : "recurring-state"}>{replaced ? `${shortMonth(month)}은 직접 넣은 금액을 써요` : `${shortMonth(month)} 월 손익에 자동으로 들어가요`}</small></span>
+                    <span className={replaced ? "recurring-amount replaced" : "recurring-amount"}>{replaced ? <s>{won(r.amount)}</s> : won(r.amount)}</span>
+                  </summary>
+                  {!replaced && <MonthAmountForm category={r.category} name={r.name} month={month} dayOfMonth={r.day_of_month} />}
+                  <RecurringForm values={{ ...r, memo: r.memo ?? null }} />
+                  <div className="recurring-actions">
+                    <form action={stopRecurring}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="month" value={month} />
+                      <button type="submit" className="link-button">{shortMonth(month)}까지만 내고 그만두기</button>
+                    </form>
+                    <form action={deleteRecurring}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <button type="submit" className="link-button danger" aria-label={`${r.name} 매달 나가는 돈 지우기`}>잘못 넣었으면 지우기</button>
+                    </form>
+                  </div>
+                </details>
+              </li>;
+            })}
+          </ul>
+          {other.length > 0 && <details className="recurring-other">
+            <summary>{shortMonth(month)}에는 들어가지 않는 항목 {other.length}개(끝났거나 아직 시작 전)</summary>
+            <ul className="ledger-list">
+              {other.map((r) => <li key={r.id}>
+                <div><p className="ledger-date">{r.name} · {won(r.amount)}</p><p className="ledger-sub">{categoryLabel(r.category)} · {period(r)}</p></div>
+                {r.end_month && r.end_month < month && <form action={resumeRecurring}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <button type="submit" className="link-button">다시 매달 넣기</button>
+                </form>}
+              </li>)}
+            </ul>
+          </details>}
+          <details className="recurring-add" open={recurring.length === 0}>
+            <summary><strong>매달 나가는 돈 등록</strong></summary>
+            <RecurringForm values={{ category: "보험료", name: "", amount: null, start_month: month, end_month: null, day_of_month: null, memo: null }} />
+          </details>
+        </>}
+      </section>
 
       <section className="panel" aria-labelledby="add-title">
         <h2 id="add-title">비용 추가</h2>
+        <ul className="costs-help">
+          <li><b>외부 광고비</b>(네이버·인스타 등 쿠팡 밖 광고)는 언제나 월 손익에서 빠져요.</li>
+          <li>쿠팡 광고비는 일별 장부에 광고센터 보고서를 올리면 자동으로 들어가요. 여기 ‘쿠팡 광고비(직접 입력)’는 보고서가 없는 달에만 빠져요(두 번 빼지 않게).</li>
+          <li>판매비용 화면에 개당 택배비·포장비를 넣었다면 같은 택배비·포장재를 여기에 또 넣지 마세요(두 번 빠져요).</li>
+        </ul>
         <ExpenseForm defaultDate={defaultDate} />
       </section>
 
       <section className="panel" aria-labelledby="list-title">
-        <h2 id="list-title">입력한 비용</h2>
-        {expenses.length === 0 ? (
-          <p className="panel-note">이 달에 입력한 비용이 없어요. 광고비나 택배비를 넣으면 이익이 더 정확해져요.</p>
+        <h2 id="list-title">{shortMonth(month)}에 직접 넣은 비용</h2>
+        {expenseEntries.length === 0 ? (
+          <p className="panel-note">이 달에 직접 넣은 비용이 없어요.</p>
         ) : (
           <ul className="ledger-list">
-            {expenses.map((e) => (
-              <li key={e.id}>
+            {expenseEntries.map((e) => (
+              <li key={e.key} className={e.status === "counted" ? undefined : "not-counted"}>
                 <div>
                   <p className="ledger-date">
-                    {e.category} · {won(Number(e.amount))}
+                    {categoryLabel(e.category)} · {e.status === "counted" ? won(e.amount) : <s>{won(e.amount)}</s>}
                   </p>
                   <p className="ledger-sub">
-                    {shortDay(e.expense_date)}
-                    {e.memo ? ` · ${e.memo}` : ""}
+                    {e.date ? shortDay(e.date) : ""}
+                    {e.name !== categoryLabel(e.category) ? ` · ${e.name}` : ""}
+                    {e.replacesRecurring && " · 매달 나가는 돈 대신 이 금액"}
+                    {e.status === "ads_data" && " · 광고센터 광고비가 있는 달이라 월 손익에서 빼지 않아요"}
                   </p>
                 </div>
                 <form action={deleteExpense}>
                   <input type="hidden" name="id" value={e.id} />
-                  <button type="submit" className="link-button danger" aria-label={`${e.category} ${won(Number(e.amount))} 삭제`}>
+                  <button type="submit" className="link-button danger" aria-label={`${categoryLabel(e.category)} ${won(e.amount)} 삭제`}>
                     삭제
                   </button>
                 </form>
@@ -82,10 +141,9 @@ export default async function ExpensesPage({ searchParams }: Props) {
             ))}
           </ul>
         )}
+        {hasAdData && expenseEntries.some((e) => e.category === LEGACY_AD_CATEGORY) && <p className="panel-note">줄이 그어진 쿠팡 광고비는 일별 장부의 광고센터 광고비와 겹쳐서 빼지 않아요. 쿠팡 밖 광고라면 지우고 ‘외부 광고비’로 다시 넣어 주세요.</p>}
       </section>
-      <Link href={`/daily?month=${month}`} className="more">
-        일별 장부로 돌아가기
-      </Link>
+      <Link href={`/monthly?month=${month}`} className="more">월 손익 보기</Link>
     </main>
   );
 }
