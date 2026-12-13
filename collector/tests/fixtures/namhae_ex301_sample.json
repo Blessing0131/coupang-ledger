@@ -1,0 +1,27 @@
+{
+  "result_code": "0000",
+  "order_no": "26D000301",
+  "state_nm": "출고완료",
+  "order_dt": "2026.12.01",
+  "state_dt": "2026-12-05 14:30",
+  "cons_nm_kr": "가짜수취인홍길동",
+  "cons_nm_en": "FAKE HONG",
+  "cons_addr": "가짜시 가짜구 비밀로 12",
+  "cons_zip": "00000",
+  "cons_hp": "010-0000-1234",
+  "cons_email": "fake-person@example.invalid",
+  "pccc": "P000000000001",
+  "etc_info": "010-1111-2222",
+  "shop_label": "가짜 가게 이름",
+  "payment_inf": [{"payment_mny": "12,300", "payment_yn": "Y"}],
+  "chat_inf": [{"chat_cont": "가짜 비밀 대화", "chat_dt": "2026-12-02"}],
+  "pro_inf": [
+    {"pro_no": "1", "pro_code": "NH-CLOCK", "pro_nm": "무소음 탁상시계", "pro_state_nm": "출고완료",
+     "shop_order_no": "SHOP-1", "trk_no": "FAKETRACK123", "pro_cnt": "60", "pro_price": "28.5",
+     "pro_opt": "화이트", "pro_url": "https://detail.1688.com/offer/000.html", "pro_state_dt": "20261205"},
+    {"pro_no": "2", "pro_code": "NH-HOLDER", "pro_nm": "차량용 거치대", "pro_state_nm": "입고완료",
+     "shop_order_no": "SHOP-2", "pro_cnt": 80, "pro_amt": "1136"},
+    {"pro_no": "3", "pro_code": "", "pro_nm": "텀블러", "pro_state_nm": "입고대기", "shop_order_no": "SHOP-3",
+     "pro_cnt": "많이", "pro_price": "-3"}
+  ]
+}

@@ -1,4 +1,9 @@
-"""남해운송 주문전송 API v1.02의 주문 조회(EX_301)."""
+"""남해운송 주문전송 API v1.02의 주문 조회(EX_301).
+
+꼭 있어야 하는 칸(주문번호·상태·상품번호 등)은 지금처럼 엄격하게 읽고, 매뉴얼로 아직 확인하지 못한
+수량·위안 단가·옵션·상품 주소·날짜는 `namhae_fields.py` 의 후보 이름으로 **있으면 읽는다**(없거나 이상하면 비워 둠).
+받는 사람 이름·주소·전화·통관부호·송장번호 같은 칸은 읽지 않는다(namhae_fields.is_private_key).
+"""
 
 from __future__ import annotations
 
@@ -6,7 +11,9 @@ import json
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from .namhae_fields import item_extras, order_extras
 
 ORDER_URL = "https://www.namhaeunsong.net/Api/External/ApiRcv.asp"
 
@@ -36,6 +43,10 @@ class NamhaeOrder:
     shipping_amount: int | None
     shipping_payment_status: str | None
     items: list[dict]
+    ordered_on: str | None = None
+    status_changed_at: str | None = None
+    # 후보 칸은 있었지만 형식을 읽지 못한 칸 이름(값은 남기지 않음). 점검 도구와 설정 창 안내에 쓴다.
+    unread_fields: list[str] = field(default_factory=list)
 
 
 def validate_order_number(value: str) -> str:
@@ -94,6 +105,7 @@ def _parse_order(data: object, order_no: str) -> NamhaeOrder:
     if not isinstance(raw_items, list):
         raise NamhaeError("남해운송의 상품 목록 형식을 확인해 주세요.")
     items = []
+    unread: list[str] = []
     seen = set()
     for entry in raw_items:
         if not isinstance(entry, dict):
@@ -105,17 +117,23 @@ def _parse_order(data: object, order_no: str) -> NamhaeOrder:
         if pro_no in seen:
             raise NamhaeError("남해운송 응답에 같은 상품번호가 여러 번 나왔어요.")
         seen.add(pro_no)
+        extras, skipped = item_extras(entry)
+        unread.extend(k for k in skipped if k not in unread)
         items.append({
             "pro_no": pro_no,
             "product_code": _text(entry.get("pro_code"), "상품코드"),
             "product_name": _text(entry.get("pro_nm"), "상품명"),
             "product_status": _text(entry.get("pro_state_nm"), "상품 상태"),
             "shop_order_no": _text(entry.get("shop_order_no"), "쇼핑몰 주문번호"),
+            **extras,
         })
 
+    order_values, skipped = order_extras(data)
+    unread.extend(k for k in skipped if k not in unread)
     return NamhaeOrder(
         order_no, _text(data.get("state_nm"), "주문 상태"),
         _shipping_amount(payment.get("payment_mny")), payment_status or None, items,
+        order_values.get("ordered_on"), order_values.get("status_changed_at"), unread,
     )
 
 
@@ -128,6 +146,11 @@ class NamhaeClient:
         self.opener = opener if opener is not None else urllib.request.build_opener(NoRedirect())
 
     def fetch_order(self, order_no: str) -> NamhaeOrder:
+        order_no = validate_order_number(order_no)
+        return _parse_order(self.fetch_raw(order_no), order_no)
+
+    def fetch_raw(self, order_no: str) -> object:
+        """응답 JSON 그대로(점검 도구 namhae-inspect 용). 파일로 저장하지 않는다."""
         order_no = validate_order_number(order_no)
         body = json.dumps({
             "api_code": "EX_301",
@@ -149,4 +172,4 @@ class NamhaeClient:
             raise NamhaeError("남해운송에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.") from None
         except ValueError:
             raise NamhaeError("남해운송의 응답을 읽을 수 없어요.") from None
-        return _parse_order(data, order_no)
+        return data

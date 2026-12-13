@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import writeXlsxFile from "write-excel-file/node";
-import { adsDailySample, adsReportSample, rgFeeSample, rgLogisticsSample, toCsv, wingSample, xlsxSheets, type SampleSheet } from "./sample-files.ts";
+import { adsDailySample, adsReportSample, namhaeExcelSample, rgFeeSample, rgLogisticsSample, toCsv, wingSample, xlsxSheets, type SampleSheet } from "./sample-files.ts";
 import { demoPlan, demoWorld } from "./seed.ts";
 
 const today = process.argv[2] ?? new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -23,6 +23,7 @@ const sheets: SampleSheet[] = [
   adsReportSample(today),
   rgFeeSample(world),
   rgLogisticsSample(world),
+  namhaeExcelSample(today),
 ];
 for (const sheet of sheets) {
   const file = path.join(out, sheet.fileName);

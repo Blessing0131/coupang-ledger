@@ -293,6 +293,34 @@ export type DemoSeed = {
   /** 사용자가 화면에서 하는 것처럼 로그인 사용자로 부르는 재고 함수들. */
   stockCalls: (lots: (purchase: string) => Promise<{ id: string; sku: string }[]>, sales: () => Promise<{ sale_key: string; vendor_item_id: string; recognition_date: string; quantity: number }[]>)
     => AsyncGenerator<[string, Row]>;
+  /** 재고 상품이 생긴 뒤에 넣는 표(남해운송 상품 ↔ 재고 상품 연결). */
+  lateTables: [string, Row[]][];
+};
+
+/**
+ * 남해운송 주문 상품(수집기가 namhae_order_items 에 올리는 모양). 수량·위안 단가 칸 이름은 아직 추정이라
+ * 일부 주문은 그 칸이 비어 있다(사용자가 직접 넣거나 엑셀을 올리는 경우).
+ * - NH26110041: 매입 1과 연결, 배송완료(재고는 이미 국내·로켓그로스) → 옮길 것 없음
+ * - NH26120007: 매입 2와 연결. 시계 출고완료(재고는 중국 창고 → 운송 중 제안), 텀블러 입고완료(주문 완료 → 중국 창고 제안, 단가는 합계 ÷ 수량)
+ * - NH26120015: 아직 매입 없음, 수량·단가 있음. 텀블러(새 공장)는 재고 상품과 연결 안 됨
+ * - NH26120021: 아직 매입 없음, 수량·단가 없음(엑셀 샘플에 있음). 실리콘 패드는 상품코드가 없고 연결 안 됨
+ */
+export const NAMHAE_DEMO_ITEMS = [
+  { order_no: "NH26110041", pro_no: "1", product_code: "NH-CLOCK-WH", product_name: "무소음 탁상시계", option_text: "화이트", product_status: "배송완료", quantity: 60, unit_price_cny: "28.5", price_from_total: false },
+  { order_no: "NH26110041", pro_no: "2", product_code: "NH-HOLDER", product_name: "차량용 핸드폰 거치대", option_text: "블랙", product_status: "배송완료", quantity: 80, unit_price_cny: "14.2", price_from_total: false },
+  { order_no: "NH26110041", pro_no: "3", product_code: "NH-TUMBLER", product_name: "스테인리스 텀블러 500ml", option_text: "실버", product_status: "배송완료", quantity: 40, unit_price_cny: "31", price_from_total: false },
+  { order_no: "NH26120007", pro_no: "1", product_code: "NH-CLOCK-WH", product_name: "무소음 탁상시계", option_text: "화이트", product_status: "출고완료", quantity: 50, unit_price_cny: "29", price_from_total: false },
+  { order_no: "NH26120007", pro_no: "2", product_code: "NH-TUMBLER", product_name: "스테인리스 텀블러 500ml", option_text: "실버", product_status: "입고완료", quantity: 30, unit_price_cny: "30.5", price_from_total: true },
+  { order_no: "NH26120015", pro_no: "1", product_code: "NH-CLOCK-WH", product_name: "무소음 탁상시계", option_text: "화이트", product_status: "입고완료", quantity: 40, unit_price_cny: "28.8", price_from_total: false },
+  { order_no: "NH26120015", pro_no: "2", product_code: "NH-TB-500S", product_name: "스테인리스 텀블러 500ml (새 공장)", option_text: "실버", product_status: "입고대기", quantity: 24, unit_price_cny: "29.9", price_from_total: false },
+  { order_no: "NH26120021", pro_no: "1", product_code: "NH-HOLDER", product_name: "차량용 핸드폰 거치대", option_text: "블랙", product_status: "입고대기", quantity: null, unit_price_cny: null, price_from_total: null },
+  { order_no: "NH26120021", pro_no: "2", product_code: "", product_name: "차량용 거치대 실리콘 패드", option_text: null, product_status: "입고대기", quantity: null, unit_price_cny: null, price_from_total: null },
+] as const;
+
+/** 엑셀 샘플에 들어가는 NH26120021 의 수량·위안 단가(API 에는 없음). */
+export const NAMHAE_DEMO_EXCEL_VALUES: Record<string, { quantity: number; unitCny: string }> = {
+  "NH26120021/1": { quantity: 70, unitCny: "13.9" },
+  "NH26120021/2": { quantity: 150, unitCny: "1.2" },
 };
 
 const weekBounds = (day: string) => {
@@ -516,8 +544,18 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
   ];
 
   const namhae: Row[] = [
-    { order_no: "NH26110041", order_status: "배송완료", shipping_amount: 185_000, shipping_payment_status: "Y", updated_at: updatedAt },
-    { order_no: "NH26120007", order_status: "입고대기", shipping_amount: null, shipping_payment_status: "N", updated_at: updatedAt },
+    { order_no: "NH26110041", order_status: "배송완료", shipping_amount: 185_000, shipping_payment_status: "Y", updated_at: updatedAt, ordered_on: addDays(today, -46) },
+    { order_no: "NH26120007", order_status: "출고완료", shipping_amount: null, shipping_payment_status: "N", updated_at: updatedAt, ordered_on: addDays(today, -6) },
+    { order_no: "NH26120015", order_status: "입고완료", shipping_amount: null, shipping_payment_status: "N", updated_at: updatedAt, ordered_on: addDays(today, -3) },
+    { order_no: "NH26120021", order_status: "입고대기", shipping_amount: null, shipping_payment_status: "N", updated_at: updatedAt, ordered_on: addDays(today, -1) },
+  ];
+  const namhaeItems: Row[] = NAMHAE_DEMO_ITEMS.map((item) => ({ ...item, shop_order_no: `CP-${item.order_no.slice(2)}-${item.pro_no}`,
+    item_url: item.product_code ? `https://detail.1688.com/offer/demo-${item.product_code.toLowerCase()}.html` : null,
+    status_changed_at: null, updated_at: updatedAt }));
+  const namhaeLinks: Row[] = [
+    { product_code: "NH-CLOCK-WH", sku: "CLOCK-WH", memo: "무소음 탁상시계" },
+    { product_code: "NH-HOLDER", sku: "HOLDER-01", memo: "차량용 핸드폰 거치대" },
+    { product_code: "NH-TUMBLER", sku: "TUMBLER-500", memo: "스테인리스 텀블러 500ml" },
   ];
 
   // 수집 이력: 1시간마다, 한 번은 실패
@@ -542,7 +580,7 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
   const tables: [string, Row[]][] = [
     ["orders", orders], ["claims", claims], ["sales", sales], ["payouts", payouts], ["products", products],
     ["rg_inventory", rgInventory], ["option_fee_rates", [...feeRates.values()]], ["option_cost_rules", costRules],
-    ["product_costs", productCosts], ["expenses", expenseRows], ["namhae_orders", namhae], ["daily_reports", dailyReports],
+    ["product_costs", productCosts], ["expenses", expenseRows], ["namhae_orders", namhae], ["namhae_order_items", namhaeItems], ["daily_reports", dailyReports],
     ["sync_runs", runs], ["app_state", appState], ["recurring_expenses", recurringExpenses],
   ];
 
@@ -605,5 +643,5 @@ export function buildDemoSeed(today: string, userId: string, nowMs = Date.now())
     }
   }
 
-  return { plan, tables, stockCalls };
+  return { plan, tables, stockCalls, lateTables: [["namhae_product_links", namhaeLinks]] };
 }

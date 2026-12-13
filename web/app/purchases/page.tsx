@@ -11,11 +11,17 @@ import { loadCostRules } from "@/lib/supabase/selling-costs";
 import { todayKst } from "@/lib/supabase/read";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { loadPurchases, loadStock } from "@/lib/supabase/stock";
+import { loadNamhaeStock } from "@/lib/supabase/namhae";
+import { SOURCE_NAMES } from "@/lib/namhae-format";
+import { draftFromItems, openOrders, unlinkedProducts } from "@/lib/namhae-stock";
+import NamhaePurchase, { NamhaeLinkForm, type OpenNamhaeOrder } from "./NamhaePurchase";
+import { skipNamhaeOrder } from "./namhae-actions";
 import { deleteFxOverride } from "./fx-actions";
 import FxOverrideForm from "./FxOverrideForm";
 import MarginComparison, { type OptionSelling } from "./MarginComparison";
 import { FinalizePurchase, PurchaseForm } from "./PurchaseForms";
 import "../polish-b.css";
+import "../namhae.css";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +41,15 @@ export default async function PurchasesPage({ searchParams }: {
   const weekStart = daysAfter(today, -new Date(today + "T00:00:00Z").getUTCDay());
   const { purchases, rates, namhae } = await loadPurchases(db);
   const fxDays = Array.from({ length: FX_DAYS }, (_, i) => daysAfter(today, -i));
-  const [basis, costRules] = await Promise.all([loadCostBasis(db, fxDays[FX_DAYS - 1]), loadCostRules(db)]);
+  const [basis, costRules, nh] = await Promise.all([loadCostBasis(db, fxDays[FX_DAYS - 1]), loadCostRules(db), loadNamhaeStock(db)]);
+  const nhOpen: OpenNamhaeOrder[] = openOrders(nh.orders, purchases).map((o) => ({
+    orderNo: o.order_no, status: o.order_status, orderedOn: o.ordered_on ? String(o.ordered_on).slice(0, 10) : null,
+    lines: draftFromItems(nh.items.filter((i) => i.order_no === o.order_no)),
+  }));
+  const nhLinks = Object.fromEntries(nh.links.map((l) => [l.product_code, l.sku]));
+  const nhUnlinked = unlinkedProducts(nh.orders, nh.items, nh.links, nh.lines);
+  const nhSkipped = nh.orders.filter((o) => o.purchase_skipped);
+  const lineSources = new Map(nh.lines.map((l) => [`${l.purchase_id}/${l.line_no}`, l]));
   const todayRate = { ...appliedRate(today, basis), today };
   const selling: Record<string, OptionSelling> = {};
   for (const option of options) {
@@ -144,6 +158,35 @@ export default async function PurchasesPage({ searchParams }: {
       </li>)}</ul>}
     </details>
 
+    <section className="panel" id="namhae" aria-labelledby="namhae-title">
+      <h2 id="namhae-title">남해운송 주문으로 매입 만들기</h2>
+      {!nh.installed && <p className="panel-note">Supabase SQL Editor에서 namhae_stock.sql을 한 번 실행하면 남해운송 상품 연결과 수량·단가 칸을 쓸 수 있어요. 지금도 매입은 만들 수 있어요.</p>}
+      <p className="panel-note">PC 프로그램이 가져온 남해운송 주문을 고르면 상품 줄이 미리 채워져요. 남해운송 자료에 수량·위안 단가가 없으면 직접 넣거나 남해운송 엑셀을 올려 주세요.</p>
+      <NamhaePurchase orders={nhOpen} products={products} links={nhLinks} today={today} />
+      {nh.installed && nhOpen.length > 0 && <details className="stock-details">
+        <summary>매입으로 만들지 않을 주문 고르기</summary>
+        <p className="panel-note">이미 손으로 넣은 매입처럼 다시 만들 필요가 없는 주문은 알림에서 빼요.</p>
+        <ul className="ledger-list">{nhOpen.map((o) => <li key={o.orderNo}>
+          <div><strong>{o.orderNo}</strong><p className="ledger-sub">{o.status} · 상품 {o.lines.length}개</p></div>
+          <form action={skipNamhaeOrder}><input type="hidden" name="order_no" value={o.orderNo} /><input type="hidden" name="skip" value="1" />
+            <button type="submit" className="link-button">매입으로 만들지 않기</button></form>
+        </li>)}
+        {nhSkipped.map((o) => <li key={o.order_no}>
+          <div><strong>{o.order_no}</strong><p className="ledger-sub">매입으로 만들지 않기로 함</p></div>
+          <form action={skipNamhaeOrder}><input type="hidden" name="order_no" value={o.order_no} /><input type="hidden" name="skip" value="0" />
+            <button type="submit" className="link-button">되돌리기</button></form>
+        </li>)}</ul>
+      </details>}
+      {nh.installed && nhUnlinked.length > 0 && <details className="stock-details" id="namhae-links">
+        <summary>재고 상품과 연결 안 된 남해운송 상품 {nhUnlinked.length}개</summary>
+        <p className="panel-note">한 번 연결하면 다음 매입부터 재고 상품이 자동으로 골라지고, 재고 화면에서 남해운송 상태로 옮기라고 알려 드려요.</p>
+        <ul className="ledger-list namhae-unlinked">{nhUnlinked.map((u) => <li key={u.key}>
+          <div><strong>{u.name}</strong><p className="ledger-sub">{u.option ? `${u.option} · ` : ""}주문 {u.orderNo}</p></div>
+          {products.length ? <NamhaeLinkForm productKey={u.key} name={u.name} products={products} /> : <span className="ledger-sub">재고 상품을 먼저 등록</span>}
+        </li>)}</ul>
+      </details>}
+    </section>
+
     {product && <section className="panel" aria-labelledby="purchase-new">
       <h2 id="purchase-new">새 매입</h2>
       <PurchaseForm key={product.sku} products={products} selected={product.sku} orders={namhae} today={today} />
@@ -181,14 +224,19 @@ export default async function PurchasesPage({ searchParams }: {
           <div className="stock-table-wrap card-rows-wrap">
             <table className="stock-table card-rows">
               <thead><tr><th>상품코드</th><th>수량</th><th>위안 단가</th><th>운임 배분액</th><th>기타 배분액</th><th>개당 입고원가</th></tr></thead>
-              <tbody>{lines.map((lot) => <tr key={lot.id}>
+              <tbody>{lines.map((lot) => {
+                const src = lineSources.get(`${p.id}/${lot.line_no}`);
+                const tag = (from: string | undefined) => from ? <small className={from === "typed" ? "namhae-typed" : "namhae-from"}>
+                  {SOURCE_NAMES[from as keyof typeof SOURCE_NAMES] ?? from}</small> : null;
+                return <tr key={lot.id}>
                 <th scope="row">{lot.sku} · {p.id.slice(0, 8)}-{lot.line_no}</th>
-                <td data-label="수량"><span>{lot.quantity}개</span></td>
-                <td data-label="위안 단가"><span>{Number(lot.unit_cny)}위안</span></td>
+                <td data-label="수량"><span>{lot.quantity}개 {tag(src?.quantity_from)}</span></td>
+                <td data-label="위안 단가"><span>{Number(lot.unit_cny)}위안 {tag(src?.price_from)}</span></td>
                 <td data-label="운임 배분액"><span>{lot.freight_won === null ? "—" : won(Number(lot.freight_won))}</span></td>
                 <td data-label="기타 배분액"><span>{lot.other_won === null ? "—" : won(Number(lot.other_won))}</span></td>
                 <td data-label="개당 입고원가"><span>{lot.landed_won === null ? "미확정" : unitWon(Number(lot.landed_won) / lot.quantity)}</span></td>
-              </tr>)}</tbody>
+              </tr>;
+              })}</tbody>
             </table>
           </div>
           {!p.finalized_at && <FinalizePurchase id={p.id} today={today} paidOn={p.paid_on} suggestedFreight={freight} />}

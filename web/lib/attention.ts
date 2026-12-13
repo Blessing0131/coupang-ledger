@@ -8,6 +8,7 @@
  *   남해운송 주간 환율(최근 60일 안에 넣은 적이 있는 사용자만, 재매입 예상 원가용)
  * - (낮은 순위) 로켓그로스 정산 리포트 엑셀: 실제 수수료·물류비 확인용
  * - (낮은 순위) 이번 달 고정지출(비용 입력·매달 나가는 돈): 하나도 없으면 월 순수익이 실제보다 크게 보인다
+ * - 남해운송(namhae_stock.sql 설치 뒤만): 매입으로 만들지 않은 주문, 재고 상품과 연결 안 된 상품, 상태에 맞춰 옮길 재고
  * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
  *
  * 이 파일은 다른 파일을 가져오지 않는다(테스트에서 Node로 바로 실행하기 위해).
@@ -58,6 +59,11 @@ export type AttentionInput = {
    * (recurring_expenses.sql 실행 전이면 null). 비용 표가 없거나 확인하지 않았으면 null/생략(알림 안 함).
    */
   fixedCosts?: { expenses: number; recurring: number | null } | null;
+  /**
+   * 남해운송 주문 → 매입·재고(web/lib/namhae-stock.ts namhaeAttentionCounts). namhae_stock.sql 실행 전이거나 확인하지 않았으면 null/생략.
+   * openOrders: 매입으로 만들지 않은 주문, unlinkedProducts: 재고 상품과 연결 안 된 상품, moves: 상태에 맞춰 옮길 재고(제안 수)
+   */
+  namhae?: { openOrders: number; unlinkedProducts: number; moves: number } | null;
 };
 
 const LOOKBACK_DAYS = 14;
@@ -217,6 +223,31 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         key: "fixed-costs", level: "warn", title: "이번 달 고정지출이 하나도 없어요",
         detail: "보험료·대출이자·외부 광고비처럼 매달 나가는 돈을 넣어야 월 손익의 순수익이 맞아요. 매달 같은 금액이면 한 번만 등록하면 돼요.",
         href: "/expenses#recurring", action: "고정지출 넣기",
+      });
+    }
+  }
+
+  if (input.namhae) {
+    const { openOrders, unlinkedProducts, moves } = input.namhae;
+    if (openOrders > 0) {
+      items.push({
+        key: "namhae-orders", level: "warn", title: `매입으로 만들지 않은 남해운송 주문 ${openOrders}건`,
+        detail: "PC 프로그램이 가져온 남해운송 주문이에요. 주문을 골라 매입을 만들면 수량·단가가 있는 칸은 미리 채워져요.",
+        href: "/purchases#namhae", action: "매입 만들기",
+      });
+    }
+    if (unlinkedProducts > 0) {
+      items.push({
+        key: "namhae-links", level: "warn", title: `재고 상품과 연결 안 된 남해운송 상품 ${unlinkedProducts}개`,
+        detail: "한 번 연결해 두면 다음 매입부터 상품이 자동으로 골라지고, 남해운송 상태로 재고를 옮기라고 알려 드려요.",
+        href: "/purchases#namhae-links", action: "연결하기",
+      });
+    }
+    if (moves > 0) {
+      items.push({
+        key: "namhae-moves", level: "warn", title: `남해운송 상태에 맞춰 옮길 재고 ${moves}건`,
+        detail: "남해운송 상태(예: 출고완료)와 재고 위치가 달라요. 확인하고 하나씩 눌러 옮겨 주세요.",
+        href: "/inventory#namhae-moves", action: "재고 옮기기",
       });
     }
   }

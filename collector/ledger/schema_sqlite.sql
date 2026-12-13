@@ -110,7 +110,9 @@ CREATE TABLE IF NOT EXISTS namhae_orders (
     shipping_amount          INTEGER,
     shipping_payment_status  TEXT,
     updated_at               TEXT NOT NULL,
-    pending_upload           INTEGER NOT NULL DEFAULT 1
+    pending_upload           INTEGER NOT NULL DEFAULT 1,
+    ordered_on               TEXT,              -- 아래부터는 남해운송 응답에 있을 때만(namhae_fields.py, 추정 칸)
+    status_changed_at        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS namhae_order_items (
@@ -121,6 +123,12 @@ CREATE TABLE IF NOT EXISTS namhae_order_items (
     product_status   TEXT NOT NULL,
     shop_order_no    TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
+    quantity         INTEGER,                   -- 아래부터는 남해운송 응답에 있을 때만(namhae_fields.py, 추정 칸)
+    unit_price_cny   TEXT,                      -- 위안 단가(소수 넷째 자리까지 글자로)
+    price_from_total INTEGER,                   -- 1이면 합계 ÷ 수량으로 만든 단가
+    option_text      TEXT,
+    item_url         TEXT,
+    status_changed_at TEXT,
     PRIMARY KEY (order_no, pro_no)
 );
 

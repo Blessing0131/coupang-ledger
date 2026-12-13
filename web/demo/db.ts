@@ -15,6 +15,7 @@ import { buildDemoSeed, type DemoPlan, type Row } from "./seed.ts";
 export const DEMO_SQL_FILES = [
   "schema.sql", "daily_reports.sql", "inventory.sql", "selling_costs.sql",
   "cost_basis.sql", "daily_reports_ads_products.sql", "rg_settlement.sql", "recurring_expenses.sql",
+  "namhae_stock.sql",
 ];
 
 export const DEMO_USER: DemoUser = { id: "00000000-0000-4000-8000-00000000d3e0", email: "demo@example.invalid" };
@@ -57,16 +58,25 @@ export async function createDemoDb(today: string, nowMs = Date.now()): Promise<D
   }
 
   const seed = buildDemoSeed(today, DEMO_USER.id, nowMs);
+  // 설치하지 않은 SQL 파일의 표·칸은 건너뛴다(예: namhae_stock.sql 없이 시험하면 남해운송 수량·단가 칸 없이 넣음).
+  const tableColumns = new Map<string, Set<string>>();
+  for (const { table_name, column_name } of (await pg.query<{ table_name: string; column_name: string }>(
+    "select table_name, column_name from information_schema.columns where table_schema = 'public'")).rows) {
+    if (!tableColumns.has(table_name)) tableColumns.set(table_name, new Set());
+    tableColumns.get(table_name)!.add(column_name);
+  }
+  const installed = tableColumns;
   // 수집기처럼 관리자 권한(service_role, 행 수준 보안 무시)으로 넣는다.
-  await pg.transaction(async (tx) => {
-    for (const [table, rows] of seed.tables) {
+  const insertTables = (tables: [string, Row[]][]) => pg.transaction(async (tx) => {
+    for (const [table, rows] of tables) {
       if (!rows.length) continue;
-      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))].filter((c) => tableColumns.get(table)?.has(c));
       const list = columns.map((c) => `"${c}"`).join(", ");
       await tx.query(`insert into public."${table}" (${list}) select ${list} from json_populate_recordset(null::public."${table}", $1::json)`,
         [JSON.stringify(rows)]);
     }
   });
+  await insertTables(seed.tables.filter(([table]) => installed.has(table)));
 
   // 재고·매입은 사용자가 화면에서 하는 것처럼 로그인 사용자로 함수를 부른다.
   const client = createFakeSupabase(pg as unknown as SqlDb, DEMO_USER);
@@ -82,5 +92,6 @@ export async function createDemoDb(today: string, nowMs = Date.now()): Promise<D
     const { error } = await client.rpc(fn, args as Row);
     if (error) throw new Error(`가짜 재고 자료 ${fn} 실패: ${error.message}`);
   }
+  await insertTables(seed.lateTables.filter(([table]) => installed.has(table)));
   return { pg, plan: seed.plan, today, createdAt: new Date(nowMs).toISOString(), sqlFiles };
 }
