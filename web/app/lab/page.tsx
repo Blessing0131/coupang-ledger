@@ -6,6 +6,7 @@ const ITEMS = [
   { href: "/lab/settlement", title: "정산 요약", text: "쿠팡 정산액에서 원가와 비용을 뺀 달별 요약" },
   { href: "/lab/products", title: "상품별 이익 (정산 기준)", text: "정산이 확정된 상품별 수량·정산액·원가·이익" },
   { href: "/lab/payouts", title: "지급", text: "쿠팡 지급 예정과 완료 내역" },
+  { href: "/lab/rg-settlement", title: "로켓그로스 정산 리포트", text: "Wing 정산 리포트 엑셀을 올려 옵션별 실제 수수료율과 개당 물류비 확인" },
   { href: "/expenses", title: "비용 입력", text: "광고비·택배비 등 비용 기록 (월 손익 화면이 생기면 그쪽으로 옮겨요)" },
 ];
 
