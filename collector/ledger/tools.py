@@ -58,7 +58,8 @@ def test_supabase(sync: SupabaseSync) -> tuple[bool, str]:
 
 # ---------- 장부 서버 표 점검 (ledger supabase-check) ----------
 
-# README '실행 순서'와 같은 순서. (SQL 파일, 그 파일이 만드는 표·뷰)
+# README 'SQL 실행 순서'·docs/UPDATE_GUIDE.md·web/demo/db.ts DEMO_SQL_FILES 와 같은 순서(세 곳을 함께 고친다).
+# (SQL 파일, 그 파일이 만드는 표·뷰)
 SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
     ("schema.sql", ("orders", "claims", "sales", "payouts", "products", "product_costs", "expenses",
                     "sync_runs", "app_state", "rg_inventory", "namhae_orders", "namhae_order_items")),
@@ -67,10 +68,11 @@ SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
                        "stock_lots", "stock_movements", "stock_balances", "inventory_sale_costs")),
     ("selling_costs.sql", ("option_fee_rates", "option_cost_rules")),
     ("cost_basis.sql", ("fx_daily", "sku_unit_costs")),
+    # 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음). 순서를 맞추려고 둔다.
+    ("daily_reports_ads_products.sql", ()),
     ("rg_settlement.sql", ("rg_settlement_uploads", "rg_settlement_lines")),
     ("recurring_expenses.sql", ("recurring_expenses",)),
 ]
-# daily_reports_ads_products.sql 은 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음).
 
 
 def check_supabase_tables(sync: SupabaseSync) -> tuple[bool, list[str]]:
