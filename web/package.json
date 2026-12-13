@@ -27,6 +27,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.168.0",
+    "write-excel-file": "^4.1.13"
   }
 }

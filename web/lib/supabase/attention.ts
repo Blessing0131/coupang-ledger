@@ -7,6 +7,7 @@ import { signedInClient } from "@/lib/supabase/server";
 
 const SOLD_DAYS = 30;
 const REPORT_DAYS = 15;
+const RG_SETTLEMENT_DAYS = 45;
 
 const shift = (day: string, delta: number) =>
   new Date(Date.parse(day + "T00:00:00Z") + delta * 86_400_000).toISOString().slice(0, 10);
@@ -77,6 +78,15 @@ export async function loadAttention() {
     }
   }
 
+  // 로켓그로스 주문이 있으면 정산 리포트를 올렸는지 본다. 표가 없으면 조용히 건너뛴다.
+  let rgSettlement: AttentionInput["rgSettlement"] = null;
+  if (orders.some((o) => o.source === "rocket_growth_api" || o.source === "mock_rocket_growth")) {
+    const rg = await db.from("rg_settlement_lines").select("vendor_item_id")
+      .gte("recognized_on", shift(today, -RG_SETTLEMENT_DAYS)).limit(1);
+    if (rg.error && !missingRelation(rg.error)) throw rg.error;
+    if (!rg.error) rgSettlement = { growthOrders: true, recentLines: (rg.data ?? []).length > 0 };
+  }
+
   return attentionItems({
     today,
     orderDays: [...new Set(orders.map((o) => kstDay(o.ordered_at)))],
@@ -87,5 +97,6 @@ export async function loadAttention() {
       ...(linkedWithCost ?? (stockOptions ?? []).map((o) => o.vendor_item_id))],
     stock,
     keyExpiresOn: value("key_expires_on"),
+    rgSettlement,
   });
 }

@@ -1004,3 +1004,6 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .attention-more[open] summary { margin-bottom: 8px; }
 .attention-more summary::before { content: "▸"; margin-inline-end: 6px; }
 .attention-more[open] summary::before { content: "▾"; }
+
+/* 로켓그로스 정산 리포트: 일부만 저장됨·자료 빠짐 경고 */
+.rg-warn { color: var(--red); font-weight: 600; }
