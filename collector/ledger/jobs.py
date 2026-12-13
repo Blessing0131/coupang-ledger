@@ -14,6 +14,7 @@ from .mock_coupang import MockCoupangClient
 from .namhae_client import NamhaeAuthError, NamhaeClient, NamhaeError
 from .runner import KEY_LIFETIME_DAYS, RunResult, current_public_ip, run_sync
 from .store import Store
+from .summary import send_morning_summary
 from .supabase_sync import SupabaseError, SupabaseSync, http_transport
 from .timeutil import KST, now_kst, today_kst
 
@@ -110,8 +111,19 @@ def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: st
         return str(exc)
 
 
+def send_summary_safely(config: Config, store: Store, notifier: Notifier, *, today: date, mode: str,
+                        now: datetime | None = None) -> bool:
+    """아침 요약. 어떤 이유로든 실패해도 수집 결과에는 영향을 주지 않는다."""
+    try:
+        sync = supabase(config) if config.supabase_configured else None
+        return send_morning_summary(config, store, notifier, today=today, mode=mode, now=now, sync=sync)
+    except Exception as exc:
+        print(f"아침 요약 건너뜀: {exc}")
+        return False
+
+
 def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str | None = None,
-                   today: date | None = None) -> RunResult:
+                   today: date | None = None, now: datetime | None = None) -> RunResult:
     """수집 한 번. 클라이언트를 만들 수 없으면(키 없음 등) CoupangError 를 그대로 올린다."""
     today = today or today_kst()
     if client is None:
@@ -127,6 +139,8 @@ def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str
         if mode == "live" and config.has_namhae_keys and config.namhae_order_numbers:
             _, message = collect_namhae(config, store)
             print(message)
+        if result.status == "success":
+            send_summary_safely(config, store, notifier, today=today, mode=mode, now=now)
         try:
             write_snapshot(store, today, mode, Path(config.snapshot_path), config.key_issued_at)
         except OSError as exc:   # 화면용 파일은 개발 편의용이라 실패해도 수집은 성공으로 본다

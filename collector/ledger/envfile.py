@@ -27,6 +27,13 @@ SUPABASE_SECRET_KEY=
 
 HELPER_NAME=
 LEDGER_WEB_URL=
+
+# 알림(선택). 디스코드 웹훅이나 텔레그램 봇을 넣으면 실패 알림과 아침 요약을 받는다.
+ALERT_DISCORD_WEBHOOK=
+ALERT_TELEGRAM_BOT_TOKEN=
+ALERT_TELEGRAM_CHAT_ID=
+# 아침 요약을 보내기 시작하는 시(0~23, 한국 시간). 끄려면 off
+MORNING_SUMMARY_HOUR=8
 """
 
 

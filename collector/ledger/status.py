@@ -110,6 +110,19 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
             title = "한동안 가져오지 못했어요"
             detail = f"마지막 성공이 {int(hours)}시간 전이에요. [지금 가져오기]를 눌러 보세요."
 
+    fx_error = store.get_state("last_fx_error")
+    if fx_error and config.mode != "mock":
+        tips.append(f"환율: {fx_error} 장부의 매입·환율에서 직접 넣을 수 있어요.")
+    if config.morning_summary_enabled:
+        summary_error = store.get_state("last_summary_error")
+        sent_on = store.get_state("last_summary_on")
+        if summary_error:
+            tips.append(f"아침 요약을 보내지 못했어요: {summary_error}")
+        elif sent_on:
+            tips.append(f"아침 요약: 마지막으로 {sent_on[5:7]}/{sent_on[8:10]}에 보냈어요.")
+        else:
+            tips.append(f"아침 요약: {config.morning_summary_hour}시 이후 첫 수집 때 보내요.")
+
     if config.mode == "mock":
         tips.append("지금은 연습용 가짜 데이터예요.")
     return Status(level, title, detail, last_success, tips)

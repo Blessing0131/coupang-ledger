@@ -73,11 +73,12 @@ class SupabaseSync:
                       {"Prefer": "resolution=merge-duplicates,return=minimal"})
         return len(rows)
 
-    def select_all(self, table: str, columns: str = "*", order: str | None = None) -> list[dict]:
+    def select_all(self, table: str, columns: str = "*", order: str | None = None,
+                   filters: dict | None = None) -> list[dict]:
         rows: list[dict] = []
         offset = 0
         while True:
-            params = {"select": columns, "limit": 1000, "offset": offset}
+            params = {"select": columns, "limit": 1000, "offset": offset, **(filters or {})}
             if order:
                 params["order"] = order
             page = self.call("GET", table, params, None, {}) or []

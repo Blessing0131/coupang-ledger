@@ -22,6 +22,18 @@ def load_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def parse_summary_hour(value: str) -> int | None:
+    """MORNING_SUMMARY_HOUR: 비우면 8시, off·끔이면 끄기, 0~23이면 그 시각. 이상한 값은 8시로 본다."""
+    text = value.strip().lower()
+    if text in ("off", "no", "false", "끔", "끄기", "-1"):
+        return None
+    try:
+        hour = int(text) if text else 8
+    except ValueError:
+        return 8
+    return hour if 0 <= hour <= 23 else 8
+
+
 def split_order_numbers(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(number for number in re.split(r"[,\s]+", value) if number))
 
@@ -49,6 +61,16 @@ class Config:
     namhae_member_id: str = ""
     namhae_api_key: str = ""
     namhae_order_numbers: tuple[str, ...] = ()
+    morning_summary_hour: int | None = 8   # 아침 요약을 보내기 시작하는 시(한국 시간). None 이면 끔
+
+    @property
+    def alert_configured(self) -> bool:
+        """디스코드나 텔레그램 중 하나라도 설정돼 있는가. 아침 요약은 알림이 설정됐을 때만 켜진다."""
+        return bool(self.discord_webhook or (self.telegram_bot_token and self.telegram_chat_id))
+
+    @property
+    def morning_summary_enabled(self) -> bool:
+        return self.morning_summary_hour is not None and self.alert_configured
 
     @property
     def supabase_configured(self) -> bool:
@@ -92,4 +114,5 @@ def load_config(env_path: str | Path = ".env") -> Config:
         namhae_member_id=get("NAMHAE_MEMBER_ID").strip(),
         namhae_api_key=get("NAMHAE_API_KEY").strip(),
         namhae_order_numbers=split_order_numbers(get("NAMHAE_ORDER_NUMBERS")),
+        morning_summary_hour=parse_summary_hour(get("MORNING_SUMMARY_HOUR", "8")),
     )
