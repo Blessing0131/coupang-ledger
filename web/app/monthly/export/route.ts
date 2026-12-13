@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const body = writeXlsx([
     monthSheet(data.current, data.previous),
     productSheet(data.products, `${month}-01 ~ ${data.current.through ?? month}${vat === "ex" ? " (부가세 제외 ÷1.1 어림값)" : " (부가세 포함)"}`,
-      unitemizedNote(data.unitemized)),
+      unitemizedNote(data.unitemized), data.current.adSplit),
     costSheet(data.current),
   ]);
   return new Response(body as BodyInit, { headers: downloadHeaders(exportFileName("month", label)) });

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const vat = vatView(params.get("vat"));
   const data = await loadProductProfit(snapshot, period.from, period.to, vat);
   const label = `${period.from}~${period.to}${vat === "ex" ? " (부가세 제외 ÷1.1 어림값)" : " (부가세 포함)"}`;
-  const body = writeXlsx([productSheet(data.products, label, unitemizedNote(data.unitemized))]);
+  const body = writeXlsx([productSheet(data.products, label, unitemizedNote(data.unitemized), data.ads)]);
   return new Response(body as BodyInit, {
     headers: downloadHeaders(exportFileName("products", `${period.from}_${period.to}${vat === "ex" ? "_부가세제외" : ""}`)),
   });

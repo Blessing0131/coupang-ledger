@@ -242,11 +242,30 @@ const detailedAdHeader = (row: Cell[]) => {
 };
 
 /**
+ * 원 단위로 반올림하면서 합이 반올림한 합계와 같게 나눈다(큰 나머지 순으로 1원씩).
+ * 옵션마다 따로 반올림하면 100.5 + 100.5 → 202원처럼 그날 합계(201원)보다 커질 수 있어서.
+ */
+export function roundParts(values: number[]) {
+  const target = Math.round(values.reduce((sum, value) => sum + value, 0));
+  const floors = values.map(Math.floor);
+  let left = target - floors.reduce((sum, value) => sum + value, 0);
+  const order = values.map((value, index) => ({ index, rest: value - Math.floor(value) }))
+    .sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    floors[index]++;
+    left--;
+  }
+  return floors;
+}
+
+/**
  * 광고센터 상세 보고서 → (a) 날짜별 광고비 합계, (b) 날짜·광고집행 옵션별 광고비.
  * 광고비는 전환이 난 옵션이 아니라 광고를 집행한 옵션(광고집행 옵션ID)에 붙인다.
  * 매출성장 광고(PA)는 '광고비' 열 → ads_pa / ads_products_pa,
  * 신규 구매 고객 확보 광고(NCA)는 '집행 광고비' 열 → ads_nca / ads_products_nca.
  * 두 보고서는 저장 이름이 달라 같은 날을 올려도 서로 덮어쓰지 않고, 그날 광고비는 둘을 더한다.
+ * 광고집행 옵션 ID 열이 없는 보고서(캠페인 단위)는 그날 옵션별 줄을 빈 목록으로 저장한다(예전에 올린 옵션별 광고비를 지움).
  */
 function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDailyReport[] {
   const headings = rows[headerRow].map(header);
@@ -267,6 +286,7 @@ function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDail
   }
   const totals = new Map<string, number>();
   const products = new Map<string, Map<string, AdProductItem>>();
+  const noOptions = optionCol < 0;
   const optional = (row: Cell[], column: number) => {
     if (column < 0) return null;
     const value = looseNumber(row[column]);
@@ -282,9 +302,9 @@ function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDail
       throw new Error(`${line}번째 줄의 날짜나 광고비를 확인해 주세요.`);
     }
     totals.set(date, (totals.get(date) ?? 0) + cost);
-    if (optionCol < 0) continue;
     const items = products.get(date) ?? new Map<string, AdProductItem>();
     products.set(date, items);
+    if (noOptions) continue;
     const rawId = clean(row[optionCol]);
     if (!rawId || rawId === "-") continue;
     const id = optionId(row[optionCol]);
@@ -311,7 +331,9 @@ function parseDetailedAdvertising(rows: Cell[][], headerRow: number): ParsedDail
   const reports: ParsedDailyReport[] = [...totals].map(([report_date, amount]) => (
     { report_date, source: `ads_${kind}`, amount: Math.round(amount), quantity: null }));
   for (const [report_date, items] of products) {
-    const sales_items = [...items.values()].map((item) => ({ ...item, amount: Math.round(item.amount) }));
+    const list = [...items.values()];
+    const amounts = roundParts(list.map((item) => item.amount));
+    const sales_items = list.map((item, index) => ({ ...item, amount: amounts[index] }));
     reports.push({ report_date, source: `ads_products_${kind}`, quantity: null, sales_items,
       amount: sales_items.reduce((sum, item) => sum + item.amount, 0) });
   }
@@ -348,7 +370,7 @@ export function isAdProductsReport(row: ParsedDailyReport): row is AdProductsRep
 export function savedReportMessage(rows: ParsedDailyReport[], dayLabel: (day: string) => string, fileNameDay?: string | null) {
   const unit = rows.every((row) => row.source === "ads_archive_month") ? "개월" : "일";
   const days = [...new Set(rows.map((row) => row.report_date))].sort();
-  const products = rows.some(isAdProductsReport) ? " 광고 상품별 광고비도 함께 저장했습니다." : "";
+  const products = rows.some((row) => isAdProductsReport(row) && row.sales_items.length > 0) ? " 광고 상품별 광고비도 함께 저장했습니다." : "";
   const fromName = fileNameDay ? `파일 이름의 날짜 ${fileNameDay}로 저장했어요. 날짜가 틀리면 조회일을 넣고 다시 올려 주세요. ` : "";
   if (days.length === 1 && unit === "일") return `${fromName}${dayLabel(days[0])} 자료를 저장했습니다.${products}`;
   return `${fromName}${days.length.toLocaleString("ko-KR")}${unit}의 자료를 저장했습니다.${products}`;

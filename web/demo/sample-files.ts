@@ -9,7 +9,7 @@
  * 값은 seed.ts 와 같은 가짜 주문에서 만든다. 그래서 파일을 올리면 장부의 주문 기준 잠정 금액과 맞아떨어진다.
  * 다른 파일은 seed.ts 만 가져온다(샘플 파일 스크립트에서 Node로 바로 실행하기 위해).
  */
-import { addDays, adSpend, DEMO_OPTIONS, rng, wingLines, type Channel, type DemoOption, type DemoWorld, type WingLine } from "./seed.ts";
+import { addDays, adReportRows, adSpend, rng, wingLines, type AdRow, type Channel, type DemoWorld, type WingLine } from "./seed.ts";
 
 export type Cell = string | number | null;
 type Column<T> = readonly [header: string, value: (row: T) => Cell];
@@ -52,9 +52,6 @@ export const AD_DAILY_COLUMNS: readonly Column<AdDay>[] = [
   ["집행 광고비(원)", (d) => d.spend],
 ];
 
-type AdRow = { day: string; campaignId: number; campaign: string; group: string; option: DemoOption; converted: DemoOption;
-  placement: string; keyword: string; impressions: number; clicks: number; spend: number; orders1: number; units1: number;
-  revenue1: number; orders14: number; units14: number; revenue14: number; direct: boolean; campaignStart: string };
 const roas = (revenue: number, spend: number) => (spend ? `${Math.round((revenue / spend) * 100)}%` : "0%");
 const direct = (r: AdRow, value: number) => (r.direct ? value : 0);
 const indirect = (r: AdRow, value: number) => (r.direct ? 0 : value);
@@ -137,32 +134,9 @@ export function adsDailySample(today: string, days = 14): SampleSheet {
     fileName: `광고센터_일별광고비_${addDays(today, -days)}_${addDays(today, -1)}.csv` };
 }
 
-/** 정식 광고 보고서: 하루 광고비를 캠페인·옵션·노출 지면별 줄로 나눈다(합계는 간단형 CSV와 같다). */
+/** 정식 광고 보고서: 하루 광고비를 캠페인·옵션·노출 지면별 줄로 나눈다(합계는 간단형 CSV와 같다, 줄은 seed.ts adReportRows). */
 export function adsReportSample(today: string, days = 14): SampleSheet {
-  const advertised = ["87412300011", "87412300031", "87412300041", "87412300061"];
-  const options = new Map(DEMO_OPTIONS.map((o) => [o.vendorItemId, o]));
-  const rows: AdRow[] = [];
-  for (const { day, spend } of adDays(today, days)) {
-    const r = rng(`ad-rows:${day}`);
-    const parts = advertised.flatMap((id, i) => (["검색 영역", "비검색 영역"] as const).map((placement) => ({ id, i, placement })));
-    let left = spend;
-    parts.forEach(({ id, i, placement }, n) => {
-      const option = options.get(id);
-      if (!option) return;
-      const share = n === parts.length - 1 ? left : Math.round((spend / parts.length) * (0.6 + r.next() * 0.8) / 10) * 10;
-      const cost = Math.max(0, Math.min(left, share));
-      left -= cost;
-      const clicks = Math.round(cost / r.int(180, 320));
-      const orders1 = clicks > 20 && r.next() < 0.5 ? r.int(1, 2) : 0;
-      const orders14 = orders1 + (r.next() < 0.3 ? 1 : 0);
-      const converted = r.next() < 0.8 ? option : options.get(advertised[(i + 1) % advertised.length]) ?? option;
-      rows.push({ day, campaignId: 104223910 + i, campaign: `${option.product} 매출성장`, group: "새 광고 그룹", option, converted,
-        placement, keyword: placement === "검색 영역" ? option.product.split(" ").at(-1) ?? "-" : "-",
-        impressions: clicks * r.int(60, 160), clicks, spend: cost, orders1, units1: orders1, revenue1: orders1 * converted.price,
-        orders14, units14: orders14, revenue14: orders14 * converted.price, direct: converted === option,
-        campaignStart: addDays(today, -120 + i * 7) });
-    });
-  }
+  const rows: AdRow[] = adDays(today, days).flatMap(({ day }) => adReportRows(day, today));
   return { kind: "ads_report", format: "xlsx", rows: table(AD_REPORT_COLUMNS, rows),
     fileName: `광고센터_매출성장_광고보고서_일별_${addDays(today, -days).replaceAll("-", "")}-${addDays(today, -1).replaceAll("-", "")}.xlsx` };
 }

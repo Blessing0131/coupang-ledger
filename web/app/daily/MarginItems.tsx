@@ -60,7 +60,9 @@ function Breakdown({ row }: { row: MarginRow<Item> }) {
   </div>;
 }
 
-function Row({ row, title, option }: { row: MarginRow<Item>; title: string; option?: string }) {
+type RowAd = { amount: number; adReturn: number | null; open?: boolean };
+
+function Row({ row, title, option, ad }: { row: MarginRow<Item>; title: string; option?: string; ad?: RowAd }) {
   const state = row.margin === null ? " pending" : row.margin < 0 ? " loss-row" : "";
   return <details className={`margin-row${state}`}>
     <summary>
@@ -70,6 +72,7 @@ function Row({ row, title, option }: { row: MarginRow<Item>; title: string; opti
         <small>{meta(row)}</small>
         {hasCancel(row) && <small>취소 {num(row.cancelQuantity ?? 0)}개 · {won(vatAmount(row.cancelAmount ?? 0, row.breakdown.vat))} (취소 반영 여부 확인 전)</small>}
         <span className="margin-row-sales">{num(row.quantity)}개 · {won(row.revenue)}</span>
+        {ad && ad.amount !== 0 && <small className="margin-row-ad">광고비 {won(ad.amount)}{ad.adReturn !== null && ` · 광고 수익률 ${pct(ad.adReturn)}${ad.open ? "(14일 집계 중)" : ""}`} (참고, 마진에서 빼지 않음)</small>}
       </span>
       <Value margin={row.margin} rate={row.marginRate} />
     </summary>
@@ -78,8 +81,10 @@ function Row({ row, title, option }: { row: MarginRow<Item>; title: string; opti
 }
 
 /** 날짜를 누르면 보이는 상품별 마진. 같은 재고 상품의 등급 옵션은 한 상품 아래로 묶는다. 줄을 누르면 내역이 펼쳐진다. */
-export default function MarginItems({ groups, sort, sortHref, totals }: {
+export default function MarginItems({ groups, sort, sortHref, totals, ads = {} }: {
   groups: ProductGroup<Item>[]; sort: MarginSort; sortHref: (sort: MarginSort) => string;
+  /** '판매방식|옵션ID' 줄별 그날 광고비(광고집행 옵션 기준, 보여 주기만) */
+  ads?: Record<string, RowAd>;
   totals: { quantity: number | null; revenue: number | null; margin: number | null; partial: boolean; tentative: boolean };
 }) {
   const sold = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !(r.quantity === 0 && r.amount === 0) || hasCancel(r)) })).filter((g) => g.rows.length);
@@ -90,11 +95,11 @@ export default function MarginItems({ groups, sort, sortHref, totals }: {
       <Link href={sortHref("margin")} aria-current={sort === "margin" ? "true" : undefined}>마진 낮은 순</Link>
       <Link href={sortHref("revenue")} aria-current={sort === "revenue" ? "true" : undefined}>매출 높은 순</Link>
     </nav>
-    <p className="margin-help">줄을 누르면 매출에서 무엇을 뺐는지 보여요. 광고비는 상품별로 빼지 않고 그날 합계에서만 빼요.</p>
+    <p className="margin-help">줄을 누르면 매출에서 무엇을 뺐는지 보여요. 광고비는 상품별로 빼지 않고 그날 합계에서만 빼요(상품 줄의 광고비는 참고용).</p>
     <ul className="margin-groups" aria-label="상품별 마진">
       {sold.map((group) => <li key={group.key} className="margin-group">
         {group.rows.length === 1
-          ? <Row row={group.rows[0]} title={group.name}
+          ? <Row row={group.rows[0]} title={group.name} ad={ads[`${group.rows[0].channel ?? ""}|${group.rows[0].vendorItemId}`]}
             option={group.rows[0].name && group.rows[0].name !== group.name ? group.rows[0].name : undefined} />
           : <>
             <div className="margin-group-head">
@@ -105,7 +110,7 @@ export default function MarginItems({ groups, sort, sortHref, totals }: {
               </span>
               <Value margin={group.margin} rate={group.marginRate} partial={group.partial} />
             </div>
-            {group.rows.map((row) => <Row key={`${row.channel ?? ""}|${row.vendorItemId}`} row={row}
+            {group.rows.map((row) => <Row key={`${row.channel ?? ""}|${row.vendorItemId}`} row={row} ad={ads[`${row.channel ?? ""}|${row.vendorItemId}`]}
               title={row.name && row.name !== group.name ? row.name : row.resale ? `옵션 ${row.vendorItemId}` : "새상품"} />)}
           </>}
       </li>)}
