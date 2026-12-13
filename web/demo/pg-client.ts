@@ -26,7 +26,7 @@ export interface SqlDb {
 export type DemoUser = { id: string; email: string };
 
 type FilterOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "like" | "ilike" | "in" | "is";
-type Filter = { column: string; op: FilterOp; value: unknown };
+type Filter = { column: string; op: FilterOp; value: unknown; negate?: boolean };
 type Order = { column: string; ascending: boolean; nullsFirst?: boolean };
 type Embed = { alias: string; table: string; inner: boolean; columns: string[]; on?: string };
 type Mutation =
@@ -149,8 +149,8 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
     return this;
   }
 
-  private filter(column: string, op: FilterOp, value: unknown) {
-    this.filters.push({ column, op, value });
+  private filter(column: string, op: FilterOp, value: unknown, negate = false) {
+    this.filters.push({ column, op, value, negate });
     return this;
   }
   eq(column: string, value: unknown) { return this.filter(column, "eq", value); }
@@ -163,6 +163,12 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
   ilike(column: string, value: string) { return this.filter(column, "ilike", value); }
   in(column: string, values: readonly unknown[]) { return this.filter(column, "in", [...values]); }
   is(column: string, value: null | boolean) { return this.filter(column, "is", value); }
+  /** supabase-js not(column, op, value). in 은 PostgREST 글자 "(a,b)" 대신 배열도 받는다. */
+  not(column: string, op: FilterOp, value: unknown) {
+    if (!(op in SQL_OPS) && op !== "is" && op !== "in") throw new ClientError(`지원하지 않는 not 조건: ${op}`);
+    const list = op === "in" && typeof value === "string" ? value.replace(/^\(|\)$/g, "").split(",").filter(Boolean) : value;
+    return this.filter(column, op, list, true);
+  }
 
   order(column: string, options: { ascending?: boolean; nullsFirst?: boolean } = {}) {
     this.orders.push({ column, ascending: options.ascending ?? true, nullsFirst: options.nullsFirst });
@@ -293,7 +299,15 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
 
   private whereSql(params: unknown[], embeds: Embed[]): string {
     if (!this.filters.length) return "";
-    const parts = this.filters.map(({ column, op, value }) => {
+    const parts = this.filters.map((f) => {
+      const sql = this.filterSql(f, params, embeds);
+      return f.negate ? `not (${sql})` : sql;
+    });
+    return ` where ${parts.join(" and ")}`;
+  }
+
+  private filterSql({ column, op, value }: Filter, params: unknown[], embeds: Embed[]): string {
+    {
       const col = this.columnSql(column, embeds);
       if (op === "is") {
         if (value === null) return `${col} is null`;
@@ -305,8 +319,7 @@ export class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
         return list.length ? `${col} in (${list.map((v) => "$" + params.push(param(v))).join(", ")})` : "false";
       }
       return `${col} ${SQL_OPS[op]} $${params.push(param(value))}`;
-    });
-    return ` where ${parts.join(" and ")}`;
+    }
   }
 
   private orderSql(embeds: Embed[]): string {

@@ -59,6 +59,9 @@ test("가짜 Supabase 클라이언트: 조회·필터·정렬·쪽 나누기", a
   assert.deepEqual((await db.from("parent").select("label").eq("id", "a").maybeSingle()).data, { label: "가" });
   assert.equal((await db.from("parent").select("label").eq("id", "zz").maybeSingle()).data, null);
   assert.equal((await db.from("parent").select("label").single()).error?.code, "PGRST116");
+  assert.deepEqual((await db.from("parent").select("id").not("id", "eq", "a").order("id")).data, [{ id: "b" }, { id: "c" }]);
+  assert.deepEqual((await db.from("parent").select("id").not("id", "in", "(a,b)")).data, [{ id: "c" }]);
+  assert.deepEqual((await db.from("parent").select("id").not("label", "is", null).eq("id", "a")).data, [{ id: "a" }]);
 });
 
 test("가짜 Supabase 클라이언트: 쓰기·upsert·행 수준 보안·함수·오류", async (t) => {
