@@ -54,11 +54,22 @@ def claim_rows(receipt: dict, source: str, updated_at: str) -> list[dict]:
     return rows
 
 
+def _epoch_millis(value) -> int:
+    """결제일시(epoch 밀리초). 숫자 또는 숫자로만 된 문자열("1796083200000")을 받는다."""
+    if isinstance(value, bool):
+        raise ValueError("주문번호 또는 결제일시 형식이 올바르지 않아요.")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value.strip())
+    raise ValueError("주문번호 또는 결제일시 형식이 올바르지 않아요.")
+
+
 def rocket_growth_order_rows(record: dict, updated_at: str, source: str = "rocket_growth_api") -> list[dict]:
     """로켓그로스 주문 → 주문 표. source: 실제는 rocket_growth_api, 연습 모드는 mock_rocket_growth."""
     order_id = str(record["orderId"])
     shipment_id = f"rg:{order_id}"
-    paid_at = int(record["paidAt"])
+    paid_at = _epoch_millis(record["paidAt"])
     if not order_id.isascii() or not order_id.isdigit() or not 1_000_000_000_000 <= paid_at < 10_000_000_000_000:
         raise ValueError("주문번호 또는 결제일시 형식이 올바르지 않아요.")
     ordered_at = to_kst_iso(datetime.fromtimestamp(paid_at / 1000, tz=KST))
@@ -70,7 +81,9 @@ def rocket_growth_order_rows(record: dict, updated_at: str, source: str = "rocke
         option_id = str(item["vendorItemId"])
         quantity = item["salesQuantity"]
         try:
-            price = Decimal(str(item["unitSalesPrice"]))
+            # 문서에는 salesPrice 로 적힌 곳도 있어 unitSalesPrice 가 없으면 그 값을 쓴다.
+            raw_price = item.get("unitSalesPrice")
+            price = Decimal(str(item["salesPrice"] if raw_price is None else raw_price))
         except InvalidOperation as exc:
             raise ValueError("상품 단가를 확인할 수 없어요.") from exc
         if (not option_id.isascii() or not option_id.isdigit() or type(quantity) is not int or quantity <= 0
@@ -145,13 +158,19 @@ def sale_rows(record: dict, source: str, updated_at: str) -> list[dict]:
 def fee_rate_rows(record: dict, source: str, updated_at: str) -> list[dict]:
     """매출내역의 옵션별 판매수수료율(serviceFeeRatio, %, 부가세 별도)을 모은다.
     쿠팡이 실제로 적용한 값이라 사용자가 수수료율을 몰라도 장부가 옵션별로 알 수 있다.
-    반품(REFUND) 줄과 비율이 없는 줄은 건너뛴다."""
+    반품(REFUND) 줄과 비율을 알 수 없는 줄은 건너뛴다.
+
+    serviceFeeRatio 가 응답에 없으면(공개 자료로는 이 필드가 확인되지 않음) 추정값으로
+    serviceFee(부가세 별도) / saleAmount × 100 을 소수 둘째 자리까지 반올림해 쓴다.
+    saleAmount 가 0 이하이면 계산하지 않는다. 추정값도 같은 표에 같은 방식으로 저장한다."""
     if str(record.get("saleType", "SALE")).upper() != "SALE":
         return []
     day = str(record.get("saleDate") or record["recognitionDate"])[:10]
     rows: dict[tuple[str, float], dict] = {}
     for item in record.get("items", []):
         ratio = item.get("serviceFeeRatio")
+        if ratio is None:
+            ratio = _derived_fee_ratio(item)
         if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not 0 <= ratio <= 100:
             continue
         vendor_item_id = str(item["vendorItemId"])
@@ -163,6 +182,19 @@ def fee_rate_rows(record: dict, source: str, updated_at: str) -> list[dict]:
             "source": source, "updated_at": updated_at,
         }
     return list(rows.values())
+
+
+def _plain_number(value):
+    """정수·실수만 숫자로 본다(참/거짓, 문자열은 아님)."""
+    return not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def _derived_fee_ratio(item: dict):
+    """추정: serviceFee / saleAmount × 100. 둘 중 하나라도 숫자가 아니거나 판매액이 0 이하면 None."""
+    fee, amount = item.get("serviceFee"), item.get("saleAmount")
+    if not _plain_number(fee) or not _plain_number(amount) or amount <= 0:
+        return None
+    return round(fee / amount * 100, 2)
 
 
 def payout_row(record: dict, source: str, updated_at: str) -> dict:
