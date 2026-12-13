@@ -1,4 +1,4 @@
-import { wingSoldOptions, type CostRule, type FeeRate, type WingOption, type WingReportRow } from "@/lib/selling-costs";
+import { resaleByName, wingSoldOptions, type CostRule, type FeeRate, type WingOption, type WingReportRow } from "@/lib/selling-costs";
 import { GRADE_NAMES, unitCostOn, type Grade } from "@/lib/unit-cost";
 import { loadCostBasis } from "@/lib/supabase/cost-basis";
 import { fetchAll, fetchAllIfExists, todayKst } from "@/lib/supabase/read";
@@ -6,25 +6,34 @@ import { signedInClient } from "@/lib/supabase/server";
 
 export type CostChannel = "seller" | "growth";
 export type CostOption = {
-  vendorItemId: string; name: string; lastSeen: string | null; channels: CostChannel[];
+  vendorItemId: string; name: string;
+  /**
+   * 마지막으로 실제로 팔린 날(서울 날짜): 주문의 주문일과 Wing 판매 파일의 날짜 중 늦은 날.
+   * products.last_seen 은 수집기가 그 옵션을 본 날(수집한 날)이라 판매일이 아니므로 쓰지 않는다.
+   */
+  lastSold: string | null;
+  channels: CostChannel[];
   /** 오늘 적용되는 직접 입력 원가 */ unitCost: number | null;
   /** 재고 상품(SKU)에 연결돼 매입 원가를 쓰는지 */ stockSku: string | null;
-  /** 반품 재판매 등급(재고 연결 옵션만) */ grade: string | null;
+  /** 화면에 보일 등급 이름(재고 연결 옵션만). 이름은 반품 재판매인데 등급이 새상품이면 null(등급 미지정) */ grade: string | null;
+  /** 상품·옵션 이름이 반품 재판매로 보이는데 등급을 정하지 않았다(재고 연결 안 함 또는 등급 '새상품') */
+  gradeUnset: boolean;
 };
 
 const RECENT_DAYS = 180;
 
 type Client = Awaited<ReturnType<typeof signedInClient>>;
-type RecentOrder = { vendor_item_id: string; source: string };
+type RecentOrder = { vendor_item_id: string; source: string; ordered_at: string };
 type Recent = { orders: RecentOrder[]; wing: WingOption[] };
 
+const kstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
 const sinceDays = (today: string, days: number) => new Date(Date.parse(today + "T00:00:00Z") - days * 86_400_000).toISOString().slice(0, 10);
 
 /** 최근 판매 옵션: 주문(1000줄 넘어도 끝까지)과 Wing 판매 파일(주문·상품 목록에 없는 옵션도 있음). */
 async function recentSales(db: Client, since: string): Promise<Recent> {
   const [orders, reports] = await Promise.all([
     fetchAll<RecentOrder>((from, to) =>
-      db.from("orders").select("vendor_item_id,source").in("source", ["api", "mock", "rocket_growth_api", "mock_rocket_growth"])
+      db.from("orders").select("vendor_item_id,source,ordered_at").in("source", ["api", "mock", "rocket_growth_api", "mock_rocket_growth"])
         .gte("ordered_at", since).order("order_item_key").range(from, to)),
     fetchAllIfExists<WingReportRow>((a, b) => db.from("daily_reports").select("report_date,sales_items")
       .like("source", "wing_%").gte("report_date", since).order("report_date").order("source").range(a, b)),
@@ -76,9 +85,12 @@ export async function loadSellingCosts() {
 
   const channels = new Map<string, Set<CostChannel>>();
   const addChannel = (id: string, channel: CostChannel) => channels.set(id, (channels.get(id) ?? new Set()).add(channel));
+  const lastOrdered = new Map<string, string>();
   for (const order of orders) {
     if (order.source.startsWith("mock") !== (source === "mock")) continue;
     addChannel(order.vendor_item_id, order.source === "api" || order.source === "mock" ? "seller" : "growth");
+    const day = order.ordered_at ? kstDay(order.ordered_at) : null;
+    if (day && day > (lastOrdered.get(order.vendor_item_id) ?? "")) lastOrdered.set(order.vendor_item_id, day);
   }
   for (const option of stockOptions.data ?? []) addChannel(option.vendor_item_id, option.channel === "growth" ? "growth" : "seller");
   // Wing 판매 파일에만 있는 옵션(주문·상품 목록에 없음)도 카드를 만든다.
@@ -93,18 +105,23 @@ export async function loadSellingCosts() {
     ...costRules.map((r) => r.vendor_item_id),
     ...(stockOptions.data ?? []).map((o) => o.vendor_item_id),
   ]);
-  const options: CostOption[] = [...ids].filter((id) => /^\d+$/.test(id)).map((id) => ({
-    vendorItemId: id,
-    name: names.get(id)?.product_name || wing.get(id)?.name || "상품명 자료 없음",
-    lastSeen: [names.get(id)?.last_seen, wing.get(id)?.lastSeen].filter((d): d is string => Boolean(d)).sort().at(-1) ?? null,
-    channels: [...(channels.get(id) ?? [])].sort(),
-    unitCost: unitCostOn(id, today, { ...basis, options: [] }).won,
-    stockSku: (stockOptions.data ?? []).find((o) => o.vendor_item_id === id)?.sku ?? null,
-    grade: (() => {
-      const grade = basis.options.find((o) => o.vendor_item_id === id)?.grade as Grade | undefined;
-      return grade ? GRADE_NAMES[grade] ?? null : null;
-    })(),
-  }));
+  const options: CostOption[] = [...ids].filter((id) => /^\d+$/.test(id)).map((id) => {
+    const linked = basis.options.find((o) => o.vendor_item_id === id);
+    const code = (linked?.grade ?? (linked ? "new" : null)) as Grade | null;
+    // 이름이 반품 재판매인데 등급이 '새상품'(기본값)이거나 재고에 연결하지 않았으면 등급을 모르는 것으로 본다.
+    const resale = resaleByName([names.get(id)?.product_name, wing.get(id)?.name]);
+    const gradeUnset = resale && (code === null || code === "new");
+    return {
+      vendorItemId: id,
+      name: names.get(id)?.product_name || wing.get(id)?.name || "상품명 자료 없음",
+      lastSold: [lastOrdered.get(id), wing.get(id)?.lastSeen].filter((d): d is string => Boolean(d)).sort().at(-1) ?? null,
+      channels: [...(channels.get(id) ?? [])].sort(),
+      unitCost: unitCostOn(id, today, { ...basis, options: [] }).won,
+      stockSku: (stockOptions.data ?? []).find((o) => o.vendor_item_id === id)?.sku ?? null,
+      grade: code && !gradeUnset ? GRADE_NAMES[code] ?? null : null,
+      gradeUnset,
+    };
+  });
   return { today, options, rules: costRules, rates, basis, knownIds: await knownOptionIds(db, recent) };
 }
 

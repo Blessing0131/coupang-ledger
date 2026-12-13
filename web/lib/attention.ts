@@ -4,7 +4,8 @@
  * 쿠팡 API로 받을 수 없어 사람이 넣어야 하는 것:
  * - Wing 상품별 판매 파일, 광고센터 광고비 CSV (날짜별 업로드)
  * - 옵션별 판매비용(로켓그로스 물류비, 택배비, API에 없는 수수료율), 개당 원가
- * - 매입 2차 결제·운임(원가 확정), 주간 적용환율, 그날 적용 환율(시장 환율 자동 수집이 멈췄을 때 직접 입력)
+ * - 매입 2차 결제·운임(원가 확정), 그날 적용 환율(시장 환율 자동 수집이 멈췄을 때 직접 입력),
+ *   남해운송 주간 환율(최근 60일 안에 넣은 적이 있는 사용자만, 재매입 예상 원가용)
  * - (낮은 순위) 로켓그로스 정산 리포트 엑셀: 실제 수수료·물류비 확인용
  * - (낮은 순위) 이번 달 고정지출(비용 입력·매달 나가는 돈): 하나도 없으면 월 순수익이 실제보다 크게 보인다
  * 그 밖에: 쿠팡 API 키 만료, 장부 서버 SQL 설치.
@@ -40,6 +41,11 @@ export type AttentionInput = {
     linkedOptions?: number;
     /** 오늘이나 어제 적용 환율(직접 입력·남해운송 주간·시장 환율)이 있는지. cost_basis.sql 실행 전이면 null, 확인 안 했으면 생략 */
     appliedRateRecent?: boolean | null;
+    /**
+     * 최근 60일 안에 남해운송 주간 환율을 넣은 적이 있는지(그 방식을 쓰는 사용자). 아니면 주간 환율 알림을 띄우지 않는다.
+     * 생략하면 false(묻지 않음).
+     */
+    weeklyRateUsed?: boolean;
   } | null;
   keyExpiresOn: string | null;
   /**
@@ -55,6 +61,10 @@ export type AttentionInput = {
 };
 
 const LOOKBACK_DAYS = 14;
+/** 일별 환율 칸(매입·환율 화면). 두 환율 알림 모두 여기로 보낸다. */
+const FX_HREF = "/purchases#fx-daily";
+/** 판매비용 화면에서 그 옵션 카드로 바로 간다. */
+const optionHref = (vendorItemId: string) => `/costs#option-${vendorItemId}`;
 const WING_SOURCES = new Set(["wing_products", "wing_seller", "wing_growth", "wing_summary"]);
 // 광고비 자료: 예전 화면 CSV, 엑셀 보관값, 광고센터 일별 보고서(매출성장 PA·신규 구매 고객 확보 NCA) 중 하나라도 있으면 있음.
 const AD_SOURCES = new Set(["ads_growth", "ads_archive", "ads_pa", "ads_nca"]);
@@ -134,7 +144,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       items.push({
         key: "selling-cost", level: "warn", title: `판매비용이 없는 옵션 ${options.length}개`,
         detail: `${nameList(options)}. 로켓그로스 물류비·택배비는 쿠팡이 알려 주지 않아 직접 넣어야 마진이 계산돼요.`,
-        href: "/costs", action: "판매비용 넣기",
+        href: optionHref(options[0].vendorItemId), action: "판매비용 넣기",
       });
     }
   }
@@ -145,7 +155,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     items.push({
       key: "unit-cost", level: "warn", title: `원가가 없는 옵션 ${noCost.length}개`,
       detail: `${nameList(noCost)}. 개당 원가를 넣거나 재고 상품에 연결해 주세요.`,
-      href: "/costs", action: "원가 넣기",
+      href: optionHref(noCost[0].vendorItemId), action: "원가 넣기",
     });
   }
 
@@ -168,13 +178,16 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       items.push({
         key: "fx-daily", level: "warn", title: "오늘 적용 환율이 없어요",
         detail: "PC 프로그램이 매일 시장 환율을 가져와요. 꺼져 있었다면 매입·환율 화면의 일별 환율에서 오늘 환율을 직접 넣어 주세요.",
-        href: "/purchases#fx-daily", action: "환율 넣기",
+        href: FX_HREF, action: "환율 넣기",
       });
     }
-    if (input.stock.purchases > 0 && !input.stock.rateCoversToday && !fxMissing) {
+    // 남해운송 주간 환율은 그 방식을 쓰는 사용자(최근 60일 안에 넣은 적 있음)에게만 묻는다.
+    // 오늘 환율을 넣은 직후 이 알림이 새로 뜨면 헷갈리므로, 쓰지 않는 사용자에게는 띄우지 않는다.
+    if (input.stock.purchases > 0 && input.stock.weeklyRateUsed && !input.stock.rateCoversToday && !fxMissing) {
       items.push({
-        key: "weekly-rate", level: "warn", title: "이번 주 적용환율이 없어요",
-        detail: "남해운송에 표시된 이번 주 적용환율을 넣으면 재매입 예상 원가가 계산돼요.", href: "/purchases", action: "환율 넣기",
+        key: "weekly-rate", level: "warn", title: "이번 주 남해운송 주간 환율(재매입 예상 원가용)이 없어요",
+        detail: "남해운송에 표시된 이번 주 적용환율을 넣으면 다음에 살 때의 예상 원가가 계산돼요. 이미 확정한 원가와 지난 마진은 바뀌지 않아요.",
+        href: FX_HREF, action: "환율 넣기",
       });
     }
   }

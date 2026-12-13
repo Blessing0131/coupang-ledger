@@ -1,7 +1,7 @@
 /**
  * 판매비용·원가 붙여넣기 일괄 입력.
  *
- * 엑셀에서 복사한 줄(칸 사이는 탭): 옵션ID, 수수료율(%), 개당 물류비, 개당 포장비, 개당 원가.
+ * 엑셀에서 복사한 줄(칸 사이는 탭): 옵션ID, 수수료율(%), 개당 배송·물류비, 개당 포장비, 개당 원가.
  * 빈칸은 "바꾸지 않음"이다. 그 날짜에 이미 적용 중인 값을 그대로 이어 쓴다.
  * 같은 줄을 다시 붙여도 (옵션, 적용 시작일)로 덮어쓰므로 중복이 생기지 않는다.
  *
@@ -21,7 +21,7 @@ export type BulkRow = {
 };
 
 export const BULK_STATUS_NAMES: Record<BulkStatus, string> = { found: "찾음", unknown: "모르는 옵션", invalid: "값 오류" };
-export const BULK_COLUMNS = ["옵션ID", "수수료율(%)", "개당 물류비", "개당 포장비", "개당 원가"] as const;
+export const BULK_COLUMNS = ["옵션ID", "수수료율(%)", "개당 배송·물류비", "개당 포장비", "개당 원가"] as const;
 export const ALL_PERIODS = "2000-01-01";
 const MAX_ROWS = 500;
 
@@ -74,7 +74,7 @@ export function parseBulkCosts(text: string, knownOptions: Iterable<string>) {
     if (!/^\d{1,30}$/.test(id)) problems.push("옵션 ID는 숫자만 넣어 주세요");
     if (fee === "fraction") problems.push("수수료율은 % 숫자로 적어요 (예: 10.8)");
     if (fee === undefined) problems.push("수수료율은 0~100 숫자(예: 10.8)");
-    if (logistics === undefined) problems.push("물류비는 원 단위 숫자");
+    if (logistics === undefined) problems.push("개당 배송·물류비는 원 단위 숫자");
     if (packing === undefined) problems.push("포장비는 원 단위 숫자");
     if (unit === undefined) problems.push("원가는 원 단위 숫자");
     if (cells.length > 5 && cells.slice(5).some(Boolean)) problems.push("칸이 5개보다 많아요");

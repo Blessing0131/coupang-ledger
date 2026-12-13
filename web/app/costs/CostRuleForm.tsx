@@ -26,9 +26,10 @@ export default function CostRuleForm({ vendorItemId, today, hasRules, coupangFee
           placeholder={coupangFeePct === null ? "예: 10.8" : `비워 두면 쿠팡 값 ${coupangFeePct}%`} />
       </label>
       <label>
-        {growth ? "개당 입출고비+배송비 (원)" : "개당 택배비 (원)"}
+        개당 배송·물류비 (원)
         <input name="logistics" inputMode="numeric" defaultValue={current.logisticsWon ?? ""}
-          placeholder={growth ? "예: 2600" : "예: 3000"} />
+          placeholder={growth ? "예: 2600" : "예: 3000"} aria-describedby={`logistics-hint-${vendorItemId}`} />
+        <small id={`logistics-hint-${vendorItemId}`}>로켓그로스는 입출고비+배송비, 판매자배송은 택배비</small>
       </label>
       <label>
         개당 포장비 (원)
@@ -36,7 +37,7 @@ export default function CostRuleForm({ vendorItemId, today, hasRules, coupangFee
       </label>
       <label className="check-label">
         <input type="checkbox" name="vatExcluded" defaultChecked={hasRules ? current.vatExcluded : growth} />
-        위 물류비는 부가세 별도 금액이에요 (쿠팡 Wing 비용 표기는 보통 부가세 별도)
+        위 배송·물류비는 부가세 별도 금액이에요 (쿠팡 Wing 비용 표기는 보통 부가세 별도)
       </label>
       <label>
         메모

@@ -1,0 +1,63 @@
+/*
+ * 마무리 다듬기(파트 B): 판매비용·매입·환율·개발자 검토 화면.
+ * app/costs/page.tsx, app/purchases/page.tsx 에서 가져온다(layout.tsx 에서 가져와도 같은 규칙이라 두 번 들어가도 괜찮다).
+ */
+
+/* 알림에서 #주소로 들어왔을 때 칸이 화면 맨 위에 붙지 않게 */
+[id^="option-"], #fx-daily, #bulk-paste, #weekly-rate, #option-link { scroll-margin-top: 12px; }
+:target.cost-card, :target#fx-daily { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* 손가락으로 누르기 쉽게: 라디오·체크 칸은 줄 전체를 44px 이상으로 */
+.cost-scope label,
+.cost-rule-form > .check-label,
+.bulk-paste > .check-label {
+  min-height: 44px;
+  align-items: center;
+  cursor: pointer;
+}
+.cost-scope label { padding-inline: 4px 10px; border-radius: 10px; }
+.cost-scope legend { line-height: 44px; }
+.cost-rule-form > .check-label input,
+.bulk-paste > .check-label input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--ink);
+}
+.cost-scope input[type="radio"] { width: 22px; height: 22px; }
+
+/* 판매비용 첫 안내: 짧은 한두 줄 + 자세히 */
+.costs-intro { margin: 0; }
+.costs-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--ink-soft); font-size: 14px; }
+.costs-more[open] summary { margin-bottom: 6px; }
+.grade-unset { color: var(--amber); font-weight: 650; }
+.cost-card-meta a { color: inherit; text-decoration: underline; }
+
+/* 매입·환율 용어 예시 */
+.term-examples { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13.5px; color: var(--ink-soft); }
+.term-examples strong { color: var(--ink); }
+.fx-memo { display: block; color: var(--ink-faint); font-size: 13px; overflow-wrap: anywhere; }
+
+/*
+ * 표 → 휴대폰에서는 카드형 줄. 표에 card-rows, 칸마다 data-label 을 붙인다.
+ * 첫 칸(th)은 카드 제목, 나머지 칸은 "이름 … 값" 한 줄씩. 안쪽 가로 스크롤이 생기지 않는다.
+ */
+@media (max-width: 640px) {
+  .card-rows-wrap { overflow-x: visible; }
+  .card-rows, .card-rows tbody, .card-rows tr, .card-rows th, .card-rows td { display: block; width: 100%; }
+  .card-rows thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .card-rows tr { border-bottom: 1px solid var(--rule); padding: 8px 0; }
+  .card-rows tbody tr:last-child { border-bottom: 0; }
+  .card-rows :is(th, td) { border: 0 !important; padding: 2px 0 !important; white-space: normal !important; text-align: left !important; }
+  .card-rows tbody th { font-weight: 700; overflow-wrap: anywhere; }
+  .card-rows td[data-label] { display: flex; justify-content: space-between; gap: 12px; }
+  .card-rows td[data-label]::before { content: attr(data-label); color: var(--ink-soft); flex: none; }
+  .card-rows td[data-label] > :first-child { text-align: right; }
+  .card-rows td small { text-align: right; }
+}
+
+.cost-rule-form > label small { color: var(--ink-faint); font-size: 12.5px; }
+.costs-more summary::before { content: "▸"; margin-right: 6px; }
+.costs-more[open] summary::before { content: "▾"; }

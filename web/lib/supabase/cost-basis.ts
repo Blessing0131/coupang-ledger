@@ -18,7 +18,7 @@ export async function loadCostBasis(db: Client, fxFrom: string) {
     fetchAllIfExists<SkuUnitCost>((a, b) => db.from("sku_unit_costs")
       .select("sku,effective_from,unit_cost_won,total_quantity,latest_unit_cny,latest_fee_per_unit,latest_freight_per_unit,latest_purchase_rate,latest_purchased_on")
       .order("sku").order("effective_from").range(a, b)),
-    fetchAllIfExists<FxRow>((a, b) => db.from("fx_daily").select("day,source,krw_per_cny,provider")
+    fetchAllIfExists<FxRow>((a, b) => db.from("fx_daily").select("day,source,krw_per_cny,provider,memo")
       .gte("day", shift(fxFrom, -7)).order("day").order("source").range(a, b)),
   ]);
   const installed = skuCosts !== null && fx !== null;

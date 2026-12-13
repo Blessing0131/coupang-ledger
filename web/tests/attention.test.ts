@@ -37,11 +37,14 @@ test("판매비용·원가 없는 옵션을 이름과 함께 알린다", () => {
     missingSellingCost: ["1", "3"], optionsWithCost: ["2"] });
   assert.equal(items.find((i) => i.key === "selling-cost")?.detail.startsWith("거품기, 깔때기."), true);
   assert.equal(items.find((i) => i.key === "unit-cost")?.title, "원가가 없는 옵션 2개");
+  // 누르면 첫 번째 빠진 옵션 카드로 바로 간다.
+  assert.equal(items.find((i) => i.key === "selling-cost")?.href, "/costs#option-1");
+  assert.equal(items.find((i) => i.key === "unit-cost")?.href, "/costs#option-1");
 });
 
 test("설치 안 된 표와 키 만료는 맨 앞(긴급)에 둔다", () => {
   const items = attentionItems({ ...base, dailyReports: null, missingSellingCost: null, keyExpiresOn: "2026-12-20",
-    stock: { unfinalizedPurchases: 2, purchases: 3, rateCoversToday: false } });
+    stock: { unfinalizedPurchases: 2, purchases: 3, rateCoversToday: false, weeklyRateUsed: true } });
   assert.deepEqual(items.map((i) => [i.key, i.level]), [
     ["api-key", "urgent"], ["setup-daily", "urgent"], ["setup-costs", "urgent"], ["purchase", "warn"], ["weekly-rate", "warn"],
   ]);
@@ -60,9 +63,15 @@ test("매입이 있는데 오늘·어제 적용 환율이 없으면 '오늘 적�
   assert.deepEqual(items.map((i) => i.key), ["fx-daily"]);
   assert.equal(items[0].title, "오늘 적용 환율이 없어요");
   assert.equal(items[0].href, "/purchases#fx-daily");
-  // 시장 환율이 들어오면 사라지고, 남해운송 주간 환율이 없다는 알림만 남는다.
+  // 시장 환율이 들어오면 사라진다. 남해운송 주간 환율을 쓰지 않는 사용자에게는 주간 환율 알림도 띄우지 않는다.
   assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 2, rateCoversToday: false, appliedRateRecent: true } }),
-    ["weekly-rate"]);
+    []);
+  // 최근 60일 안에 주간 환율을 넣은 사용자에게만 '남해운송 주간 환율' 알림이 남는다(같은 환율 칸으로 연결).
+  const weekly = attentionItems({ ...base, ...filled,
+    stock: { unfinalizedPurchases: 0, purchases: 2, rateCoversToday: false, appliedRateRecent: true, weeklyRateUsed: true } });
+  assert.deepEqual(weekly.map((i) => i.key), ["weekly-rate"]);
+  assert.equal(weekly[0].title, "이번 주 남해운송 주간 환율(재매입 예상 원가용)이 없어요");
+  assert.equal(weekly[0].href, "/purchases#fx-daily");
   // 매입이 없으면 묻지 않는다.
   assert.deepEqual(keys({ ...filled, stock: { unfinalizedPurchases: 0, purchases: 0, rateCoversToday: false, appliedRateRecent: false } }), []);
 });

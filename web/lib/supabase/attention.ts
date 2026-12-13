@@ -9,6 +9,8 @@ import { signedInClient } from "@/lib/supabase/server";
 const SOLD_DAYS = 30;
 const REPORT_DAYS = 15;
 const RG_SETTLEMENT_DAYS = 45;
+/** 이 기간 안에 남해운송 주간 환율을 넣은 적이 있으면 그 방식을 쓰는 사용자로 본다. */
+const WEEKLY_RATE_DAYS = 60;
 
 const shift = (day: string, delta: number) =>
   new Date(Date.parse(day + "T00:00:00Z") + delta * 86_400_000).toISOString().slice(0, 10);
@@ -54,18 +56,21 @@ export async function loadAttention() {
   let stock: AttentionInput["stock"] = null;
   let linkedWithCost: string[] | null = null;
   if (stockOptions !== null) {
-    const [purchases, rate] = await Promise.all([
+    const [purchases, rate, recentWeekly] = await Promise.all([
       db.from("purchase_orders").select("id,finalized_at"),
       db.from("weekly_exchange_rates").select("valid_from").lte("valid_from", today).gte("valid_to", today).limit(1),
+      db.from("weekly_exchange_rates").select("valid_from").gte("valid_from", shift(today, -WEEKLY_RATE_DAYS)).limit(1),
     ]);
     if (purchases.error) throw purchases.error;
     if (rate.error) throw rate.error;
+    if (recentWeekly.error) throw recentWeekly.error;
     const basis = await loadCostBasis(db, shift(today, -1));
     stock = {
       purchases: purchases.data.length,
       linkedOptions: stockOptions.length,
       unfinalizedPurchases: purchases.data.filter((p) => !p.finalized_at).length,
       rateCoversToday: rate.data.length > 0,
+      weeklyRateUsed: recentWeekly.data.length > 0,
       appliedRateRecent: basis.installed
         ? appliedRate(today, basis).rate !== null || appliedRate(shift(today, -1), basis).rate !== null : null,
     };
