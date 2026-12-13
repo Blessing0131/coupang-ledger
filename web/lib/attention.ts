@@ -109,7 +109,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     if (noAds.length) {
       items.push({
         key: "ads-file", level: "warn", title: `광고비 자료가 없는 날 ${noAds.length}일`,
-        detail: `${dayList(noAds)}. 광고센터 매출성장 화면의 일별 CSV를 올리면 광고비를 뺀 금액이 계산돼요.`,
+        detail: `${dayList(noAds)}. 광고센터 일별 광고 보고서(또는 화면 CSV)를 올리면 광고비를 뺀 금액이 계산돼요.`,
         href: "/daily#daily-upload", action: "광고비 올리기",
       });
     }
