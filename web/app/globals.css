@@ -978,6 +978,7 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .margin-value strong { font-size: 16px; }
 .margin-value small { font-size: 12px; font-weight: 600; }
 .margin-value.loss { color: var(--red); }
+.margin-flag { font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-inline-start: .3em; }
 .margin-value.margin-pending { color: var(--amber); font-size: 13px; max-width: 6.5em; }
 .margin-row summary::after { content: "▸"; color: var(--ink-faint); align-self: center; }
 .margin-row[open] summary::after { content: "▾"; }

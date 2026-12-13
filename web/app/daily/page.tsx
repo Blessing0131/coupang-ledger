@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import AttentionPanel from "@/components/AttentionPanel";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
@@ -7,7 +8,8 @@ import type { RawDailyReport } from "@/lib/daily-reports";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
 import { groupByProduct, marginPeriod, salesMargin, vatAmount, vatView, type MarginSort } from "@/lib/margin";
-import { EMPTY_MARGIN_DATA, marginContext } from "@/lib/margin-context";
+import type { AttentionItem } from "@/lib/attention";
+import { EMPTY_MARGIN_DATA, marginContext, type MarginData } from "@/lib/margin-context";
 import { loadAttention } from "@/lib/supabase/attention";
 import { loadMarginData } from "@/lib/supabase/margin";
 import { missingRelation } from "@/lib/supabase/read";
@@ -39,12 +41,21 @@ export default async function DailyPage({ searchParams }: Props) {
   const params = await searchParams;
   const month = pickMonth(snapshot, params.month);
   const connected = supabaseEnabled();
-  const reports = connected ? await loadDailyReports(month, snapshot.today) : null;
-  const attention = connected ? await loadAttention() : [];
   const vat = vatView(params.vat);
   const sort: MarginSort = params.sort === "revenue" ? "revenue" : "margin";
   // 마진 계산 자료(판매비용·수수료율·원가)는 화면마다 한 번만 읽는다. 표가 없으면 모든 줄이 '마진 계산 대기'.
-  const marginData = connected ? await loadMarginData(await signedInClient(), month + "-01") : EMPTY_MARGIN_DATA;
+  // 마진 자료를 못 읽어도(표 없음 말고 다른 문제) 일별 장부는 열리게 하고, 모든 줄을 대기로 보여 준다.
+  let marginLoadFailed = false;
+  const [reports, attention, marginData] = connected ? await Promise.all([
+    loadDailyReports(month, snapshot.today),
+    loadAttention(),
+    signedInClient().then((db) => loadMarginData(db, month + "-01")).catch((error) => {
+      unstable_rethrow(error); // 로그인 이동 등 Next 내부 신호는 그대로 넘긴다
+      console.error("마진 계산 자료를 읽지 못함", error);
+      marginLoadFailed = true;
+      return EMPTY_MARGIN_DATA;
+    }),
+  ]) : [null, [] as AttentionItem[], EMPTY_MARGIN_DATA as MarginData] as const;
   const ctx = marginContext(marginData, vat);
   const days = reports === null
     ? snapshot.dailyMargins?.[month] ?? salesMonthDays(month, [])
@@ -80,6 +91,9 @@ export default async function DailyPage({ searchParams }: Props) {
     { key: "marginAfterAds", label: "광고비 뺀 마진", ...marginTotals.afterAdvertising },
   ];
   const pendingDays = Object.values(margins).filter((m) => m.pendingCount > 0).length;
+  const flags = (tentative: boolean, partial: boolean) => [tentative && "잠정", partial && "일부"].filter(Boolean).join("·");
+  const dayFlags = selectedMargin && (selectedMargin.tentative || selectedMargin.partial)
+    ? ` (${flags(selectedMargin.tentative, selectedMargin.partial)})` : "";
   const lastRun = snapshot.runs[0];
   const periods = [...snapshot.months].sort();
 
@@ -105,10 +119,13 @@ export default async function DailyPage({ searchParams }: Props) {
           {lastRun?.rocketGrowth === "failed" && <p className="panel-note">최근 로켓그로스 주문을 가져오지 못했습니다. 이전 자료로 표시하고 다음 수집 때 다시 시도합니다.</p>}
           {lastRun && ["failed", "interrupted"].includes(lastRun.status) && <p className="panel-note">최근 주문 수집이 끝나지 않았습니다. 이전에 가져온 자료를 표시합니다.</p>}
           {salesTotals.afterAdvertising.partial && <p className="panel-note">차감액 합계는 매출과 광고비가 모두 있는 날짜만 더한 금액입니다.</p>}
-          {marginTotals.afterAdvertising.partial && marginTotals.afterAdvertising.amount !== null && <p className="panel-note">
+          {marginTotals.afterAdvertising.amount !== null && marginTotals.pendingDays > 0 && <p className="panel-note">
             판매 마진에 마진 계산 대기 상품이 빠져 있어, 광고비 뺀 마진은 실제보다 낮게 보여요. 판매비용·원가를 넣으면 맞춰져요.</p>}
+          {marginTotals.afterAdvertising.amount !== null && marginTotals.noAdsDays > 0 && <p className="panel-note">
+            광고비 뺀 마진: 광고비 자료가 없는 날은 빼고 더했어요.</p>}
           {(marginTotals.margin.partial || pendingDays > 0) && <p className="panel-note">판매 마진은 판매비용과 원가를 아는 상품만 더한 금액이에요(<b>일부</b>).
-            {pendingDays > 0 && <> 마진 계산 대기 상품이 있는 날 {pendingDays}일. <Link href="/costs">판매비용·원가 넣기</Link></>}</p>}
+            {pendingDays > 0 && <> 마진 계산 대기 상품이 있는 날짜 {pendingDays}개. <Link href="/costs">판매비용·원가 넣기</Link></>}</p>}
+          {marginLoadFailed && <p className="panel-note">판매비용·원가 자료를 읽지 못해 마진을 모두 계산 대기로 보여 줘요. 잠시 뒤 다시 열어 주세요.</p>}
           {!connected && <p className="panel-note">장부 서버를 연결하면 판매비용과 원가로 상품별 마진을 계산해요.</p>}
         </section>
 
@@ -121,17 +138,20 @@ export default async function DailyPage({ searchParams }: Props) {
               : selectedDay.advertisingSource === "ads_detail" ? "집행 광고비 (광고 보고서)" : "집행 광고비"}</dt>
               <dd>{selectedSales.advertising === null ? "광고비 자료 없음" : won(shown(selectedSales.advertising)!)}</dd></div>
             <div><dt>광고비 차감액{selectedSales.tentative && " (잠정)"}</dt><dd className={(selectedSales.afterAdvertising ?? 0) < 0 ? "loss" : undefined}>
-              {selectedSales.afterAdvertising === null ? "계산 대기" : won(shown(selectedSales.afterAdvertising)!)}
+              {selectedSales.afterAdvertising === null ? (selectedSales.revenue !== null && selectedSales.advertising === null ? "광고비 자료 없음" : "계산 대기")
+                : won(shown(selectedSales.afterAdvertising)!)}
             </dd></div>
             {selectedMargin && <>
-              <div className="day-margin"><dt>판매 마진{selectedMargin.tentative ? " (잠정)" : selectedMargin.partial ? " (일부)" : ""}</dt>
+              <div className="day-margin"><dt>판매 마진{dayFlags}</dt>
                 <dd className={selectedMargin.margin === null ? "pending" : selectedMargin.margin < 0 ? "loss" : undefined}>
                   {selectedMargin.margin === null ? (selectedMargin.noItems ? "상품별 파일 필요" : selectedSales.revenue === null ? "매출 자료 없음" : "계산 대기") : won(selectedMargin.margin)}
-                  {selectedMargin.marginRate !== null && <small> {(selectedMargin.marginRate * 100).toFixed(1)}%</small>}
+                  {selectedMargin.marginRate !== null && <small> {selectedMargin.partial ? "계산된 상품 기준 " : ""}{(selectedMargin.marginRate * 100).toFixed(1)}%</small>}
                 </dd></div>
-              <div className="day-margin"><dt>광고비 뺀 마진{selectedMargin.tentative ? " (잠정)" : selectedMargin.partial ? " (일부)" : ""}</dt>
+              <div className="day-margin"><dt>광고비 뺀 마진{dayFlags}</dt>
                 <dd className={selectedMargin.afterAdvertising === null ? "pending" : selectedMargin.afterAdvertising < 0 ? "loss" : undefined}>
-                  {selectedMargin.afterAdvertising === null ? "계산 대기" : won(selectedMargin.afterAdvertising)}
+                  {selectedMargin.afterAdvertising === null
+                    ? (selectedMargin.margin !== null && selectedMargin.advertising === null ? "광고비 자료 없음" : "계산 대기")
+                    : won(selectedMargin.afterAdvertising)}
                 </dd></div>
               {selectedMargin.pendingCount > 0 && <div className="day-pending"><dt>마진 계산 대기</dt>
                 <dd><Link href="/costs">{selectedMargin.pendingCount}개 · 넣으러 가기</Link></dd></div>}
@@ -147,7 +167,7 @@ export default async function DailyPage({ searchParams }: Props) {
           {soldItems.length > 0 && selectedMargin ? <MarginItems groups={groupByProduct(selectedMargin.rows, sort)}
             sort={sort} sortHref={(next) => dayHref({ sort: next }, "#daily-items")}
             totals={{ quantity: selectedSales.quantity, revenue: shown(selectedSales.revenue), margin: selectedMargin.margin,
-              partial: selectedMargin.partial }} /> : <p className="panel-note">{selectedDay.wingSource === "wing_products"
+              partial: selectedMargin.partial, tentative: selectedMargin.tentative }} /> : <p className="panel-note">{selectedDay.wingSource === "wing_products"
             ? "이 날짜의 Wing 판매 파일에 상품 내역이 없습니다."
             : "이 날짜의 Wing 상품별 판매 파일을 올리면 상품과 옵션을 볼 수 있습니다."}</p>}
         </section>

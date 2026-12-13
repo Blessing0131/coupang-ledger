@@ -45,7 +45,7 @@ test("매출 − 수수료(×1.1) − 물류비 − 포장비 − 원가 = 마�
   const m = itemMargin({ vendorItemId: "1", amount: 30000, quantity: 2 }, day, ctx);
   assert.deepEqual({ ...m, breakdown: undefined }, {
     revenue: 30000, fee: 3564, logistics: 6000, packing: 400, unitCost: 7000, cost: 14000,
-    margin: 6036, marginRate: 6036 / 30000, missing: [], costSource: "manual", feeSource: "coupang", breakdown: undefined,
+    margin: 6036, marginRate: 6036 / 30000, missing: [], costWaiting: null, costSource: "manual", feeSource: "coupang", breakdown: undefined,
   });
   assert.equal(m.breakdown.feePct, 10.8);
   assert.equal(m.breakdown.logisticsPerUnit, 3000);
@@ -82,8 +82,13 @@ test("반품 재판매 등급 옵션은 같은 재고 상품의 매입 평균 �
   assert.equal(best.logistics, 2750); // 부가세 별도 물류비 ×1.1
   assert.equal(best.margin, -250); // 적자
   assert.equal(poor.margin, 7000 - 2000 - 6500);
-  // 매입 평균이 생기기 전이면 원가 대기
-  assert.deepEqual(itemMargin({ vendorItemId: "2", amount: 9000, quantity: 1 }, "2026-11-09", ctx).missing, ["cost"]);
+  // 첫 원가 확정 전 판매는 첫 확정 매입 원가를 소급(직접 입력 원가가 없을 때)
+  const early = itemMargin({ vendorItemId: "2", amount: 9000, quantity: 1 }, "2026-11-09", ctx);
+  assert.deepEqual([early.cost, early.costSource, early.missing, early.costWaiting], [6500, "stock_first", [], null]);
+  // 연결된 재고 상품에 확정 매입이 아예 없으면 '매입 원가 확정 전'(매입 화면으로), 연결 안 된 옵션은 '원가 입력 필요'
+  const linkedNoPurchase = marginContext({ ...data, basis: { ...data.basis, options: [...data.basis.options, { vendor_item_id: "5", sku: "NEW" }] } });
+  assert.equal(itemMargin({ vendorItemId: "5", amount: 10000, quantity: 1 }, day, linkedNoPurchase).costWaiting, "purchase");
+  assert.equal(itemMargin({ vendorItemId: "5", amount: 10000, quantity: 1 }, day, ctx).costWaiting, "input");
 });
 
 test("원가 × 수량은 원 단위 반올림, 반품(음수 수량)은 되돌려 받은 것으로 계산", () => {
@@ -132,6 +137,15 @@ test("하루 합계는 아는 줄만 더하고 대기 줄 수를 센다", () => 
     ["name:컵", ["1", "4"], 6036, 1],
   ]);
   assert.deepEqual(groupByProduct(result.rows, "revenue").map((g) => g.key), ["name:컵", "sku:BAG"]);
+  assert.deepEqual(groupByProduct(result.rows).map((g) => [g.partial, g.marginRate]), [[false, -1750 / 16000], [true, 6036 / 30000]]);
+
+  // 주문 기준 줄(상품명이 name 에 있음): 묶음 이름은 반품 재판매가 아닌 새상품 옵션, 등급 옵션은 이름이 숫자가 아니어도 반품 재판매
+  const orderRows = dayMargin([
+    { vendorItemId: "2", name: "가방 반품 최상", amount: 9000, quantity: 1 },
+    { vendorItemId: "201", name: "가방", amount: 5000, quantity: 1 },
+  ], day, marginContext({ ...data, basis: { ...data.basis, options: [...data.basis.options, { vendor_item_id: "201", sku: "BAG", grade: "new" }] } })).rows;
+  assert.deepEqual(orderRows.map((r) => r.resale), [true, false]);
+  assert.equal(groupByProduct(orderRows)[0].name, "가방");
 });
 
 test("일별 매출 자료에 마진을 붙인다: 잠정 주문, 대기 판매방식, 광고비 뺀 마진", () => {
@@ -169,6 +183,9 @@ test("일별 매출 자료에 마진을 붙인다: 잠정 주문, 대기 판매�
   assert.deepEqual([confirmed.margin, confirmed.partial, confirmed.tentative, confirmed.afterAdvertising], [6036 - 250, false, false, 6036 - 250 - 1000]);
 
   const period = marginPeriod([confirmed, m, summary].map((d) => ({ ...d, hasSales: true })));
+  assert.deepEqual([period.pendingDays, period.noAdsDays], [1, 0]);
+  const noAds = marginPeriod([{ ...confirmed, advertising: null, afterAdvertising: null, hasSales: true }, { ...confirmed, hasSales: true }]);
+  assert.deepEqual([noAds.pendingDays, noAds.noAdsDays, noAds.afterAdvertising.partial], [0, 1, true]);
   assert.deepEqual(period.margin, { amount: 5786 + m.margin!, partial: true, tentative: true });
   assert.deepEqual(period.afterAdvertising.amount, 4786 + m.afterAdvertising!);
 });

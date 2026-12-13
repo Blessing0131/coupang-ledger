@@ -83,7 +83,7 @@ export default async function CostsPage() {
                 {" · "}물류비 {cost.logisticsWon === null ? <b className="cost-missing">입력 필요</b> : `${num(cost.logisticsWon)}원`}
                 {cost.packingWon > 0 && ` · 포장비 ${num(cost.packingWon)}원`}
                 {" · "}원가 {unit.won === null ? <b className="cost-missing">입력 필요</b>
-                  : `${num(Math.round(unit.won))}원 (${unit.source === "stock_avg" ? "매입 평균" : "직접 입력"})`}
+                  : `${num(Math.round(unit.won))}원 (${unit.source === "stock_avg" ? "매입 평균" : unit.source === "stock_first" ? "첫 확정 매입 원가(소급)" : "직접 입력"})`}
               </span>
             </summary>
 
@@ -118,6 +118,8 @@ export default async function CostsPage() {
               <p className="panel-note">
                 {unit.source === "stock_avg"
                   ? `개당 원가 ${num(Math.round(unit.won!))}원: 재고 상품 ${unit.sku}의 확정 매입 평균(${unit.effectiveFrom} 확정분부터 적용)`
+                  : unit.source === "stock_first"
+                    ? `개당 원가 ${num(Math.round(unit.won!))}원: 재고 상품 ${unit.sku}의 첫 확정 매입 원가(소급, ${unit.effectiveFrom} 확정분)`
                   : unit.source === "manual"
                     ? `개당 원가 ${num(Math.round(unit.won!))}원 (직접 입력${unit.effectiveFrom === "2000-01-01" ? "" : `, ${unit.effectiveFrom}부터`})`
                     : "개당 원가가 없어요. 매입 원가를 확정하기 전까지 쓸 원가를 넣어 주세요."}

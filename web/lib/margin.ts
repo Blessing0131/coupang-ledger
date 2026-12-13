@@ -66,6 +66,8 @@ export type ItemMargin = {
   /** 마진 ÷ 매출. 매출이 0 이하이면 null */
   marginRate: number | null;
   missing: MissingPart[];
+  /** 원가가 없을 때 무엇을 기다리는지: purchase = 재고 상품에 연결됐지만 매입 원가 확정 전(/purchases), input = 원가 입력 필요(/costs) */
+  costWaiting: "purchase" | "input" | null;
   costSource: UnitCost["source"];
   feeSource: SellingCost["feeSource"];
   breakdown: MarginBreakdown;
@@ -114,6 +116,7 @@ export function itemMargin(item: MarginInput, day: string, ctx: MarginContext): 
   return {
     revenue, fee: feeV, logistics: logisticsV, packing, unitCost: per(unitCost), cost,
     margin, marginRate: rate(margin, revenue), missing,
+    costWaiting: costIn !== null ? null : unit.sku ? "purchase" : "input",
     costSource: unit.source, feeSource: selling.feeSource,
     breakdown: {
       quantity, feePct: selling.feePct, logisticsPerUnit: per(selling.logisticsWon),
@@ -127,7 +130,7 @@ export type MarginRow<T extends MarginInput = MarginInput> = T & ItemMargin & {
   /** 원래(부가세 포함) 매출. 묶기·정렬에는 쓰지 않는다 */
   amount: number;
   grade: Grade | null;
-  /** 옵션명이 8자리 숫자 = 로켓그로스 반품 재판매 옵션으로 보임 */
+  /** 반품 재판매 옵션: 등급이 새상품이 아니거나, 옵션명이 8자리 숫자(로켓그로스 반품 재판매로 보임) */
   resale: boolean;
 };
 
@@ -151,7 +154,7 @@ export function dayMargin<T extends MarginInput>(items: T[], day: string, ctx: M
   const rows = items.map((item) => ({
     ...item, ...itemMargin(item, day, ctx), amount: item.amount,
     grade: ctx.grade?.(item.vendorItemId) ?? null,
-    resale: isResaleOption(item as { name?: string }),
+    resale: isResaleOption(item as { name?: string }) || Boolean(ctx.grade?.(item.vendorItemId) && ctx.grade(item.vendorItemId) !== "new"),
   }));
   const known = rows.filter((row) => row.margin !== null);
   const pending = rows.filter((row) => row.margin === null);
@@ -205,7 +208,11 @@ export function salesMargin<T extends MarginInput>(sales: SalesForMargin<T>, day
 
 export type PeriodAmount = { amount: number | null; partial: boolean; tentative: boolean };
 
-/** 여러 날(주차·월) 합계. 마진을 아는 날만 더하고, 모르는 날이나 일부인 날이 있으면 partial. 매출이 없는 날은 건너뛴다. */
+/**
+ * 여러 날(주차·월) 합계. 마진을 아는 날만 더하고, 모르는 날이나 일부인 날이 있으면 partial. 매출이 없는 날은 건너뛴다.
+ * 광고비 뺀 마진이 일부인 까닭: pendingDays = 대기 상품·대기 판매방식이 빠진 날(실제보다 낮게 보임),
+ * noAdsDays = 마진은 있는데 광고비 자료가 없어 뺀 날.
+ */
 export function marginPeriod(days: { margin: number | null; afterAdvertising: number | null; partial: boolean; tentative: boolean;
   hasSales: boolean; advertising: number | null }[]) {
   const total = (key: "margin" | "afterAdvertising"): PeriodAmount => {
@@ -217,7 +224,11 @@ export function marginPeriod(days: { margin: number | null; afterAdvertising: nu
       tentative: known.some((d) => d.tentative),
     };
   };
-  return { margin: total("margin"), afterAdvertising: total("afterAdvertising") };
+  return {
+    margin: total("margin"), afterAdvertising: total("afterAdvertising"),
+    pendingDays: days.filter((d) => d.margin !== null && d.partial).length,
+    noAdsDays: days.filter((d) => d.hasSales && d.margin !== null && d.advertising === null).length,
+  };
 }
 
 export type ProductGroup<T extends MarginInput> = {
@@ -228,8 +239,11 @@ export type ProductGroup<T extends MarginInput> = {
   quantity: number;
   revenue: number;
   margin: number | null;
+  /** 마진을 아는 옵션만의 마진율(partial 이면 '계산된 상품 기준') */
   marginRate: number | null;
   pendingCount: number;
+  /** 대기 옵션이 있어 마진이 일부만인지 */
+  partial: boolean;
 };
 
 export type MarginSort = "margin" | "revenue";
@@ -259,14 +273,17 @@ export function groupByProduct<T extends MarginInput & { name?: string; productN
     const known = list.filter((row) => row.margin !== null);
     const margin = known.length ? known.reduce((sum, row) => sum + row.margin!, 0) : null;
     const knownRevenue = known.reduce((sum, row) => sum + row.revenue, 0);
-    const main = list.find((row) => !row.resale && (row.grade ?? "new") === "new" && row.productName) ?? list.find((row) => row.productName) ?? list[0];
+    // 묶음 이름: 반품 재판매가 아닌 새상품 옵션 → 매출 큰 옵션 순으로 고른다(주문 기준 줄은 상품명이 name 에 있다).
+    const main = [...list].sort((a, b) => Number(a.resale) - Number(b.resale)
+      || Number((a.grade ?? "new") !== "new") - Number((b.grade ?? "new") !== "new") || b.revenue - a.revenue)[0];
+    const pendingCount = list.filter((row) => row.margin === null).length;
     return {
       key, name: (main.productName || main.name || "").trim() || "상품명 자료 없음", sku: list[0].breakdown.sku,
       rows: [...list].sort(compare),
       quantity: list.reduce((sum, row) => sum + row.quantity, 0),
       revenue: list.reduce((sum, row) => sum + row.revenue, 0),
       margin, marginRate: rate(margin, knownRevenue),
-      pendingCount: list.filter((row) => row.margin === null).length,
+      pendingCount, partial: pendingCount > 0,
     };
   }).sort(compare);
 }
