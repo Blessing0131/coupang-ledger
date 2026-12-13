@@ -4,10 +4,14 @@ import { StockHeader, StockSetup } from "@/components/StockHeader";
 import { LOCATION_NAMES, MOVEMENT_NAMES, stockSummary, type Location } from "@/lib/stock";
 import { supabaseEnabled } from "@/lib/supabase/server";
 import { GRADE_NAMES, GRADES } from "@/lib/unit-cost";
-import { loadStock, loadStockActivity } from "@/lib/supabase/stock";
+import { loadPurchases, loadStock, loadStockActivity } from "@/lib/supabase/stock";
+import { loadNamhaeStock } from "@/lib/supabase/namhae";
+import { moveSuggestions, statusesWithoutRule } from "@/lib/namhae-stock";
+import { NamhaeMoveCard, NamhaeRuleRow } from "./NamhaeMoves";
 import HashTarget from "@/components/HashTarget";
 import { LocationMove, ReceiveReturn, SaleIssue } from "./InventoryForms";
 import "../polish-b.css";
+import "../namhae.css";
 
 export const dynamic = "force-dynamic";
 const num = (value: number) => Number(value).toLocaleString("ko-KR");
@@ -30,10 +34,30 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const totals = stockSummary(productBalances, lotMap);
   const linked = options.filter((o) => o.sku === product?.sku);
   const activity = product ? await loadStockActivity(db, product.sku, productLots) : null;
+  const nh = await loadNamhaeStock(db);
+  const { purchases } = nh.installed ? await loadPurchases(db) : { purchases: [] };
+  const moves = nh.installed ? moveSuggestions({ ...nh, purchases, lots, balances, options }) : [];
+  const unruled = nh.installed ? statusesWithoutRule(nh.orders, nh.items, nh.rules) : [];
+  const productName = (code: string) => products.find((p) => p.sku === code)?.name ?? code;
 
   return <main>
     <HashTarget />
     <StockHeader title="재고" href="/inventory" products={products} selected={product?.sku} />
+    {nh.installed && (moves.length > 0 || nh.orders.length > 0) && <section className="panel" id="namhae-moves" aria-labelledby="namhae-moves-title">
+      <h2 id="namhae-moves-title">남해운송 상태로 옮기기 제안{moves.length ? ` ${moves.length}건` : ""}</h2>
+      <p className="panel-note">남해운송 주문에 연결한 매입의 재고 위치와 남해운송 상태가 다르면 알려 드려요. 자동으로 옮기지 않으니 확인하고 하나씩 눌러 주세요.</p>
+      {moves.length === 0 ? <p className="panel-note">지금은 옮길 재고가 없어요.</p>
+        : <ul className="namhae-moves">{moves.map((move) => <NamhaeMoveCard key={move.id} move={move} productName={productName(move.sku)} />)}</ul>}
+      <details className="stock-details" id="namhae-rules">
+        <summary>남해운송 상태 → 재고 위치 ({nh.rules.length}개{unruled.length ? ` · 규칙 없는 상태 ${unruled.length}개` : ""})</summary>
+        <p className="panel-note">‘추정’은 남해운송 설명서로 아직 확인하지 않은 처음 값이에요. 실제와 다르면 고쳐 주세요. ‘국내 도착’은 옮길 때 국내 창고와 로켓그로스 중에서 골라요.</p>
+        <ul className="namhae-rules">
+          {unruled.map((status) => <NamhaeRuleRow key={`new:${status}`} status={status} />)}
+          {nh.rules.map((rule) => <NamhaeRuleRow key={rule.status_text} rule={rule} />)}
+          <NamhaeRuleRow key="new" />
+        </ul>
+      </details>
+    </section>}
     {product && <section className="panel" aria-labelledby="balance-title">
       <div className="panel-head">
         <h2 id="balance-title">{product.name}</h2>

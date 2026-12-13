@@ -9,10 +9,13 @@
  *   · 판매 수수료 리포트(CATEGORY_TR): 안내 2줄 + 3행 머리글
  *   · 입출고비/배송비 리포트(WAREHOUSING_SHIPPING): 시트 '입출고비'·'배송비', 안내 6줄 + 7~8행 두 줄 병합 머리글
  *
+ * - 남해운송 주문 엑셀(추정 형식): 머리글은 web/lib/namhae-format.ts 의 NAMHAE_SAMPLE_HEADERS(실제 양식을 받으면 거기만 고친다)
+ *
  * 값은 seed.ts 와 같은 가짜 주문에서 만든다. 그래서 파일을 올리면 장부의 주문 기준 잠정 금액과 맞아떨어진다.
- * 다른 파일은 seed.ts 만 가져온다(샘플 파일 스크립트에서 Node로 바로 실행하기 위해).
+ * 다른 파일은 seed.ts 와 (다른 파일을 가져오지 않는) lib/namhae-format.ts 만 가져온다(샘플 파일 스크립트에서 Node로 바로 실행하기 위해).
  */
-import { addDays, adReportRows, adSpend, DEMO_OPTIONS, rng, wingLines, type AdRow, type Channel, type DemoOption, type DemoWorld,
+import { NAMHAE_SAMPLE_HEADERS } from "../lib/namhae-format.ts";
+import { addDays, adReportRows, adSpend, DEMO_OPTIONS, NAMHAE_DEMO_EXCEL_VALUES, NAMHAE_DEMO_ITEMS, rng, wingLines, type AdRow, type Channel, type DemoOption, type DemoWorld,
   type WingLine } from "./seed.ts";
 
 export type Cell = string | number | null;
@@ -213,7 +216,8 @@ export function rgLines(world: DemoWorld, days = 28): RgLine[] {
   })).filter((l) => l.recognizedOn >= first && l.recognizedOn <= last);
 }
 
-export type SampleKind = "wing_products" | "wing_seller" | "wing_growth" | "ads_daily" | "ads_report" | "rg_fee" | "rg_logistics";
+export type SampleKind = "wing_products" | "wing_seller" | "wing_growth" | "ads_daily" | "ads_report" | "rg_fee" | "rg_logistics"
+  | "namhae_excel";
 export type SampleSheet = {
   kind: SampleKind; fileName: string; format: "xlsx" | "csv"; rows: Cell[][];
   /** 시트가 여럿이거나 병합 머리글이 있는 엑셀(로켓그로스 정산 리포트). 있으면 rows 대신 이것으로 만든다. */
@@ -285,6 +289,33 @@ export function adsReportSample(today: string, days = 14): SampleSheet {
   const rows: AdRow[] = adDays(today, days).flatMap(({ day }) => adReportRows(day, today));
   return { kind: "ads_report", format: "xlsx", rows: table(AD_REPORT_COLUMNS, rows),
     fileName: `광고센터_매출성장_광고보고서_일별_${addDays(today, -days).replaceAll("-", "")}-${addDays(today, -1).replaceAll("-", "")}.xlsx` };
+}
+
+/** 남해운송 주문 엑셀(추정 형식): 수량·단가가 API 에 없는 주문 NH26120021. 개인정보 칸은 가짜 값(장부가 읽지 않는지 확인용). */
+export const NAMHAE_FAKE_PRIVATE = ["가짜수취인", "010-0000-0000", "가짜시 가짜구 가짜로 1", "P000000000000"] as const;
+export function namhaeExcelSample(today: string): SampleSheet {
+  const items = NAMHAE_DEMO_ITEMS.filter((item) => NAMHAE_DEMO_EXCEL_VALUES[`${item.order_no}/${item.pro_no}`]);
+  const value = (header: (typeof NAMHAE_SAMPLE_HEADERS)[number], item: (typeof items)[number]): Cell => {
+    const known = NAMHAE_DEMO_EXCEL_VALUES[`${item.order_no}/${item.pro_no}`];
+    switch (header) {
+      case "주문번호": return item.order_no;
+      case "쇼핑몰주문번호": return `CP-${item.order_no.slice(2)}-${item.pro_no}`;
+      case "상품코드": return item.product_code || null;
+      case "상품명": return item.product_name;
+      case "옵션": return item.option_text;
+      case "상품URL": return item.product_code ? `https://detail.1688.com/offer/demo-${item.product_code.toLowerCase()}.html` : null;
+      case "수량": return known.quantity;
+      case "단가(위안)": return Number(known.unitCny);
+      case "상품금액(위안)": return Math.round(known.quantity * Number(known.unitCny) * 100) / 100;
+      case "수취인명": return NAMHAE_FAKE_PRIVATE[0];
+      case "수취인 연락처": return NAMHAE_FAKE_PRIVATE[1];
+      case "수취인 주소": return NAMHAE_FAKE_PRIVATE[2];
+      case "개인통관고유부호": return NAMHAE_FAKE_PRIVATE[3];
+      case "진행상태": return item.product_status;
+    }
+  };
+  const rows: Cell[][] = [[...NAMHAE_SAMPLE_HEADERS], ...items.map((item) => NAMHAE_SAMPLE_HEADERS.map((h) => value(h, item)))];
+  return { kind: "namhae_excel", format: "xlsx", rows, fileName: `남해운송_주문엑셀_추정형식_${today.replaceAll("-", "")}.xlsx` };
 }
 
 /** CSV 글자(UTF-8 BOM 포함). 쉼표·따옴표가 있는 칸은 따옴표로 감싼다. */

@@ -6,7 +6,7 @@
  */
 import { createDemoDb, DEMO_USER, type DemoDb } from "./db.ts";
 import { createFakeSupabase, type FakeSupabase, type SqlDb } from "./pg-client.ts";
-import { adsDailySample, adsReportSample, rgFeeSample, rgLogisticsSample, toCsv, wingSample, xlsxSheets, type SampleKind,
+import { adsDailySample, adsReportSample, namhaeExcelSample, rgFeeSample, rgLogisticsSample, toCsv, wingSample, xlsxSheets, type SampleKind,
   type SampleSheet } from "./sample-files.ts";
 import { demoWorld, type DemoPlan } from "./seed.ts";
 
@@ -54,6 +54,7 @@ export async function demoSample(kind: SampleKind, day?: string): Promise<Sample
   else if (kind === "ads_report") sheet = adsReportSample(today);
   else if (kind === "rg_fee") sheet = rgFeeSample(demoWorld(today));
   else if (kind === "rg_logistics") sheet = rgLogisticsSample(demoWorld(today));
+  else if (kind === "namhae_excel") sheet = namhaeExcelSample(today);
   else {
     if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day >= today) return null;
     sheet = wingSample(demoWorld(today), day, kind === "wing_seller" ? "seller" : kind === "wing_growth" ? "growth" : undefined);

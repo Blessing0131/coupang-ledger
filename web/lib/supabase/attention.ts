@@ -2,7 +2,10 @@ import { attentionItems, type AttentionInput } from "@/lib/attention";
 import { monthEnd, recurringActive } from "@/lib/profit";
 import { sellingCostOn, type CostRule, type FeeRate } from "@/lib/selling-costs";
 import { appliedRate, unitCostOn } from "@/lib/unit-cost";
+import { namhaeAttentionCounts } from "@/lib/namhae-stock";
+import type { Balance, Lot, Purchase, StockOption } from "@/lib/stock";
 import { loadCostBasis } from "@/lib/supabase/cost-basis";
+import { loadNamhaeStock } from "@/lib/supabase/namhae";
 import { fetchAll, fetchAllIfExists, missingRelation, todayKst } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 
@@ -108,6 +111,21 @@ export async function loadAttention() {
     };
   }
 
+  // 남해운송 주문 → 매입·재고: namhae_stock.sql 을 실행한 장부만.
+  let namhae: AttentionInput["namhae"] = null;
+  if (stockOptions !== null) {
+    const nh = await loadNamhaeStock(db);
+    if (nh.installed) {
+      const [purchases, lots, balances, options] = await Promise.all([
+        fetchAll<Purchase>((a, b) => db.from("purchase_orders").select("*").order("id").range(a, b)),
+        fetchAll<Lot>((a, b) => db.from("stock_lots").select("*").order("id").range(a, b)),
+        fetchAll<Balance>((a, b) => db.from("stock_balances").select("lot_id,location,quantity").order("lot_id").order("location").range(a, b)),
+        fetchAll<Pick<StockOption, "sku" | "channel">>((a, b) => db.from("stock_options").select("sku,channel").order("vendor_item_id").range(a, b)),
+      ]);
+      namhae = namhaeAttentionCounts({ ...nh, purchases, lots, balances, options });
+    }
+  }
+
   return attentionItems({
     today,
     orderDays: [...new Set(orders.map((o) => kstDay(o.ordered_at)))],
@@ -120,5 +138,6 @@ export async function loadAttention() {
     keyExpiresOn: value("key_expires_on"),
     rgSettlement,
     fixedCosts,
+    namhae,
   });
 }

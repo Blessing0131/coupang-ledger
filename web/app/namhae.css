@@ -1,0 +1,34 @@
+/* 남해운송 주문 → 매입·재고 (매입·환율 #namhae, 재고 #namhae-moves) */
+.namhae-purchase { display: grid; gap: 12px; margin-top: 10px; }
+.namhae-mode { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 0; padding: 0; margin: 0; }
+.namhae-mode label { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.namhae-excel, .namhae-sheet-info { display: grid; gap: 8px; }
+.namhae-sheet-info p { margin: 0; overflow-wrap: anywhere; }
+.namhae-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.namhae-line { border: 1px solid var(--rule); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; min-width: 0; }
+.namhae-line-off { opacity: .6; }
+.namhae-line-head { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; overflow-wrap: anywhere; }
+.namhae-line-head input { width: 22px; height: 22px; flex: none; margin-top: 2px; }
+.namhae-status { display: block; color: var(--ink-soft); font-size: 12.5px; font-weight: 500; }
+.namhae-from, .namhae-typed { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 999px; padding: 0 8px; }
+.namhae-from { background: var(--blue-wash, #e8f0fe); color: var(--blue, #1a56b0); }
+.namhae-typed { background: var(--amber-wash, #fff4dc); color: var(--amber, #9a6200); }
+.namhae-link-check { grid-column: 1 / -1; min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.namhae-link-check input { width: 22px; height: 22px; }
+.namhae-link-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+.namhae-link-form select { max-width: 100%; min-width: 0; }
+.namhae-unlinked li { flex-wrap: wrap; gap: 8px; }
+.namhae-unlinked li > div { min-width: 0; overflow-wrap: anywhere; }
+.namhae-moves { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.namhae-move { border: 1px solid var(--rule); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.namhae-move p { margin: 0; }
+.namhae-move-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.namhae-move-actions button { min-height: 44px; }
+.namhae-guess { color: var(--amber, #9a6200); font-size: 12px; font-weight: 650; }
+.namhae-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.namhae-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 6px; align-items: center; }
+.namhae-rule select, .namhae-rule input { min-width: 0; max-width: 100%; }
+@media (max-width: 480px) {
+  .namhae-rule { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .namhae-rule .namhae-rule-save { grid-column: 1 / -1; }
+}
