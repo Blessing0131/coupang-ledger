@@ -185,3 +185,19 @@ test("매입 환율·운임부터 입고·판매·반품 및 정산원가까지"
     assert.equal((snapshot.summaries["2026-01"] as { profit: number }).profit, 14690);
   });
 });
+
+test("기존 반품 보존 · 배송 수량 이전을 두 번 실행하고 백업을 별도 DB로 복구",async t=>{
+  const db = new PGlite();
+  const restored = new PGlite();
+  t.after(async()=>{await db.close();await restored.close();});
+  const old = "create table claims(claim_key text primary key, quantity integer); insert into claims values ('7:2',1);";
+  await db.exec(old);
+  const backup = (await db.query("select * from claims")).rows;
+  const migration=readFileSync(new URL("../../supabase/claim_shipments.sql",import.meta.url),"utf8");
+  await db.exec(migration+ migration);
+  assert.deepEqual((await db.query("select * from claims")).rows,[{claim_key:"7:2",quantity:1,shipment_quantities:null}]);
+  await db.query("update claims set shipment_quantities=$1",['{"20":1}']);
+  await restored.exec("create table claims(claim_key text primary key, quantity integer)");
+  await restored.query("insert into claims select * from json_populate_recordset(null::claims,$1)",[JSON.stringify(backup)]);
+  assert.deepEqual((await restored.query("select * from claims")).rows,backup);
+});

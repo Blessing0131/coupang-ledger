@@ -68,10 +68,14 @@ code {
   border-radius: 5px;
 }
 
+/* 아래 메뉴 높이(위아래 여백 8px + 탭 44px + 선 1px). 본문 끝이 메뉴에 가리지 않게 이만큼 + 안전 영역 + 여유를 둔다 */
+:root { --nav-height: 61px; }
+
+/* 모든 화면이 같은 본문 폭(읽기 편한 960px). 휴대폰은 화면 폭 그대로 */
 .app {
-  max-width: 520px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 20px 16px 104px;
+  padding: 20px 16px calc(var(--nav-height) + env(safe-area-inset-bottom) + 28px);
 }
 
 main {
@@ -600,6 +604,7 @@ main {
 .tab {
   flex: 1;
   max-width: 124px;
+  min-height: 44px;
   text-align: center;
   padding: 10px 4px;
   border-radius: 10px;
@@ -621,7 +626,6 @@ main {
 
 @media (min-width: 900px) {
   .app {
-    max-width: 560px;
     padding-top: 40px;
   }
 }
@@ -738,7 +742,6 @@ button:disabled {
 }
 
 /* 매입·재고 */
-.app:has(.stock-header) { max-width: 820px; }
 .app:has(.stock-header) main > * { min-width: 0; }
 .stock-picker { display: flex; gap: 8px; align-items: stretch; }
 .stock-picker label { flex: 1; min-width: 0; }
@@ -854,7 +857,6 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 }
 
 .calendar-scroll { overflow-x: auto; }
-.app:has(.daily-ledger-page) { max-width: 1060px; }
 .daily-ledger-page > * { min-width: 0; }
 .calendar-ledger-panel { gap: 12px; }
 .ledger-month-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--rule); }
@@ -939,6 +941,70 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
   .sales-calendar thead th:first-child { width: 79px; }
 }
 
+/* 일별 상품 마진 (ROADMAP 단계 2) */
+.sales-month-summary.ledger-month-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sales-month-summary > div:nth-child(4) dd:not(.loss) { color: #1f6b3a; }
+.ledger-calendar .calendar-margin-row > * { font-weight: 700; color: #1f6b3a; }
+.ledger-calendar .calendar-margin-final-row > * { background: #e4f3e8; font-weight: 750; color: #1f5a33; }
+.ledger-calendar :is(.calendar-margin-row, .calendar-margin-final-row) .loss { color: var(--red); }
+.ledger-calendar :is(.calendar-margin-row, .calendar-margin-final-row) .calendar-no-data { color: var(--ink-faint); font-weight: 500; }
+.vat-toggle, .margin-sort { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.vat-toggle a, .margin-sort a { border: 1px solid var(--rule); border-radius: 999px; padding: 6px 12px; min-height: 36px;
+  display: inline-flex; align-items: center; text-decoration: none; color: var(--ink-soft); background: var(--card); }
+.vat-toggle a[aria-current], .margin-sort a[aria-current] { background: var(--ink); border-color: var(--ink); color: white; font-weight: 650; }
+.margin-sort > span { color: var(--ink-soft); margin-inline-end: 2px; }
+.daily-metrics .day-margin dd { color: #1f6b3a; }
+.daily-metrics .day-margin dd.loss { color: var(--red); }
+.daily-metrics .day-margin dd.pending { color: var(--ink-soft); }
+.daily-metrics dd small { color: var(--ink-soft); font-weight: 500; }
+.day-pending dd a { color: var(--amber); }
+.margin-items { display: grid; gap: 10px; margin-top: 8px; }
+.margin-help { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.margin-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.margin-group { border: 1px solid var(--rule); border-radius: 12px; background: var(--card); overflow: hidden; }
+.margin-group-head { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--paper);
+  border-bottom: 1px solid var(--rule); }
+.margin-group-head + .margin-row, .margin-row + .margin-row { border-top: 1px solid var(--rule); }
+.margin-group-head ~ .margin-row summary { padding-inline-start: 22px; }
+.margin-row summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; min-height: 44px; }
+.margin-row summary::-webkit-details-marker { display: none; }
+.margin-row.loss-row summary { box-shadow: inset 4px 0 0 var(--red); }
+.margin-row.pending summary { box-shadow: inset 4px 0 0 var(--amber); }
+.margin-row-main { display: grid; gap: 2px; min-width: 0; }
+.margin-row-main strong { font-size: 15px; overflow-wrap: anywhere; }
+.margin-row-option { font-size: 14px; overflow-wrap: anywhere; }
+.margin-row-main small { font-size: 12px; color: var(--ink-faint); }
+.margin-row-sales { font-size: 14px; color: var(--ink-soft); }
+.margin-value { flex: none; display: grid; justify-items: end; align-content: start; text-align: right; font-weight: 700; color: #1f6b3a; }
+.margin-value strong { font-size: 16px; }
+.margin-value small { font-size: 12px; font-weight: 600; }
+.margin-value.loss { color: var(--red); }
+.margin-flag { font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-inline-start: .3em; }
+.margin-value.margin-pending { color: var(--amber); font-size: 13px; max-width: 6.5em; }
+.margin-row summary::after { content: "▸"; color: var(--ink-faint); align-self: center; }
+.margin-row[open] summary::after { content: "▾"; }
+.margin-breakdown { padding: 0 12px 12px; }
+.margin-breakdown dl { margin: 0; display: grid; gap: 4px; font-size: 14px; background: var(--paper); border-radius: 10px; padding: 8px 10px; }
+.margin-breakdown dl > div { display: flex; justify-content: space-between; gap: 10px; }
+.margin-breakdown dt small { display: block; color: var(--ink-faint); font-size: 12px; }
+.margin-breakdown dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.margin-breakdown-total { border-top: 1px solid var(--rule); padding-top: 4px; font-weight: 700; }
+.margin-breakdown-total .margin-value { display: inline-flex; gap: 6px; align-items: baseline; }
+.margin-breakdown .panel-note { margin: 6px 0 0; }
+.margin-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); font-weight: 700; }
+.margin-total > div { display: flex; gap: 8px; align-items: baseline; }
+.margin-total dt { color: var(--ink-soft); font-size: 13px; }
+.margin-total dd { margin: 0; }
+.margin-total .margin-value { display: inline-flex; }
+@media (max-width: 640px) {
+  .sales-month-summary.ledger-month-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sales-month-summary.ledger-month-summary > div { border-inline-end: 1px solid var(--rule); border-block-end: 1px solid var(--rule); }
+  .sales-month-summary.ledger-month-summary > div:nth-child(2n) { border-inline-end: 0; }
+  .sales-month-summary.ledger-month-summary > div:last-child { grid-column: 1 / -1; border: 0; }
+}
+
 /* 개발 중 메뉴 (/lab) */
 .lab-note { margin: 0 0 12px; }
 .lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -967,6 +1033,25 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .cost-rule-form .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
   font-weight: 650; min-height: 44px; }
 
+/* 붙여넣기 일괄 입력 (/costs) */
+.bulk-panel summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bulk-panel[open] summary { margin-bottom: 8px; }
+.bulk-paste { display: grid; gap: 10px; }
+.bulk-paste > label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); }
+.bulk-paste textarea { width: 100%; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px;
+  border: 1px solid var(--rule); border-radius: 10px; resize: vertical; }
+.bulk-paste > .check-label { display: flex; gap: 8px; align-items: flex-start; }
+.bulk-paste > .check-label input { width: auto; margin-top: 3px; }
+.bulk-paste .btn { background: var(--ink); border: 0; border-radius: 10px; color: white; padding: 8px 16px;
+  font-weight: 650; min-height: 44px; }
+.bulk-paste .btn:disabled { opacity: 0.5; }
+.bulk-table td small { display: block; color: var(--ink-faint); white-space: normal; text-align: left; }
+.bulk-table .bulk-unknown td:nth-child(3), .bulk-table .bulk-invalid td:nth-child(3) { color: var(--amber); font-weight: 650; text-align: left; }
+.bulk-table .bulk-found td:nth-child(3) { text-align: left; }
+
+/* 일별 환율 (/purchases) */
+.fx-list form { margin-top: 2px; }
+
 /* 입력이 필요해요 알림 */
 .attention { background: var(--amber-wash); border: 1px solid #f0d49b; border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
 .attention-urgent { background: var(--red-wash); border-color: #efc2bd; }
@@ -985,3 +1070,211 @@ main:has(.stock-header) > div > :is(.panel, details) + :is(.panel, details) { ma
 .attention-more[open] summary { margin-bottom: 8px; }
 .attention-more summary::before { content: "▸"; margin-inline-end: 6px; }
 .attention-more[open] summary::before { content: "▾"; }
+
+/* 로켓그로스 정산 리포트: 일부만 저장됨·자료 빠짐 경고 */
+.rg-warn { color: var(--red); font-weight: 600; }
+/* 개발자 검토 모드 (npm run demo, /lab/dev) */
+.demo-banner { margin: 0; padding: 6px 12px; background: var(--blue-wash); color: var(--blue); font-size: 13px; font-weight: 650; text-align: center; }
+.demo-banner a { color: inherit; }
+.dev-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.dev-checklist label { display: flex; gap: 8px; align-items: flex-start; font-weight: 700; }
+.dev-checklist input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
+.dev-checklist ol, .dev-checklist ul { margin: 6px 0 0; padding-inline-start: 20px; font-size: 14px; color: var(--ink-soft); display: grid; gap: 4px; }
+.dev-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dev-links a { border: 1px solid var(--rule); border-radius: 10px; padding: 8px 10px; font-size: 14px; color: var(--ink); text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; background: var(--card); }
+.dev-facts { margin: 0; display: grid; gap: 4px; font-size: 14px; }
+.dev-facts code, .dev-checklist code { font-size: 13px; background: var(--paper); padding: 1px 4px; border-radius: 4px; }
+
+/* ---------- 월 손익(/monthly) ---------- */
+.monthly-page > .vat-toggle { margin-bottom: -4px; }
+.profit-receipt .receipt-lines dt small { display: block; font-size: 12px; color: var(--ink-faint); font-weight: 500; }
+.profit-receipt .receipt-lines dt small a { color: var(--blue); }
+.profit-receipt .receipt-lines dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.profit-receipt .receipt-lines .subtotal { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 8px 0; margin: 2px 0; }
+.profit-receipt .receipt-lines .subtotal dt, .profit-receipt .receipt-lines .subtotal dd { color: var(--ink); font-weight: 750; font-size: 16px; }
+.profit-receipt .line-group { display: grid; gap: 4px; }
+.profit-receipt .pending { color: var(--amber); font-weight: 650; font-size: 14px; }
+.profit-receipt .loss { color: var(--red); }
+.receipt-total strong.pending { font-size: 24px; color: var(--amber); }
+.profit-entries { list-style: none; margin: -2px 0 2px; padding: 0 0 0 12px; display: grid; gap: 3px; font-size: 13px; color: var(--ink-soft);
+  border-inline-start: 2px solid var(--rule); }
+.profit-entries li { display: flex; justify-content: space-between; gap: 10px; }
+.profit-entries li > span:first-child { display: grid; min-width: 0; }
+.profit-entries small { font-size: 11.5px; color: var(--ink-faint); }
+.profit-entries .not-counted { color: var(--ink-faint); }
+.profit-entries-link a { color: var(--blue); font-size: 12px; text-decoration: none; }
+.profit-entry-name { overflow-wrap: anywhere; }
+.profit-notes ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.profit-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 0; }
+.profit-compare { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.profit-compare th, .profit-compare td { padding: 6px 4px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+.profit-compare th[scope="row"], .profit-compare thead th:first-child { text-align: left; font-weight: 600; color: var(--ink-soft); white-space: normal; }
+.profit-compare thead th { font-size: 12px; color: var(--ink-faint); font-weight: 600; }
+.profit-compare td.up { color: var(--green); }
+.profit-compare td.down { color: var(--red); }
+@media (max-width: 420px) { .profit-compare { font-size: 12.5px; } }
+
+/* ---------- 상품별 손익(/products) ---------- */
+.profit-badge { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; vertical-align: 1px; }
+.profit-badge.loss { background: var(--red-wash); color: var(--red); }
+.profit-badge.low { background: var(--amber-wash); color: var(--amber); }
+.profit-warn { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.profit-group > summary { cursor: pointer; list-style: none; }
+.profit-group > summary::-webkit-details-marker { display: none; }
+.profit-group > summary::after { content: "▸"; color: var(--ink-faint); align-self: center; }
+.profit-group[open] > summary::after { content: "▾"; }
+.profit-group:not([open]) > summary { border-bottom: 0; }
+.margin-group.loss-group { border-color: var(--red); }
+.period-form summary { cursor: pointer; font-weight: 650; font-size: 14px; }
+.period-form form { align-items: end; margin-top: 8px; }
+.products-profit-page .daily-metrics { margin: 0; }
+
+/* ---------- 비용 입력: 매달 나가는 돈 ---------- */
+.recurring-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.recurring-item { border: 1px solid var(--rule); border-radius: 12px; }
+.recurring-item > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; min-height: 44px; }
+.recurring-item > summary::-webkit-details-marker { display: none; }
+.recurring-item > summary > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.recurring-item small { font-size: 12px; color: var(--ink-faint); }
+.recurring-item .recurring-state { color: var(--green); }
+.recurring-item .recurring-state.replaced { color: var(--amber); }
+.recurring-amount { font-weight: 700; white-space: nowrap; }
+.recurring-amount.replaced { color: var(--ink-faint); }
+.recurring-item[open] > :not(summary) { margin: 0 12px 12px; }
+.recurring-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.month-amount-form { background: var(--paper); border-radius: 10px; padding: 10px; }
+.recurring-other summary, .recurring-add summary { cursor: pointer; font-size: 14px; padding: 6px 0; }
+.ledger-list li.not-counted .ledger-date { color: var(--ink-faint); }
+.profit-partial { color: var(--amber) !important; }
+.profit-receipt .edit-costs a { font-size: 13px; color: var(--blue); }
+
+/* ---------- 상품별 광고(단계 5) ---------- */
+.profit-ad-line { color: var(--ink-soft) !important; font-size: 12.5px; }
+.profit-ad-line b { font-weight: 700; }
+.profit-ad-line .loss, .profit-ad-split .loss { color: var(--red); }
+.profit-ad-split { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.profit-ad-warn { margin: 6px 0 0; font-size: 13px; color: var(--red); font-weight: 600; }
+.margin-row-ad { color: var(--ink-soft) !important; font-size: 12.5px; }
+.receipt-lines .line.ad-split dt { font-weight: 400; }
+
+/* ---------- 마무리 손질 A (polish-a) ---------- */
+main > * { min-width: 0; }
+.form-row > * { min-width: 0; }
+
+/* 일별 달력: 넓은 화면은 표, 휴대폰(640px 이하)은 7칸 달력 */
+.calendar-compact { display: none; }
+@media (max-width: 640px) {
+  .calendar-wide { display: none; }
+  .calendar-compact { display: grid; gap: 6px; }
+}
+.calendar-compact-legend { margin: 0; font-size: 12.5px; font-weight: 650; display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: baseline; }
+.calendar-compact-legend small { flex-basis: 100%; font-size: 11px; font-weight: 500; color: var(--ink-soft); }
+.calendar-compact-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.calendar-compact-weekday { text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-soft); padding: 2px 0; background: #fff2c9; border-radius: 4px; }
+.calendar-compact-weekday:nth-child(6) { color: var(--blue); }
+.calendar-compact-weekday:nth-child(7) { color: var(--red); }
+.calendar-compact-cell { display: grid; align-content: start; gap: 0; min-height: 64px; min-width: 0; padding: 3px 2px 4px;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--card); color: var(--ink); text-decoration: none;
+  font-size: 10.5px; line-height: 1.3; text-align: right; overflow: hidden; }
+.calendar-compact-cell.empty { border: 0; background: transparent; min-height: 0; }
+.calendar-compact-cell.future { background: transparent; color: var(--ink-faint); }
+.calendar-compact-cell.selected { border-color: #768de5; box-shadow: inset 0 0 0 1px #768de5; background: #f3f6ff; }
+a.calendar-compact-cell:active { background: var(--blue-wash); }
+.calendar-compact-cell .c-day { text-align: left; font-size: 12px; font-weight: 750; }
+.calendar-compact-cell > span { white-space: nowrap; overflow: hidden; text-overflow: clip; font-variant-numeric: tabular-nums; }
+.calendar-compact-cell sup { font-size: 8px; color: var(--ink-soft); }
+.calendar-compact .c-ad { color: var(--red); }
+.calendar-compact .c-margin { color: #1f6b3a; font-weight: 700; }
+.calendar-compact .loss { color: var(--red); }
+.calendar-compact-cell .none { color: var(--ink-faint); font-weight: 500; }
+.calendar-compact-total { grid-column: 1 / -1; margin: 0 0 6px; padding: 5px 8px; border-radius: 6px; background: #f6f7fa;
+  font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.calendar-compact-total b { color: var(--ink-soft); }
+.calendar-flags-note b { font-weight: 700; }
+.source-tag { margin-inline-start: 4px; padding: 0 6px; border-radius: 999px; background: var(--paper); color: var(--ink-soft);
+  font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+/* 자료 올리기: 종류 고르기 칸이 휴대폰 폭에 맞게, 저장 버튼은 다른 큰 버튼과 같게 */
+.upload-form { display: grid; gap: 12px; margin-top: 10px; }
+.upload-form label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); min-width: 0; }
+.upload-form select { width: 100%; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.upload-form input[type="file"] { font-size: 14px; padding: 8px; }
+.primary-button, .upload-form .btn { min-height: 46px; border: 0; border-radius: 10px; background: var(--ink); color: #fff;
+  font-weight: 700; font-size: 16px; padding: 10px 18px; width: 100%; }
+#daily-upload > summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+
+/* 비용 입력: 매달 나가는 돈 카드와 두 번 확인하는 지우기 */
+@media (max-width: 560px) {
+  .recurring-item .form-row, .recurring-add .form-row { grid-template-columns: minmax(0, 1fr); }
+}
+.recurring-item input, .recurring-add input, .recurring-item select, .recurring-add select { min-width: 0; }
+.recurring-amount { display: grid; justify-items: end; align-content: start; }
+.recurring-amount-now { font-size: 17px; font-weight: 750; color: var(--ink); }
+.recurring-amount-usual { font-size: 12px; font-weight: 500; color: var(--ink-faint); }
+.recurring-item .recurring-state.upcoming { color: var(--blue); }
+.month-amount-actions { display: grid; gap: 8px; }
+.month-amount-actions .secondary-button { font-size: 15px; }
+.confirm-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; color: var(--red); font-weight: 650; }
+.confirm-delete button { min-height: 40px; border-radius: 10px; padding: 6px 14px; font-weight: 700; font-size: 14px; }
+.confirm-delete-yes { background: var(--red); color: #fff; border: 0; }
+.confirm-delete-no { background: var(--card); color: var(--ink-soft); border: 1px solid var(--rule); }
+.ledger-list li { gap: 8px; }
+
+/* 월 손익: 아직 안 나간 고정지출과 월말 예상 순수익 */
+.receipt-forecast { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--rule); }
+.receipt-forecast dt small { display: block; font-size: 12px; color: var(--ink-faint); font-weight: 500; }
+.profit-entries .upcoming { color: var(--blue); }
+
+/* 상품별: 손익분기 계산 방법은 눌러서 보기 */
+.formula { font-size: 12px; color: var(--ink-faint); }
+.formula summary { cursor: pointer; font-weight: 500; }
+/* 넓은 달력: 주문 기준·잠정·일부 표시는 숫자 아래 줄로(열 폭이 넘치지 않게) */
+.ledger-calendar { table-layout: fixed; }
+.ledger-calendar .calendar-partial { display: block; margin: 0; font-size: 10px; line-height: 1.2; }
+.ledger-calendar thead th:first-child { width: 128px; }
+.ledger-calendar thead th:last-child { width: 108px; }
+.ledger-month-summary small { display: block; margin-inline-start: 0; }
+
+/* ---------- 월 마감 대조(/lab/closing)·오늘 요약·수집 상태 ---------- */
+.closing .panel { overflow-wrap: anywhere; }
+.closing details { border-top: 1px solid var(--rule); padding-block: 8px; }
+.closing details details { padding-left: 8px; }
+.closing summary { cursor: pointer; color: var(--blue); padding-block: 6px; font-weight: 650; }
+.closing p { font-size: 14px; margin: 6px 0; }
+.closing textarea, .closing select { width: 100%; min-width: 0; padding: 8px; margin-block: 6px; }
+.coverage { padding-block: 10px; border-block-end: 1px solid var(--rule); font-size: 14px; }
+.run-partial .run-status { color: var(--amber); }
+
+.bottom-nav { z-index: 5; background: var(--card); }
+.today-card { border-top: 4px solid var(--blue); }
+.today-card dl > div, .today-action {
+  display: flex; justify-content: space-between; align-items: baseline;
+  flex-wrap: wrap; gap: 2px 8px; padding: 7px 0;
+}
+.today-card dt { font-size: 14px; color: var(--ink-soft); }
+.today-card dd { margin-left: auto; font-weight: 750; font-size: 17px; }
+.today-card dl > div:first-child dd { color: var(--blue); font-size: 22px; }
+.today-action {
+  color: var(--amber); border-top: 1px solid var(--rule); font-size: 14px;
+  font-weight: 650; text-decoration: none; min-height: 44px; align-items: center;
+}
+.today-action span { color: var(--blue); margin-left: auto; }
+.daily-ledger-page .calendar-ledger-panel h2 { margin-bottom: 10px; }
+.closing > *, .closing form { min-width: 0; }
+@media (max-width: 640px) {
+  .sales-calendar { table-layout: auto; }
+  .sales-calendar :is(thead th:last-child, .calendar-week-total) { position: static; }
+  .sales-calendar .calendar-dates a { padding: 8px; }
+  .sales-month-summary small { display: block; margin: 0; }
+  .sales-month-summary dd, .sales-day-metrics dd { overflow-wrap: anywhere; }
+  .page-header h1 { font-size: 19px; }
+  .header-row { flex-wrap: wrap; gap: 6px; }
+  .month { padding-inline: 12px; }
+}
+@media (max-width: 390px) {
+  .sales-month-summary { grid-template-columns: 1fr; }
+  .sales-month-summary > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; border-right: 0; }
+  .sales-month-summary dd { text-align: right; margin-left: auto; }
+}
+#daily-upload { scroll-margin-block: 12px 90px; }
+#daily-upload :is(select, input) { min-width: 0; max-width: 100%; }

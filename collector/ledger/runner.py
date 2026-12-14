@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from . import fetch, normalize
+from . import coverage, fetch, normalize
 from .alerts import Notifier
 from .config import Config
 from .coupang_client import AuthError, CoupangError, PermanentError, RateLimitedError, TransientError
@@ -34,6 +34,7 @@ class RunResult:
     run_id: str
     status: str
     started_at: str = ""
+    upload: str | None = None
     counts: dict = field(default_factory=dict)
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -119,29 +120,36 @@ def explain_error(exc: Exception) -> str:
 
 def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
              today: date, mode: str,
+             period: tuple[date, date] | None = None,
              ip_lookup: Callable[[], str | None] | None = None) -> RunResult:
     run_id = uuid.uuid4().hex
-    first_run = store.last_success() is None
-    days = config.initial_backfill_days if first_run else config.refetch_days
-    window_from = today - timedelta(days=days)
-    window_to = today
+    if period and not period[0] <= period[1] <= today:
+        raise ValueError("시작일과 종료일은 오늘까지 순서대로 입력해 주세요.")
+    state_key = f"coverage:{mode}"
+    sections_state = json.loads(store.get_state(state_key) or "{}")
     earliest = today - timedelta(days=config.initial_backfill_days)
+    window_from, window_to = period or (today - timedelta(days=config.refetch_days), today)
 
     def section_from(name: str) -> date:
-        """부분마다 마지막으로 성공한 날을 기억해, 실패했던 기간까지 거슬러 다시 가져온다.
-        한 번도 성공 못 한 부분(예: 예전 버전에서 늘 건너뛴 매출·지급)은 처음처럼 길게 가져온다."""
-        last_ok = store.get_state(f"section_ok:{name}")
-        if not last_ok:
-            return earliest
+        if period:
+            return window_from
+        item = sections_state.get(name, {})
+        cursor = item.get("cursor")
+        if not cursor and not sections_state:
+            cursor = store.get_state(f"section_ok:{name}")
         try:
-            since = date.fromisoformat(last_ok) - timedelta(days=config.refetch_days)
+            # 정상 수집일보다 오래 쉰 PC도 마지막 성공 이후를 조회한다.
+            if cursor:
+                return min(window_from, date.fromisoformat(cursor))
+            if item.get("failed"):
+                return min(earliest, date.fromisoformat(item["failed"][0][0]))
         except ValueError:
-            return earliest
-        return max(earliest, min(window_from, since))
-    started = now_kst().isoformat()
+            pass
+        return earliest
+    started = datetime.now(KST).isoformat()
     # 이번 실행에서 쓴 줄 표시. 마이크로초까지 넣어 실행끼리 겹치지 않게 한다.
     written_at = datetime.now(KST).isoformat()
-    store.start_run(run_id, mode, started, window_from.isoformat(), window_to.isoformat())
+
     result = RunResult(run_id=run_id, status="running", started_at=written_at)
 
     for stale in store.mark_interrupted_runs(run_id, started):
@@ -158,6 +166,9 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     revenue_to = min(window_to, today - timedelta(days=1))
     diag_dir = Path(config.db_path).resolve().parent / "diagnostics"
     froms = {name: section_from(name) for name in ("orders", "claims", "cancels", "sales", "payouts")}
+    if hasattr(client, "list_rocket_growth_orders"):
+        froms["rocket_growth_orders"] = section_from("rocket_growth_orders")
+    store.start_run(run_id, mode, written_at, min(froms.values()).isoformat(), window_to.isoformat())
     fee_rates: list[dict] = []
 
     def sale_rows_and_fee_rates(record: dict, src: str, at: str) -> list[dict]:
@@ -173,7 +184,7 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
         ("cancels", "즉시취소",
          lambda: fetch.iter_return_requests(client, froms["cancels"], window_to, cancel_type="CANCEL"),
          normalize.claim_rows, False),
-        ("sales", "매출", lambda: fetch.iter_revenue_history(client, froms["sales"], revenue_to),
+        ("sales", "매출", lambda: fetch.iter_revenue_history(client, froms["sales"], revenue_to, today=today),
          sale_rows_and_fee_rates, False),
         ("payouts", "지급", lambda: fetch.iter_settlements(client, froms["payouts"], window_to),
          lambda record, src, at: [normalize.payout_row(record, src, at)], False),
@@ -185,11 +196,27 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     # 로켓그로스를 쓰지 않는 판매자는 이 API가 권한 오류(401/403)로 거절될 수 있다.
     # 키·IP 문제라면 앞의 주문 부분에서 먼저 실패하므로, 여기서는 이 부분만 건너뛴다.
     growth_sections = {"growth_stock"}
+    # 있으면 좋은 부분: 쿠팡 일시 오류(5xx)·호출 한도(429)여도 실행 전체를 실패로 두거나 주문을 되돌리지 않는다.
+    # 기록만 남기고 다음 수집 때 다시 가져온다. 핵심 부분(주문·반품·즉시취소·매출·지급)은 지금처럼 실행 전체를 다시 한다.
+    optional_sections = {"growth_stock"}
     rows: dict[str, list[dict]] = {}
     succeeded: list[str] = []
     problems: list[str] = []
+    optional_problems: list[str] = []   # 현재 재고처럼 장부 금액과 무관한 부분: 기록만 하고 실행은 성공으로 둔다
+    def record_sections(stamp, completed):
+        for section, start in froms.items():
+            end = revenue_to if section == "sales" else window_to
+            if section == "payouts":
+                start = start.replace(day=1)
+                end = min(today, (end.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+            coverage.record(sections_state, section, start, end, stamp, section in completed, bool(period))
+        store.set_state(state_key, json.dumps(sections_state), stamp, commit=False)
+        return {"sections": sections_state, "replay": bool(period)}
+
     try:
         for name, label, load, to_rows, required in sections:
+            if period and name == "growth_stock":
+                continue  # 현재 재고는 과거로 조회할 수 없다
             try:
                 rows[name] = _collect_section(name, label, load, to_rows, source, written_at, diag_dir)
                 succeeded.append(name)
@@ -200,8 +227,14 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
                 rows[name] = []
                 print(f"{label} 건너뜀: 로켓그로스 API 권한이 없어요 ({exc})")
                 continue
-            except (TransientError, RateLimitedError):
-                raise   # 인터넷·호출 한도 문제는 다음 실행에서 다시 한다
+            except (TransientError, RateLimitedError) as exc:
+                if name not in optional_sections:
+                    raise   # 인터넷·호출 한도 문제는 다음 실행에서 다시 한다
+                problems.append(f"{label}(쿠팡 일시 오류)")
+                optional_problems.append(problems[-1])
+                rows[name] = []
+                print(f"{label} 건너뜀: 쿠팡 일시 오류, 다음 수집 때 다시 가져와요 ({exc})")
+                continue
             except Exception as exc:
                 if required:
                     raise
@@ -236,24 +269,25 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
             counts["option_fee_rates"] = store.record_fee_rates(fee_rates)
         store.touch_products(rows["orders"] + rows["sales"], today.isoformat())
         stamp = now_kst().isoformat()
-        for name in succeeded:
-            store.set_state(f"section_ok:{name}", today.isoformat(), stamp)
-        store.set_state("section_problems", ", ".join(problems), stamp)
-        store.conn.commit()
+        counts.update(record_sections(stamp, succeeded))
+        store.set_state("section_problems", ", ".join(problems), stamp, commit=False)
     except Exception as exc:
         store.conn.rollback()
         message = explain_error(exc)
-        store.finish_run(run_id, now_kst().isoformat(), "failed", error=message)
+        sections_state = json.loads(store.get_state(state_key) or "{}")
+        result.counts = record_sections(now_kst().isoformat(), set())
+        store.finish_run(run_id, now_kst().isoformat(), "failed", counts=result.counts, error=message)
         notifier.send("수집 실패", message)
         result.status = "failed"
         result.error = message
         return result
 
+    result.status = "partial" if any(p not in optional_problems for p in problems) else "success"
+    result.error = ", ".join(problems) or None
+    store.finish_run(run_id, now_kst().isoformat(), result.status, counts=counts, error=result.error)
     if problems:
         warning = f"{', '.join(problems)} 정보는 가져오지 못했어요. 판매자배송 주문은 가져왔어요."
         result.warnings.append(warning)
         notifier.send("일부 정보를 가져오지 못했습니다", warning)
-    store.finish_run(run_id, now_kst().isoformat(), "success", counts=counts)
-    result.status = "success"
     result.counts = counts
     return result

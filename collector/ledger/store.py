@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 import json
 import sqlite3
+import tempfile
 from pathlib import Path
 
 from .namhae_client import NamhaeOrder
@@ -24,6 +26,13 @@ PRIMARY_KEYS = {
 
 PRIMARY_KEYS["rg_inventory"] = "vendor_item_id"   # 로켓그로스 재고
 
+# 예전 버전이 만든 PC 장부 파일에 나중에 더한 칸(CREATE TABLE IF NOT EXISTS 는 칸을 더하지 않으므로 여기서 더한다).
+ADDED_COLUMNS = {
+    "namhae_orders": (("ordered_on", "TEXT"), ("status_changed_at", "TEXT")),
+    "namhae_order_items": (("quantity", "INTEGER"), ("unit_price_cny", "TEXT"), ("price_from_total", "INTEGER"),
+                           ("option_text", "TEXT"), ("item_url", "TEXT"), ("status_changed_at", "TEXT")),
+}
+
 
 class Store:
     def __init__(self, path: str) -> None:
@@ -31,6 +40,28 @@ class Store:
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        if "shipment_quantities" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(claims)")}:
+            # 구버전 DB만 최초 한 번 복사한다. 기존 백업을 덮어쓰지 않는다.
+            with tempfile.NamedTemporaryFile(dir=Path(path).parent, prefix="before-claims-", suffix=".sqlite3",
+                                             delete=False) as backup:
+                backup_path = backup.name
+            dest = sqlite3.connect(backup_path)
+            try:
+                self.conn.backup(dest)
+                if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("백업 검증 실패")
+            finally:
+                dest.close()
+            self.conn.execute("ALTER TABLE claims ADD COLUMN shipment_quantities TEXT")
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        for table, columns in ADDED_COLUMNS.items():
+            have = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns:
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.conn.commit()
 
     def close(self) -> None:
         self.conn.close()
@@ -40,6 +71,8 @@ class Store:
     def upsert(self, table: str, rows: list[dict]) -> int:
         if not rows:
             return 0
+        if table == "sales":
+            rows = self._sale_slots(rows)
         key = PRIMARY_KEYS[table]
         key_columns = key.split(",")
         columns = list(rows[0].keys())
@@ -50,6 +83,41 @@ class Store:
         self.conn.executemany(sql, [tuple(r[c] for c in columns) for r in rows])
         return len(rows)
 
+    def _sale_slots(self, rows: list[dict]) -> list[dict]:
+        """매출 응답 전체를 한 번에 비교한다. 기존 키와 재고 연결은 바꾸지 않는다.
+
+        같은 내용도 한 응답에 N줄이면 N개 보존한다. 재조회 때는 기존 같은 줄을
+        한 번씩만 소비한다. 수정인지 신규인지 모르는 다른 금액은 대조용으로 남긴다.
+        """
+        fields = ("source", "sale_date", "quantity", "sale_amount", "seller_discount",
+                  "service_fee", "settlement_amount")
+        def evidence(row):
+            return tuple(row.get(k) for k in fields)
+
+        existing = defaultdict(deque)
+        used = set()
+        days = [r["recognition_date"] for r in rows]
+        for old in self.conn.execute("SELECT * FROM sales WHERE recognition_date BETWEEN ? AND ? "
+                                     "ORDER BY sale_key", (min(days), max(days))):
+            key = old["sale_key"]
+            used.add(key)
+            existing[key.split("#review:")[0], evidence(dict(old))].append(key)
+        result = []
+        for row in rows:
+            base = row["sale_key"]
+            matches = existing[base, evidence(row)]
+            if matches:
+                key = matches.popleft()
+            else:
+                key = base
+                i = 1
+                while key in used:
+                    i += 1
+                    key = f"{base}#review:{i}"
+            used.add(key)
+            result.append({**row, "sale_key": key})
+        return result
+
     def save_namhae_order(self, order: NamhaeOrder, updated_at: str) -> None:
         with self.conn:
             self.upsert("namhae_orders", [{
@@ -59,9 +127,12 @@ class Store:
                 "shipping_payment_status": order.shipping_payment_status,
                 "updated_at": updated_at,
                 "pending_upload": 1,
+                "ordered_on": order.ordered_on,
+                "status_changed_at": order.status_changed_at,
             }])
             self.upsert("namhae_order_items", [
-                {**item, "order_no": order.order_no, "updated_at": updated_at}
+                {**item, "price_from_total": None if item.get("price_from_total") is None else int(item["price_from_total"]),
+                 "order_no": order.order_no, "updated_at": updated_at}
                 for item in order.items
             ])
 
@@ -76,6 +147,18 @@ class Store:
             rows,
         )
         return len(rows)
+
+    def record_fx(self, rates: dict[str, float], provider: str, fetched_at: str) -> int:
+        """날짜별 시장 환율을 저장한다. 값이 바뀐 날만 다시 올리도록 표시한다."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO fx_daily (day, krw_per_cny, provider, fetched_at, pending_upload) VALUES (?, ?, ?, ?, 1) "
+                "ON CONFLICT(day) DO UPDATE SET krw_per_cny=excluded.krw_per_cny, provider=excluded.provider, "
+                "fetched_at=excluded.fetched_at, pending_upload=CASE WHEN fx_daily.krw_per_cny <> excluded.krw_per_cny "
+                "OR fx_daily.provider <> excluded.provider THEN 1 ELSE fx_daily.pending_upload END",
+                [(day, rate, provider, fetched_at) for day, rate in sorted(rates.items())],
+            )
+        return len(rates)
 
     def touch_products(self, rows: list[dict], seen_on: str) -> None:
         for row in rows:
@@ -118,6 +201,24 @@ class Store:
             if row is not None:
                 cost = int(row["cost_amount"])
                 return cost, (2 * abs(cost) + abs(quantity)) // (2 * abs(quantity))
+        if sale["sale_type"] == "REFUND" or quantity < 0:
+            args = (sale["order_id"], sale["vendor_item_id"], sale["source"], sale["recognition_date"])
+            originals = self.conn.execute(
+                "SELECT * FROM sales WHERE order_id=? AND vendor_item_id=? AND source=? "
+                "AND recognition_date<=? AND sale_type='SALE' AND quantity>0", args).fetchall()
+            if len(originals) != 1 or quantity >= 0:
+                return None
+            original = originals[0]
+            cost = self.sale_cost(original)
+            total = original["quantity"]
+            returned = self.conn.execute(
+                "SELECT -sum(quantity) FROM sales WHERE order_id=? AND vendor_item_id=? AND source=? "
+                "AND (recognition_date,sale_key)<=(?,?) AND quantity<0", (*args, sale["sale_key"])).fetchone()[0]
+            if cost is None or returned > total:
+                return None
+            def portion(qty):
+                return (2 * cost[0] * qty + total) // (2 * total)
+            return portion(returned + quantity) - portion(returned), cost[1]
         unit = self.cost_on(sale["vendor_item_id"], sale["recognition_date"])
         return None if unit is None else (unit * quantity, unit)
 
@@ -156,23 +257,28 @@ class Store:
 
     def recent_runs(self, limit: int = 10) -> list[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?", (limit,)
+            "SELECT * FROM sync_runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
         ).fetchall()
 
     def last_success(self) -> sqlite3.Row | None:
         return self.conn.execute(
-            "SELECT * FROM sync_runs WHERE status='success' ORDER BY finished_at DESC LIMIT 1"
+            "SELECT * FROM sync_runs WHERE status='success' "
+            "AND coalesce(json_extract(counts_json,'$.upload'),'success')='success' "
+            "AND coalesce(json_extract(counts_json,'$.replay'),0)=0 "
+            "AND coalesce(json_extract(counts_json,'$.rocket_growth_failed'),0)=0 "
+            "ORDER BY started_at DESC LIMIT 1"
         ).fetchone()
 
     # ---------- 상태 값 ----------
 
-    def set_state(self, key: str, value: str, now: str) -> None:
+    def set_state(self, key: str, value: str, now: str, *, commit: bool = True) -> None:
         self.conn.execute(
             "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (key, value, now),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
 
     def get_state(self, key: str) -> str | None:
         row = self.conn.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()

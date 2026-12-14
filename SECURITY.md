@@ -10,6 +10,7 @@
 | `api-gateway.coupang.com` | 쿠팡 주문·정산 정보 읽기 (읽기만 함) | `collector/ledger/coupang_client.py` |
 | `www.namhaeunsong.net` | 남해운송 주문 상태·배송비 조회. 설정한 회원 아이디·API 키·주문번호를 HTTPS로 전송 | `collector/ledger/namhae_client.py` |
 | `api.ipify.org` | 이 PC의 인터넷 주소(IP) 확인. 쿠팡 등록 IP와 같은지 보려고 | `collector/ledger/runner.py` |
+| `api.frankfurter.dev` | 위안→원 시장 환율 받기(하루 한 번, 날짜만 보내고 받기만 함. 장부 데이터·키는 보내지 않음). 연습 모드에서는 연결하지 않음 | `collector/ledger/fx.py` |
 | 내가 만든 Supabase 주소 | 장부 데이터 저장 (내 계정) | `collector/ledger/supabase_sync.py` |
 | `api.telegram.org`, 디스코드 웹훅 | 알림. 설정했을 때만 | `collector/ledger/alerts.py` |
 | `cdn.jsdelivr.net` | 장부 화면 글꼴(Pretendard) | `web/app/layout.tsx` |
@@ -25,7 +26,10 @@
 ## 남해운송에서 하는 일
 
 - 주문 조회(`EX_301`)를 실행합니다. 장부에는 주문·상품 식별자, 상품명과 상태, 배송비와 결제 여부를 저장합니다.
-- 수취인 이름·주소, 통관 확인 정보, 주문 채팅과 응답 전문은 저장 대상에서 제외합니다.
+  응답에 있으면 상품별 수량·위안 단가(또는 합계로 계산한 단가)·옵션·상품 주소·상태가 바뀐 때와 주문일도 저장합니다(`collector/ledger/namhae_fields.py`, `supabase/namhae_stock.sql`).
+- 수취인 이름·주소·전화·메일, 개인통관고유부호, 송장번호, 주문 채팅, 남해운송 오류 글과 응답 전문은 **저장하지 않습니다**. 위 목록에 없는 칸(모르는 칸)도 저장하지 않습니다.
+- 개발자용 응답 점검(`python -m ledger namhae-inspect`, 설정 창 '개발자에게 보낼 응답 점검 복사')은 개인정보 칸 값을 가리고, 모르는 칸은 모양(글자 수 등)만 보여 줍니다. 응답 원문은 파일로 남기지 않습니다.
+- 장부 화면에서 올리는 남해운송 엑셀은 브라우저 안에서만 읽고 매입 줄(상품·수량·단가)만 저장합니다. 수취인·연락처·주소·통관부호 칸은 읽지 않습니다(`web/lib/namhae-format.ts`).
 
 ## 비밀값이 있는 곳
 

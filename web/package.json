@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "dev:phone": "next dev -H 0.0.0.0",
+    "demo": "node demo/dev.mjs",
+    "demo:samples": "node --experimental-strip-types demo/make-samples.ts",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
@@ -27,6 +29,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.168.0",
+    "write-excel-file": "^4.1.13"
   }
 }

@@ -103,7 +103,7 @@ class SectionTest(unittest.TestCase):
 
     def test_odd_revenue_keeps_orders_and_writes_redacted_diagnostic(self):
         result = self.run_with(OddRevenue(anchor=TODAY))
-        self.assertEqual(result.status, "success")
+        self.assertEqual(result.status, "partial")
         self.assertGreater(result.counts["orders"], 0)
         self.assertEqual(result.counts["sales"], 0)
         self.assertEqual(self.store.get_state("section_problems"), "매출")
@@ -127,7 +127,7 @@ class SectionTest(unittest.TestCase):
 
     def test_wrong_path_is_skipped_with_diagnostic(self):
         result = self.run_with(WrongPathSettlements(anchor=TODAY))
-        self.assertEqual(result.status, "success")
+        self.assertEqual(result.status, "partial")
         self.assertEqual(self.store.get_state("section_problems"), "지급")
         saved = json.loads((self.dir / "diagnostics" / "payouts.json").read_text(encoding="utf-8"))
         self.assertIn("404", saved["error"])
@@ -169,7 +169,7 @@ class SectionTest(unittest.TestCase):
             self.assertEqual(self.run_with(client).counts["rocket_growth_orders"], 1)
         client.failure = True
         result = self.run_with(client)
-        self.assertEqual(result.status, "success")
+        self.assertEqual(result.status, "partial")
         self.assertEqual(result.counts["rocket_growth_failed"], 1)
         self.assertGreater(result.counts["orders"], 0)
         count, key, day = self.store.conn.execute(

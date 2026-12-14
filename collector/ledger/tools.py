@@ -56,13 +56,68 @@ def test_supabase(sync: SupabaseSync) -> tuple[bool, str]:
         return False, f"장부 서버에 연결하지 못했어요. ({str(exc)[:160]})"
 
 
+# ---------- 장부 서버 표 점검 (ledger supabase-check) ----------
+
+# README 'SQL 실행 순서'·docs/UPDATE_GUIDE.md·web/demo/db.ts DEMO_SQL_FILES 와 같은 순서(세 곳을 함께 고친다).
+# (SQL 파일, 그 파일이 만드는 표·뷰)
+SQL_TABLES: list[tuple[str, tuple[str, ...]]] = [
+    ("schema.sql", ("orders", "claims", "sales", "payouts", "products", "product_costs", "expenses",
+                    "sync_runs", "app_state", "rg_inventory", "namhae_orders", "namhae_order_items")),
+    ("daily_reports.sql", ("daily_reports",)),
+    ("inventory.sql", ("stock_products", "stock_options", "weekly_exchange_rates", "purchase_orders",
+                       "stock_lots", "stock_movements", "stock_balances", "inventory_sale_costs")),
+    ("selling_costs.sql", ("option_fee_rates", "option_cost_rules")),
+    ("cost_basis.sql", ("fx_daily", "sku_unit_costs")),
+    # 새 표 없이 일별 자료 규칙만 넓힌다(최신 daily_reports.sql 에 이미 들어 있음). 순서를 맞추려고 둔다.
+    ("daily_reports_ads_products.sql", ()),
+    ("rg_settlement.sql", ("rg_settlement_uploads", "rg_settlement_lines")),
+    ("recurring_expenses.sql", ("recurring_expenses",)),
+    ("namhae_stock.sql", ("namhae_product_links", "namhae_status_rules", "namhae_purchase_lines")),
+]
+
+
+def check_supabase_tables(sync: SupabaseSync) -> tuple[bool, list[str]]:
+    """장부 화면이 쓰는 표를 하나씩 읽어 보고 (모두 있는가, 출력할 줄들)을 돌려준다.
+    없는 표는 어느 SQL 파일을 실행해야 하는지 알려 준다."""
+    lines: list[str] = []
+    missing_files: list[str] = []
+    other_errors = False
+    for sql_file, tables in SQL_TABLES:
+        for table in tables:
+            try:
+                sync.call("GET", table, {"select": "*", "limit": 1}, None, {})
+                lines.append(f"  OK   {table}")
+            except SupabaseError as exc:
+                text = str(exc)
+                if "PGRST205" in text or "42P01" in text:
+                    lines.append(f"  없음 {table} -> supabase/{sql_file} 실행")
+                    if sql_file not in missing_files:
+                        missing_files.append(sql_file)
+                else:
+                    other_errors = True
+                    lines.append(f"  실패 {table}: {text[:160]}")
+    if missing_files:
+        lines.append("Supabase SQL Editor에서 아래 파일을 순서대로 실행하세요(여러 번 실행해도 안전해요):")
+        lines.extend(f"  - supabase/{name}" for name in missing_files)
+    elif other_errors:
+        lines.append("연결이나 권한을 확인하세요(SUPABASE_URL, SUPABASE_SECRET_KEY).")
+    else:
+        lines.append("Supabase 연결 정상, 필요한 표가 모두 있어요.")
+    return not missing_files and not other_errors, lines
+
+
 # ---------- 연습 데이터 지우기 ----------
 
 MOCK_ITEM_IDS = [p.vendor_item_id for p in PRODUCTS]
 
 
 def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
-    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다."""
+    """연습(mock) 데이터를 이 PC와 장부 서버에서 지운다. 실제 데이터는 건드리지 않는다.
+
+    지우는 것은 가짜 쿠팡이 만든 줄(source 'mock'·'mock_rocket_growth', 연습용 상품 ID, 가짜 환율 provider 'mock',
+    연습 수집 기록)뿐이다. 비용(expenses)·매달 나가는 돈(recurring_expenses)·직접 입력 환율·판매비용은
+    가짜 쿠팡이 만들지 않고 사용자가 장부 화면에서 넣은 것이라 연습 중에 넣은 것과 구별할 수 없으므로 지우지 않는다.
+    (연습 중에 넣은 비용은 사용자가 장부 화면의 비용 입력에서 직접 지운다. 설정 창 안내 문구 참고)"""
     counts = {}
     with store.conn:
         for table in ("orders", "claims", "sales", "payouts", "option_fee_rates", "rg_inventory"):
@@ -71,20 +126,24 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         marks = ",".join("?" for _ in MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM products WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         store.conn.execute(f"DELETE FROM product_costs WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
-        store.conn.execute("DELETE FROM expenses")
+        counts["fx_daily"] = store.conn.execute("DELETE FROM fx_daily WHERE provider='mock'").rowcount
         store.conn.execute("DELETE FROM sync_runs WHERE mode='mock'")
-        store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error')")
+        store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error','last_pull_error','coverage:mock','section_problems')")
     if sync is not None:
         ids = "(" + ",".join(MOCK_ITEM_IDS) + ")"
         for table in ("orders", "claims", "sales", "payouts"):
             sync.call("DELETE", table, {"source": "in.(mock,mock_rocket_growth)"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "products", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "product_costs", {"vendor_item_id": f"in.{ids}"}, None, {"Prefer": "return=minimal"})
-        sync.call("DELETE", "expenses", {"id": "gte.0"}, None, {"Prefer": "return=minimal"})
         sync.call("DELETE", "sync_runs", {"mode": "eq.mock"}, None, {"Prefer": "return=minimal"})
         try:
             sync.call("DELETE", "option_fee_rates", {"source": "eq.mock"}, None, {"Prefer": "return=minimal"})
         except SupabaseError as exc:   # selling_costs.sql 실행 전의 장부 서버
+            if "PGRST205" not in str(exc) and "42P01" not in str(exc):
+                raise
+        try:
+            sync.call("DELETE", "fx_daily", {"provider": "eq.mock"}, None, {"Prefer": "return=minimal"})
+        except SupabaseError as exc:   # cost_basis.sql 실행 전의 장부 서버
             if "PGRST205" not in str(exc) and "42P01" not in str(exc):
                 raise
         try:

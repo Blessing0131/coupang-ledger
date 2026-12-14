@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -64,6 +65,38 @@ def daily_order_previews(store: Store, first_day: str, mode: str = "live") -> di
     return {day: {channel: list(items.values()) for channel, items in channels.items()} for day, channels in days.items()}
 
 
+def claim_deductions(store: Store):
+    """원 배송번호가 있는 수량부터 배분하고, 나머지는 잔여 배송분 평균 단가를 쓴다."""
+    claims = {}
+    for c in store.conn.execute("SELECT * FROM claims"):
+        if c["claim_status"] not in COMPLETED_CLAIMS:
+            continue
+        key = (c["order_id"], c["vendor_item_id"], c["source"])
+        boxes, receipts = claims.setdefault(key, ({}, set()))
+        receipts.add(c["receipt_id"])
+        parts = json.loads(c["shipment_quantities"]) if c["shipment_quantities"] else {"": c["quantity"]}
+        for box, count in parts.items():
+            boxes[box] = boxes.get(box, 0) + max(0, count)
+    daily = {}
+    for row in store.conn.execute("SELECT * FROM orders WHERE quantity>0 ORDER BY ordered_at"):
+        key = (row["order_id"], row["vendor_item_id"], row["source"])
+        if key not in claims:
+            continue
+        boxes, _ = claims[key]
+        day = row["ordered_at"][:10]
+        qty, amount = row["quantity"], row["order_amount"]
+        take = min(qty, boxes.pop(row["shipment_box_id"], 0))
+        deduction = (2 * amount * take + qty) // (2 * qty)
+        remaining, value, exact = daily.get((key, day), (0, 0, 0))
+        daily[key, day] = remaining + qty - take, value + amount - deduction, exact + deduction
+    for (key, day), (qty, amount, exact) in daily.items():
+        boxes, receipts = claims[key]
+        take = min(boxes.get("", 0), qty)
+        boxes[""] = boxes.get("", 0) - take
+        if exact or take:
+            yield day, exact + ((2 * amount * take + qty) // (2 * qty) if qty else 0), receipts
+
+
 def build_summary(store: Store, month: str, today: date) -> Summary:
     s = Summary(month=month)
     conn = store.conn
@@ -74,15 +107,12 @@ def build_summary(store: Store, month: str, today: date) -> Summary:
         "FROM orders WHERE ordered_at LIKE ?", (like,)).fetchone()
     s.order_gross, s.order_count = int(row["amt"]), int(row["n"])
 
-    placeholders = ", ".join("?" for _ in COMPLETED_CLAIMS)
-    row = conn.execute(
-        f"""SELECT COALESCE(SUM(o.order_amount * c.quantity * 1.0 / NULLIF(o.quantity, 0)), 0) AS amt,
-                   COUNT(DISTINCT c.receipt_id) AS n
-            FROM claims c JOIN orders o
-              ON o.order_id = c.order_id AND o.vendor_item_id = c.vendor_item_id
-            WHERE o.ordered_at LIKE ? AND c.claim_status IN ({placeholders})""",
-        (like, *COMPLETED_CLAIMS)).fetchone()
-    s.order_claimed, s.claim_count = round(row["amt"]), int(row["n"])
+    receipts = set()
+    for day, amount, receipt_ids in claim_deductions(store):
+        if day.startswith(month):
+            s.order_claimed += amount
+            receipts.update(receipt_ids)
+    s.claim_count = len(receipts)
 
     for sale in conn.execute("SELECT * FROM sales WHERE recognition_date LIKE ?", (like,)):
         s.settlement += int(sale["settlement_amount"])

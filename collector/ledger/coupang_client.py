@@ -24,9 +24,9 @@ from typing import Callable
 BASE_URL = "https://api-gateway.coupang.com"
 
 PATHS = {
-    "ordersheets": "/v2/providers/openapi/apis/api/v4/vendors/{vendor_id}/ordersheets",          # 공개 자료로 확인
+    "ordersheets": "/v2/providers/openapi/apis/api/v5/vendors/{vendor_id}/ordersheets",          # 공개 자료로 확인
     "rocket_growth_orders": "/v2/providers/rg_open_api/apis/api/v1/vendors/{vendor_id}/rg/orders",
-    "return_requests": "/v2/providers/openapi/apis/api/v4/vendors/{vendor_id}/returnRequests",  # 미검증
+    "return_requests": "/v2/providers/openapi/apis/api/v6/vendors/{vendor_id}/returnRequests",  # 공식 조회 명세
     "revenue_history": "/v2/providers/openapi/apis/api/v1/revenue-history",
     "settlement_histories": "/v2/providers/marketplace_openapi/apis/api/v1/settlement-histories",
 }
@@ -201,8 +201,8 @@ class CoupangClient:
                          next_token: str | None = None) -> dict:
         path = PATHS["ordersheets"].format(vendor_id=self.vendor_id)
         return self._get(path, {
-            "createdAtFrom": day_from.isoformat(),
-            "createdAtTo": day_to.isoformat(),
+            "createdAtFrom": day_from.isoformat() + "+09:00",
+            "createdAtTo": day_to.isoformat() + "+09:00",
             "status": status,
             "maxPerPage": 50,
             "nextToken": next_token,

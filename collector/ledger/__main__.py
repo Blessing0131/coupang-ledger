@@ -9,6 +9,8 @@
   python -m ledger runs                  최근 수집 이력
   python -m ledger supabase-check        Supabase 연결 확인
   python -m ledger diagnose                      첫 실제 연결 진단(판매자 PC에서)
+  python -m ledger namhae-inspect --file 응답.json   (개발자) 남해운송 응답의 칸 점검, 개인정보는 가림
+  python -m ledger namhae-inspect --order 주문번호   (개발자) 저장한 남해운송 키로 한 건 조회해서 점검
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from .jobs import make_client, run_collection, supabase
 from .mock_coupang import MockCoupangClient
 from .report import build_summary, format_summary
 from .runlock import AlreadyRunning, RunLock, redirect_output_to_log
-from .supabase_sync import SupabaseError
+from .tools import check_supabase_tables
 from .store import Store
 from .timeutil import now_kst, today_kst
 
@@ -44,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_run = sub.add_parser("run", help="최근 기간을 수집한다")
     p_run.add_argument("--mock", action="store_true", help="가짜 데이터로 실행")
+    p_run.add_argument("--from", dest="start", help="다시 가져올 시작일 YYYY-MM-DD")
+    p_run.add_argument("--to", dest="end", help="다시 가져올 종료일 YYYY-MM-DD")
     p_run.add_argument("--today", help="(가짜 데이터용) 기준일 YYYY-MM-DD")
 
     p_report = sub.add_parser("report", help="월 요약")
@@ -68,10 +72,19 @@ def main(argv: list[str] | None = None) -> int:
     p_diag = sub.add_parser("diagnose", help="첫 실제 연결 진단")
     p_diag.add_argument("--out", default="diagnostics")
 
+    p_nh = sub.add_parser("namhae-inspect", help="(개발자) 남해운송 응답 칸 점검")
+    source = p_nh.add_mutually_exclusive_group(required=True)
+    source.add_argument("--file", help="사용자가 보낸 남해운송 응답 JSON 파일(개인정보 지운 것)")
+    source.add_argument("--order", help="저장한 남해운송 아이디·API 키로 이 주문번호를 조회")
+    p_nh.add_argument("--doc", help="새로 쓸 문서(기본 docs/reference/namhae-api.md)")
+    p_nh.add_argument("--no-doc", action="store_true", help="문서를 고치지 않고 화면에만 보여 줌")
+
     args = parser.parse_args(argv)
     if args.log_file:
         redirect_output_to_log(args.log_file)
     config = load_config(args.env)
+    if args.command == "namhae-inspect":
+        return _namhae_inspect(args, config)
     if args.command == "run":
         try:
             with RunLock(Path(config.db_path).with_name("ledger.lock")):
@@ -94,8 +107,21 @@ def _main(args, config) -> int:
                 print(f"실행할 수 없습니다: {exc}", file=sys.stderr)
                 return 2
             store.close()
-            result = run_collection(config, Notifier(config), client=client, mode=mode, today=today)
+            try:
+                period = (date.fromisoformat(args.start or ""), date.fromisoformat(args.end or "")) if args.start or args.end else None
+                if period and not period[0] <= period[1] <= today:
+                    raise ValueError
+            except ValueError:
+                print("--from, --to 모두 오늘까지 순서대로 입력해 주세요 (YYYY-MM-DD).", file=sys.stderr)
+                return 2
+            result = run_collection(config, Notifier(config), client=client, mode=mode, today=today, period=period)
             store = Store(config.db_path)
+            if result.upload == "failed":
+                print("웹 업로드 실패 · 다음 수집 때 다시 올립니다.")
+                return 1
+            if result.status == "partial":
+                print(f"일부 수집 실패 · {result.error}")
+                return 1
             if result.status == "success":
                 c = result.counts
                 print(f"수집 완료({mode}): 주문 {c['orders']}줄, 취소·반품 {c['claims']}줄, "
@@ -136,17 +162,8 @@ def _main(args, config) -> int:
             if not config.supabase_configured:
                 print("SUPABASE_URL 과 SUPABASE_SECRET_KEY 가 .env 에 없습니다.", file=sys.stderr)
                 return 2
-            sync = supabase(config)
-            ok = True
-            for table in ("orders", "claims", "sales", "payouts", "products", "product_costs",
-                          "expenses", "sync_runs", "app_state"):
-                try:
-                    sync.call("GET", table, {"select": "*", "limit": 1}, None, {})
-                    print(f"  OK   {table}")
-                except SupabaseError as exc:
-                    ok = False
-                    print(f"  실패 {table}: {exc}")
-            print("Supabase 연결 정상" if ok else "schema.sql 을 SQL Editor 에서 실행했는지 확인하세요.")
+            ok, lines = check_supabase_tables(supabase(config))
+            print("\n".join(lines))
             return 0 if ok else 1
 
         if args.command == "demo-costs":
@@ -177,6 +194,30 @@ def _main(args, config) -> int:
             return 0
     finally:
         store.close()
+    return 0
+
+
+def _namhae_inspect(args, config) -> int:
+    """응답 원문은 저장하지 않고, 가린 결과만 출력하고 문서에 적는다."""
+    from .namhae_client import NamhaeClient, NamhaeError
+    from .namhae_inspect import DEFAULT_DOC, run_inspect
+    if args.file:
+        try:
+            data = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            print(f"파일을 읽지 못했어요: {exc}", file=sys.stderr)
+            return 2
+        source = "사용자가 보낸 응답 파일"
+    else:
+        try:
+            data = NamhaeClient(config.namhae_member_id, config.namhae_api_key).fetch_raw(args.order)
+        except NamhaeError as exc:
+            print(f"조회하지 못했어요: {exc}", file=sys.stderr)
+            return 2
+        source = "실시간 조회(EX_301)"
+    doc = None if args.no_doc else Path(args.doc) if args.doc else DEFAULT_DOC
+    _, text = run_inspect(data, source, doc)
+    print(text)
     return 0
 
 

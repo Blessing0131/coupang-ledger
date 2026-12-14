@@ -30,6 +30,12 @@ class SupabaseError(Exception):
     pass
 
 
+def missing_column(exc: SupabaseError) -> bool:
+    """장부 서버 표에 그 칸이 없다는 오류(PostgREST PGRST204, Postgres 42703). 새 SQL 실행 전이라는 뜻."""
+    text = str(exc)
+    return "PGRST204" in text or "42703" in text
+
+
 class Transport(Protocol):
     def __call__(self, method: str, path: str, params: dict, body: object | None,
                  headers: dict) -> object: ...
@@ -73,11 +79,12 @@ class SupabaseSync:
                       {"Prefer": "resolution=merge-duplicates,return=minimal"})
         return len(rows)
 
-    def select_all(self, table: str, columns: str = "*", order: str | None = None) -> list[dict]:
+    def select_all(self, table: str, columns: str = "*", order: str | None = None,
+                   filters: dict | None = None) -> list[dict]:
         rows: list[dict] = []
         offset = 0
         while True:
-            params = {"select": columns, "limit": 1000, "offset": offset}
+            params = {"select": columns, "limit": 1000, "offset": offset, **(filters or {})}
             if order:
                 params["order"] = order
             page = self.call("GET", table, params, None, {}) or []
@@ -100,7 +107,12 @@ class SupabaseSync:
                                           (run_started_at, last_push, run_started_at)).fetchall()
             counts[table] = self.upsert(table, [dict(r) for r in rows], key)
 
-        counts["rg_inventory"] = self.push_rg_inventory(store)
+        try:
+            counts["rg_inventory"] = self.push_rg_inventory(store)
+        except SupabaseError as exc:   # 있으면 좋은 자료: 서버가 잠시 멈춰도 주문·매출 올리기는 계속한다
+            counts["rg_inventory"] = 0
+            counts["rg_inventory_failed"] = 1
+            print(f"로켓그로스 재고 올리기 건너뜀: {exc}")
         products = [dict(r) for r in store.conn.execute("SELECT * FROM products")]
         counts["products"] = self.upsert("products", products, "vendor_item_id")
         counts["sync_runs"] = self.push_runs(store)
@@ -134,6 +146,26 @@ class SupabaseSync:
                 return 0
             raise
 
+    def push_fx(self, store: Store) -> int:
+        """시장 환율을 fx_daily 에 source='market' 으로 올린다. 사용자가 직접 넣은 환율(manual)은 다른 줄이라 덮지 않는다.
+        표가 아직 없는 장부 서버(cost_basis.sql 실행 전)는 건너뛰고, 다음에 다시 올리도록 남겨 둔다."""
+        rows = store.conn.execute(
+            "SELECT day, krw_per_cny, provider, fetched_at FROM fx_daily WHERE pending_upload=1 ORDER BY day").fetchall()
+        if not rows:
+            return 0
+        body = [{"day": r["day"], "source": "market", "krw_per_cny": r["krw_per_cny"], "provider": r["provider"],
+                 "saved_at": r["fetched_at"]} for r in rows]
+        try:
+            self.upsert("fx_daily", body, "day,source")
+        except SupabaseError as exc:
+            if "PGRST205" in str(exc) or "42P01" in str(exc):
+                return 0
+            raise
+        with store.conn:
+            store.conn.executemany("UPDATE fx_daily SET pending_upload=0 WHERE day=? AND fetched_at=?",
+                                   [(r["day"], r["fetched_at"]) for r in rows])
+        return len(rows)
+
     def push_runs(self, store: Store, limit: int = 30) -> int:
         runs = []
         for r in store.recent_runs(limit):
@@ -142,20 +174,41 @@ class SupabaseSync:
             runs.append(row)
         return self.upsert("sync_runs", runs, "run_id")
 
+    # namhae_stock.sql 로 더한 칸. 장부 서버에 아직 없으면(그 SQL 실행 전) 이 칸만 빼고 올린다.
+    NAMHAE_ORDER_EXTRA = ("ordered_on", "status_changed_at")
+    NAMHAE_ITEM_EXTRA = ("quantity", "unit_price_cny", "price_from_total", "option_text", "item_url", "status_changed_at")
+
     def push_namhae(self, store: Store) -> int:
-        """두 표의 업로드가 모두 성공한 주문만 완료 처리한다."""
-        orders = store.conn.execute(
-            "SELECT order_no, order_status, shipping_amount, shipping_payment_status, updated_at "
+        """두 표의 업로드가 모두 성공한 주문만 완료 처리한다.
+        수량·단가 같은 새 칸이 장부 서버에 없으면(namhae_stock.sql 실행 전) 그 칸만 빼고 올린다. 다음 수집 때 다시 조회하므로
+        SQL 을 실행한 뒤에는 새 칸도 올라간다."""
+        orders = [dict(row) for row in store.conn.execute(
+            "SELECT order_no, order_status, shipping_amount, shipping_payment_status, updated_at, ordered_on, status_changed_at "
             "FROM namhae_orders WHERE pending_upload=1 ORDER BY order_no"
-        ).fetchall()
+        )]
         if not orders:
             return 0
-        items = store.conn.execute(
+        items = []
+        for row in store.conn.execute(
             "SELECT i.* FROM namhae_order_items i JOIN namhae_orders o USING (order_no) "
             "WHERE o.pending_upload=1 ORDER BY i.order_no, i.pro_no"
-        ).fetchall()
-        self.upsert("namhae_orders", [dict(row) for row in orders], "order_no")
-        self.upsert("namhae_order_items", [dict(row) for row in items], "order_no,pro_no")
+        ):
+            item = dict(row)
+            if item.get("price_from_total") is not None:
+                item["price_from_total"] = bool(item["price_from_total"])
+            items.append(item)
+        try:
+            self.upsert("namhae_orders", orders, "order_no")
+            self.upsert("namhae_order_items", items, "order_no,pro_no")
+        except SupabaseError as exc:
+            if not missing_column(exc):
+                raise
+            print("남해운송 수량·단가 칸이 아직 장부 서버에 없어 그 칸은 빼고 올렸어요. "
+                  "Supabase SQL Editor에서 supabase/namhae_stock.sql 을 한 번 실행해 주세요.")
+            self.upsert("namhae_orders", [{k: v for k, v in o.items() if k not in self.NAMHAE_ORDER_EXTRA} for o in orders],
+                        "order_no")
+            self.upsert("namhae_order_items", [{k: v for k, v in i.items() if k not in self.NAMHAE_ITEM_EXTRA} for i in items],
+                        "order_no,pro_no")
         with store.conn:
             store.conn.executemany(
                 "UPDATE namhae_orders SET pending_upload=0 WHERE order_no=? AND updated_at=?",

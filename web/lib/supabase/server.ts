@@ -2,12 +2,12 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { demoMode, demoRuntime } from "../demo";
 import { supabaseEnabled, supabaseEnv } from "./env";
 
 export { supabaseEnabled };
 
-export async function createClient() {
-  const cookieStore = await cookies();
+function serverClient(cookieStore: Awaited<ReturnType<typeof cookies>>) {
   const { url, key } = supabaseEnv();
   return createServerClient(url, key, {
     cookies: {
@@ -23,6 +23,12 @@ export async function createClient() {
       },
     },
   });
+}
+
+export async function createClient() {
+  // 개발자 검토 모드: 메모리 안의 Postgres에 실제 SQL을 올린 가짜 Supabase(데모 사용자로 로그인된 상태)
+  if (demoMode()) return (await (await demoRuntime()).demoClient()) as unknown as ReturnType<typeof serverClient>;
+  return serverClient(await cookies());
 }
 
 /** 서버 액션과 비공개 페이지에서 로그인 세션을 확인한다. */

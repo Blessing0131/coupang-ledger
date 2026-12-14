@@ -25,11 +25,15 @@ create table if not exists claims (
     vendor_item_id   text not null,
     claim_type       text not null,
     claim_status     text not null,
+    shipment_quantities text,                  -- 배송번호별 취소 수량 JSON, 미확인 시 NULL
     quantity         integer not null,
     created_at       timestamptz not null,
     source           text not null,
     updated_at       timestamptz not null default now()
 );
+
+-- 이미 쓰던 장부: 위 create 는 새 열을 넣지 않으므로 여기서 추가한다(claim_shipments.sql 과 같은 내용, 다시 실행해도 안전).
+alter table claims add column if not exists shipment_quantities text;
 
 create table if not exists sales (
     sale_key           text primary key,

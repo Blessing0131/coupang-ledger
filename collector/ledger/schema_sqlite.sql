@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS claims (
     vendor_item_id   TEXT NOT NULL,
     claim_type       TEXT NOT NULL,             -- CANCEL | RETURN
     claim_status     TEXT NOT NULL,
+    shipment_quantities text,                  -- 배송번호별 취소 수량 JSON, 미확인 시 NULL
     quantity         INTEGER NOT NULL,
     created_at       TEXT NOT NULL,
     source           TEXT NOT NULL,
@@ -110,7 +111,9 @@ CREATE TABLE IF NOT EXISTS namhae_orders (
     shipping_amount          INTEGER,
     shipping_payment_status  TEXT,
     updated_at               TEXT NOT NULL,
-    pending_upload           INTEGER NOT NULL DEFAULT 1
+    pending_upload           INTEGER NOT NULL DEFAULT 1,
+    ordered_on               TEXT,              -- 아래부터는 남해운송 응답에 있을 때만(namhae_fields.py, 추정 칸)
+    status_changed_at        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS namhae_order_items (
@@ -121,6 +124,12 @@ CREATE TABLE IF NOT EXISTS namhae_order_items (
     product_status   TEXT NOT NULL,
     shop_order_no    TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
+    quantity         INTEGER,                   -- 아래부터는 남해운송 응답에 있을 때만(namhae_fields.py, 추정 칸)
+    unit_price_cny   TEXT,                      -- 위안 단가(소수 넷째 자리까지 글자로)
+    price_from_total INTEGER,                   -- 1이면 합계 ÷ 수량으로 만든 단가
+    option_text      TEXT,
+    item_url         TEXT,
+    status_changed_at TEXT,
     PRIMARY KEY (order_no, pro_no)
 );
 
@@ -130,7 +139,7 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     mode             TEXT NOT NULL,             -- mock | live
     started_at       TEXT NOT NULL,
     finished_at      TEXT,
-    status           TEXT NOT NULL,             -- running | success | failed | interrupted
+    status           TEXT NOT NULL,             -- running | success | partial | failed | interrupted
     window_from      TEXT NOT NULL,
     window_to        TEXT NOT NULL,
     counts_json      TEXT,
@@ -152,4 +161,14 @@ CREATE TABLE IF NOT EXISTS option_fee_rates (
     source           TEXT NOT NULL,             -- api | mock
     updated_at       TEXT NOT NULL,
     PRIMARY KEY (vendor_item_id, fee_pct, source)
+);
+
+-- 위안 → 원 시장 환율(하루 한 줄). provider: frankfurter | mock(연습용). pending_upload=1 이면 장부 서버에 아직 안 올림.
+-- 장부 서버(fx_daily)에는 source='market' 으로 올린다. 사용자가 화면에서 직접 넣은 환율은 서버에만 있다.
+CREATE TABLE IF NOT EXISTS fx_daily (
+    day              TEXT PRIMARY KEY,
+    krw_per_cny      REAL NOT NULL,
+    provider         TEXT NOT NULL,
+    fetched_at       TEXT NOT NULL,
+    pending_upload   INTEGER NOT NULL DEFAULT 1
 );

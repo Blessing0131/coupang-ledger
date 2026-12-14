@@ -88,6 +88,19 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(row["order_amount"], 49800)
         self.assertEqual(row["ordered_at"], "2025-05-01T18:52:42+09:00")   # 1746093162000 ms
 
+    def test_sales_price_fallback_and_paid_at_string(self):
+        item = {"vendorItemId": 5, "productName": "양말", "salesQuantity": 3, "salesPrice": 3300, "currency": "KRW"}
+        record = {"orderId": 9100000003, "paidAt": "1796090400000", "orderItems": [item]}
+        row = rocket_growth_order_rows(record, "t")[0]
+        self.assertEqual((row["order_amount"], row["quantity"]), (9900, 3))
+        self.assertEqual(row["ordered_at"][:10], "2026-12-01")
+        # unitSalesPrice 가 있으면 그 값이 우선
+        both = {**item, "unitSalesPrice": "3000"}
+        self.assertEqual(rocket_growth_order_rows({**record, "orderItems": [both]}, "t")[0]["order_amount"], 9000)
+        for bad in ("1796090400000.5", "", True, 1796090400000.0, "abc"):
+            with self.assertRaises(ValueError):
+                rocket_growth_order_rows({**record, "paidAt": bad}, "t")
+
     def test_doc_stock_row(self):
         row = rg_inventory_row(DOC_STOCK, "api", "t")
         self.assertEqual((row["vendor_item_id"], row["orderable_quantity"], row["sales_last_30_days"]),
@@ -139,7 +152,7 @@ class RunTest(unittest.TestCase):
         store = fresh_store()
         result = run_sync(config(), NoGrowthAccess(anchor=TODAY), store, MemoryNotifier(),
                           today=TODAY, mode="mock")
-        self.assertEqual(result.status, "success", "로켓그로스 권한이 없어도 판매자배송은 저장돼야 한다")
+        self.assertEqual(result.status, "partial", "로켓그로스 권한이 없어도 판매자배송은 저장돼야 한다")
         self.assertGreater(store.conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 0)
         self.assertIn("로켓그로스 주문(권한 없음)", store.get_state("section_problems"))
 

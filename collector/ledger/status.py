@@ -84,11 +84,17 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
         level, title = "yellow", "휴대폰 장부에 올리지 못했어요"
         detail = "이 PC에는 저장됐어요. 인터넷을 확인해 주세요. 다음 수집 때 다시 올려요."
 
+    if store.get_state("last_pull_error") and level == "green":
+        level, title, detail = "yellow", "원가·비용 내려받기 실패", "다음 수집 때 다시 받아요."
     problems = store.get_state("section_problems")
     if problems and level == "green":
         level, title = "yellow", "일부 정보를 가져오지 못하고 있어요"
-        detail = (f"주문은 정상이에요. {problems} 정보는 프로그램을 고쳐야 해요. "
-                  f"[문제 해결 정보 복사]를 눌러 {helper(config)}에게 카톡으로 보내 주세요.")
+        temporary = all("일시 오류" in p or "서버 오류" in p for p in problems.split(", ") if p)
+        if temporary:   # 쿠팡·장부 서버가 잠시 멈춘 것: 다음 수집 때 다시 한다
+            detail = f"주문은 정상이에요. {problems} 때문에 이번에 빠졌어요. 다음 수집 때 다시 가져와요."
+        else:
+            detail = (f"주문은 정상이에요. {problems} 정보는 프로그램을 고쳐야 해요. "
+                      f"[문제 해결 정보 복사]를 눌러 {helper(config)}에게 카톡으로 보내 주세요.")
 
     if config.key_issued_at and config.mode != "mock":
         expires = config.key_issued_at + timedelta(days=KEY_LIFETIME_DAYS)
@@ -109,6 +115,19 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
             level = "yellow"
             title = "한동안 가져오지 못했어요"
             detail = f"마지막 성공이 {int(hours)}시간 전이에요. [지금 가져오기]를 눌러 보세요."
+
+    fx_error = store.get_state("last_fx_error")
+    if fx_error and config.mode != "mock":
+        tips.append(f"환율: {fx_error} 장부의 매입·환율에서 직접 넣을 수 있어요.")
+    if config.morning_summary_enabled:
+        summary_error = store.get_state("last_summary_error")
+        sent_on = store.get_state("last_summary_on")
+        if summary_error:
+            tips.append(f"아침 요약을 보내지 못했어요: {summary_error}")
+        elif sent_on:
+            tips.append(f"아침 요약: 마지막으로 {sent_on[5:7]}/{sent_on[8:10]}에 보냈어요.")
+        else:
+            tips.append(f"아침 요약: {config.morning_summary_hour}시 이후 첫 수집 때 보내요.")
 
     if config.mode == "mock":
         tips.append("지금은 연습용 가짜 데이터예요.")

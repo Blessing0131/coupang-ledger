@@ -143,7 +143,7 @@ class PartialFailureBackfillTest(unittest.TestCase):
         SalesFailOnce.broken = True
         first = SalesFailOnce(anchor=TODAY)
         result = run_sync(config(), first, store, MemoryNotifier(), today=TODAY, mode="mock")
-        self.assertEqual(result.status, "success")
+        self.assertEqual(result.status, "partial")
         self.assertEqual(count(store, "sales"), 0)
 
         SalesFailOnce.broken = False   # 고친 버전으로 다음 날 다시 실행
@@ -151,8 +151,8 @@ class PartialFailureBackfillTest(unittest.TestCase):
         second = SalesFailOnce(anchor=tomorrow)
         run_sync(config(), second, store, MemoryNotifier(), today=tomorrow, mode="mock")
         earliest = min(start for start, _ in second.revenue_ranges)
-        self.assertEqual(earliest, tomorrow - timedelta(days=90),
-                         "한 번도 성공 못 한 매출은 처음처럼 90일을 다시 가져와야 한다")
+        self.assertEqual(earliest, TODAY - timedelta(days=90),
+                         "최초 실패 구간 첫날도 다시 가져와야 한다")
         self.assertGreater(count(store, "sales"), 0)
 
         third = RecordingMock(anchor=tomorrow)

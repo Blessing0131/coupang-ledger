@@ -10,7 +10,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from .report import COMPLETED_CLAIMS, build_summary, daily_order_previews
+from .report import claim_deductions, build_summary, daily_order_previews
 from .runner import KEY_LIFETIME_DAYS, key_expiry_warning
 from .store import Store
 from .timeutil import now_kst
@@ -22,7 +22,8 @@ def _run_summary(row) -> dict:
     counts = json.loads(row["counts_json"]) if row["counts_json"] else {}
     growth = "failed" if counts.get("rocket_growth_failed") else "success" if "rocket_growth_orders" in counts else None
     return {"startedAt": row["started_at"], "finishedAt": row["finished_at"], "status": row["status"],
-            "mode": row["mode"], "error": row["error"], "rocketGrowth": growth}
+            "mode": row["mode"], "sections": counts.get("sections"), "upload": counts.get("upload"),
+            "replay": counts.get("replay", False), "error": row["error"], "rocketGrowth": growth}
 
 
 def _months_back(today: date, count: int) -> list[str]:
@@ -35,7 +36,7 @@ def _months_back(today: date, count: int) -> list[str]:
 
 def product_breakdown(store: Store, month: str) -> list[dict]:
     rows = store.conn.execute(
-        "SELECT sale_key, vendor_item_id, product_name, recognition_date, quantity, settlement_amount "
+        "SELECT * "
         "FROM sales WHERE recognition_date LIKE ? AND vendor_item_id <> 'DELIVERY' "
         "ORDER BY vendor_item_id, recognition_date, sale_key", (f"{month}%",)).fetchall()
     products: dict[str, dict] = {}
@@ -75,14 +76,9 @@ def daily_series(store: Store, month: str) -> list[dict]:
             "SELECT substr(ordered_at,1,10) AS d, SUM(order_amount) AS amt FROM orders "
             "WHERE ordered_at LIKE ? GROUP BY d", (f"{month}%",)):
         days[row["d"]]["orders"] += int(row["amt"])
-    placeholders = ", ".join("?" for _ in COMPLETED_CLAIMS)
-    for row in store.conn.execute(
-            f"""SELECT substr(o.ordered_at,1,10) AS d,
-                       SUM(o.order_amount * c.quantity * 1.0 / NULLIF(o.quantity,0)) AS amt
-                FROM claims c JOIN orders o ON o.order_id=c.order_id AND o.vendor_item_id=c.vendor_item_id
-                WHERE o.ordered_at LIKE ? AND c.claim_status IN ({placeholders}) GROUP BY d""",
-            (f"{month}%", *COMPLETED_CLAIMS)):
-        days[row["d"]]["orders"] -= round(row["amt"])
+    for day, amount, _ in claim_deductions(store):
+        if day in days:
+            days[day]["orders"] -= amount
     for row in store.conn.execute(
             "SELECT recognition_date AS d, SUM(settlement_amount) AS amt FROM sales "
             "WHERE recognition_date LIKE ? GROUP BY d", (f"{month}%",)):
@@ -119,7 +115,7 @@ def build_snapshot(store: Store, today: date, mode: str, key_issued_at: date | N
     key_warning = key_expiry_warning(key_issued_at, today)
     if key_warning:
         warnings.append(key_warning)
-    if runs and runs[0]["status"] in ("failed", "interrupted"):
+    if runs and runs[0]["status"] in ("failed", "interrupted", "partial"):
         warnings.append(f"최근 수집이 실패했습니다: {runs[0]['error'] or runs[0]['status']}")
 
     return {

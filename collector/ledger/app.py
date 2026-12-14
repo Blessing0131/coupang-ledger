@@ -21,7 +21,7 @@ import tkinter as tk
 import webbrowser
 from contextlib import closing
 from datetime import date, datetime
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from . import paths
 from .alerts import Notifier
@@ -182,7 +182,24 @@ class LedgerApp:
         """실제 모드인데 키가 없으면 자동 수집을 쉬게 한다(빨간 불이 쌓이지 않게)."""
         return self.config.mode == "mock" or self.config.has_coupang_keys
 
-    def collect_now(self) -> None:
+    def recover_period(self) -> None:
+        if self.running:
+            messagebox.showinfo(APP_TITLE, "수집이 끝나면 다시 시도해 주세요.")
+            return
+        value = simpledialog.askstring(APP_TITLE, "시작일과 종료일을 띄어 써 주세요. 예) 2026-10-01 2026-10-31",
+                                       parent=self.status_win)
+        if not value:
+            return
+        try:
+            start, end = map(date.fromisoformat, value.split())
+            if not start <= end <= datetime.now(KST).date():
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(APP_TITLE, "두 날짜를 오늘까지 순서대로 넣어 주세요.")
+            return
+        self.collect_now((start, end))
+
+    def collect_now(self, period=None) -> None:
         if self.running:
             return
         if not self.can_collect:
@@ -192,12 +209,12 @@ class LedgerApp:
         self.running = True
         self.last_attempt = datetime.now(KST)
         self.refresh()
-        threading.Thread(target=self._collect_worker, daemon=True).start()
+        threading.Thread(target=self._collect_worker, args=(period,), daemon=True).start()
 
-    def _collect_worker(self) -> None:
+    def _collect_worker(self, period=None) -> None:
         try:
             with RunLock(self.home / "ledger.lock"):
-                run_collection(self.config, AppNotifier(self.config))
+                run_collection(self.config, AppNotifier(self.config), period=period)
         except AlreadyRunning as exc:
             print(exc)
         except CoupangError as exc:   # 키 없음, 확인 전 연결 등: 실행 자체를 못 함
@@ -292,6 +309,8 @@ class LedgerApp:
             row=1, column=0, sticky="ew", padx=(0, 4), pady=4)
         ttk.Button(buttons, text="문제 해결 정보 복사", command=self.copy_support).grid(
             row=1, column=1, sticky="ew", padx=(4, 0), pady=4)
+        ttk.Button(buttons, text="기간 지정 다시 가져오기", command=self.recover_period).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=4)
         buttons.columnconfigure((0, 1), weight=1, uniform="b")
         tk.Label(win, text="이 창을 닫아도 수집은 계속돼요.\n완전히 끄려면 화면 오른쪽 아래 장부 아이콘을\n오른쪽 클릭 → 끄기.",
                  bg=PAPER, fg=SOFT, font=(FONT, 9), justify="center").pack(padx=14, pady=(6, 14))
@@ -521,8 +540,10 @@ class SettingsWindow:
 
     def switch_to_live(self) -> None:
         if not messagebox.askyesno(
-                APP_TITLE, "연습용 가짜 데이터를 모두 지우고 실제 쿠팡 데이터로 바꿀까요?\n"
-                           "연습하며 입력한 원가·비용도 함께 지워져요. 되돌릴 수 없어요.", parent=self.win):
+                APP_TITLE, "연습용 가짜 쿠팡 자료(주문·매출·연습 상품의 원가·가짜 환율)를 지우고 실제 쿠팡 데이터로 바꿀까요?\n"
+                           "장부 화면에서 넣은 비용·매달 나가는 돈·직접 넣은 환율·판매비용은 지우지 않아요. "
+                           "연습하며 넣은 비용이 있으면 장부 화면의 비용 입력에서 직접 지워 주세요.\n"
+                           "지운 연습 자료는 되돌릴 수 없어요.", parent=self.win):
             return
         config = self.app.config
 
@@ -571,6 +592,12 @@ class SettingsWindow:
             button = ttk.Button(row, text=label, command=command)
             button.pack(side="left", padx=(0, 6))
             self.namhae_buttons.append(button)
+        row2 = tk.Frame(frame, bg=CARD)
+        row2.pack(fill="x", pady=(3, 3))
+        button = ttk.Button(row2, text="개발자에게 보낼 응답 점검 복사", command=self.inspect_namhae)
+        button.pack(side="left")
+        self.namhae_buttons.append(button)
+        self._note(frame, "첫 주문의 남해운송 응답에 어떤 칸이 있는지 복사해요. 받는 사람 이름·주소·전화·통관번호·송장번호는 가려져요.")
         with closing(Store(config.db_path)) as store:
             last_result = store.get_state("last_namhae_result")
         self.namhae_feedback = self._note(frame, last_result or "")
@@ -605,6 +632,22 @@ class SettingsWindow:
 
         self._run_namhae(work, "첫 주문을 조회하는 중…")
 
+    def inspect_namhae(self) -> None:
+        """개발자가 칸 이름을 맞출 수 있게 응답의 칸 목록(개인정보 가림)을 복사한다. 응답 원문은 저장하지 않는다."""
+        numbers = split_order_numbers(self.namhae_numbers.get("1.0", "end"))
+        if not numbers:
+            self._namhae_done((False, "조회할 남해운송 주문번호를 입력해 주세요."))
+            return
+        member_id = str(self.vars["NAMHAE_MEMBER_ID"].get()).strip()
+        api_key = str(self.vars["NAMHAE_API_KEY"].get()).strip()
+
+        def work():
+            from .namhae_inspect import run_inspect
+            data = NamhaeClient(member_id, api_key).fetch_raw(numbers[0])
+            return {"inspect": run_inspect(data, "설정 창 응답 점검", None)[1]}
+
+        self._run_namhae(work, "첫 주문의 응답을 점검하는 중…")
+
     def sync_namhae(self) -> None:
         config = self.save_namhae()
         if config is None:
@@ -633,7 +676,14 @@ class SettingsWindow:
             if result.order_status:
                 text += f" · {result.order_status}"
             text += f" · 배송비 {result.shipping_amount:,}원" if result.shipping_amount is not None else " · 배송비 미확정"
+            known = sum(1 for item in result.items if item.get("quantity") and item.get("unit_price_cny") is not None)
+            text += (f" · 수량·위안 단가를 읽은 상품 {known}개" if known
+                     else " · 수량·위안 단가는 남해운송 자료에 없어요(장부 화면에서 직접 넣거나 남해운송 엑셀을 올려요)")
             ok = True
+        elif isinstance(result, dict) and "inspect" in result:
+            self.app.root.clipboard_clear()
+            self.app.root.clipboard_append(result["inspect"])
+            ok, text = True, "점검 결과를 복사했어요. 개발자에게 붙여 넣어 보내 주세요(개인정보는 가려져 있어요)."
         elif isinstance(result, tuple):
             ok, text = result
         elif isinstance(result, (NamhaeError, AlreadyRunning)):
