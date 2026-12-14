@@ -5,6 +5,8 @@
 
 ## 먼저 읽을 것
 
+[다음 작업자를 위한 인계 문서](docs/AI_HANDOFF.md)에서 구현 커밋, 검증 명령과 남은 작업을 확인할 수 있다.
+
 작업 전에 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)(무엇을 왜)와 [docs/ROADMAP.md](docs/ROADMAP.md)(어떤 순서로 어떻게)를 읽는다. 새 기능은 ROADMAP의 단계 순서를 따르고, 끝낸 단계는 상태를 `완료`로 고친다.
 핵심만 옮기면:
 
