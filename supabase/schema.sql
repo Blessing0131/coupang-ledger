@@ -25,6 +25,7 @@ create table if not exists claims (
     vendor_item_id   text not null,
     claim_type       text not null,
     claim_status     text not null,
+    shipment_quantities text,                  -- 배송번호별 취소 수량 JSON, 미확인 시 NULL
     quantity         integer not null,
     created_at       timestamptz not null,
     source           text not null,

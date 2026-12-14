@@ -19,9 +19,9 @@
    "orderCount": 123,
    "claimCount": 8,
    "settlement": 3701666,
-   "profit": 1559809,
+   "profit": 1558209,
    "expenses": 50000,
-   "profitAfterExpenses": 1509809,
+   "profitAfterExpenses": 1508209,
    "missingCost": [
     {
      "vendorItemId": "70050001",
@@ -757,11 +757,11 @@
     "name": "무소음 탁상시계 화이트",
     "quantity": 29,
     "settlement": 481229,
-    "cost": 232000,
-    "profit": 249229,
+    "cost": 233600,
+    "profit": 247629,
     "missingCost": false,
     "unitCost": 8000,
-    "margin": 51.8
+    "margin": 51.5
    },
    {
     "vendorItemId": "70040001",

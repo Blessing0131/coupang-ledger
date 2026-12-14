@@ -33,17 +33,18 @@ export default async function SettlementPage({ searchParams }: Props) {
         </p>
       ))}
 
+      <Link className="inline-link" href={`/lab/closing?month=${month}`}>지난달까지 환불·비용과 거래 차이 대조</Link>
       <section className="receipt" aria-labelledby="receipt-title">
         <h2 id="receipt-title" className="receipt-title">
-          이번 달 남은 돈
+          정산 기준 잠정 이익
         </h2>
-        <p className="receipt-sub">매출이 확정된 날(구매확정 등) 기준이에요</p>
+        <p className="receipt-sub">매출 인식일 기준입니다. 수기 비용만 차감해 광고·물류비가 빠질 수 있어요.</p>
         <dl className="receipt-lines">
           <div className="line">
             <dt>쿠팡 정산액</dt>
             <dd>{won(receipt.settlement)}</dd>
           </div>
-          {receipt.excluded > 0 && (
+          {receipt.excluded !== 0 && (
             <div className="line muted">
               <dt>원가 미입력 상품 제외</dt>
               <dd>{signedWon(-receipt.excluded)}</dd>

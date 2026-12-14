@@ -21,7 +21,7 @@ import tkinter as tk
 import webbrowser
 from contextlib import closing
 from datetime import date, datetime
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from . import paths
 from .alerts import Notifier
@@ -182,7 +182,24 @@ class LedgerApp:
         """실제 모드인데 키가 없으면 자동 수집을 쉬게 한다(빨간 불이 쌓이지 않게)."""
         return self.config.mode == "mock" or self.config.has_coupang_keys
 
-    def collect_now(self) -> None:
+    def recover_period(self) -> None:
+        if self.running:
+            messagebox.showinfo(APP_TITLE, "수집이 끝나면 다시 시도해 주세요.")
+            return
+        value = simpledialog.askstring(APP_TITLE, "시작일과 종료일을 띄어 써 주세요. 예) 2026-10-01 2026-10-31",
+                                       parent=self.status_win)
+        if not value:
+            return
+        try:
+            start, end = map(date.fromisoformat, value.split())
+            if not start <= end <= datetime.now(KST).date():
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(APP_TITLE, "두 날짜를 오늘까지 순서대로 넣어 주세요.")
+            return
+        self.collect_now((start, end))
+
+    def collect_now(self, period=None) -> None:
         if self.running:
             return
         if not self.can_collect:
@@ -192,12 +209,12 @@ class LedgerApp:
         self.running = True
         self.last_attempt = datetime.now(KST)
         self.refresh()
-        threading.Thread(target=self._collect_worker, daemon=True).start()
+        threading.Thread(target=self._collect_worker, args=(period,), daemon=True).start()
 
-    def _collect_worker(self) -> None:
+    def _collect_worker(self, period=None) -> None:
         try:
             with RunLock(self.home / "ledger.lock"):
-                run_collection(self.config, AppNotifier(self.config))
+                run_collection(self.config, AppNotifier(self.config), period=period)
         except AlreadyRunning as exc:
             print(exc)
         except CoupangError as exc:   # 키 없음, 확인 전 연결 등: 실행 자체를 못 함
@@ -292,6 +309,8 @@ class LedgerApp:
             row=1, column=0, sticky="ew", padx=(0, 4), pady=4)
         ttk.Button(buttons, text="문제 해결 정보 복사", command=self.copy_support).grid(
             row=1, column=1, sticky="ew", padx=(4, 0), pady=4)
+        ttk.Button(buttons, text="기간 지정 다시 가져오기", command=self.recover_period).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=4)
         buttons.columnconfigure((0, 1), weight=1, uniform="b")
         tk.Label(win, text="이 창을 닫아도 수집은 계속돼요.\n완전히 끄려면 화면 오른쪽 아래 장부 아이콘을\n오른쪽 클릭 → 끄기.",
                  bg=PAPER, fg=SOFT, font=(FONT, 9), justify="center").pack(padx=14, pady=(6, 14))

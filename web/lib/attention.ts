@@ -147,3 +147,12 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
 
   return items.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));
 }
+
+/** 오늘 자료는 아직 발행 전일 수 있어 과거 누락 알림과 구분한다. */
+export function todayNeeds(sales: { revenue:number|null; tentative:boolean; waiting:string[];
+  needsNewFullReport:boolean; advertising:number|null }) {
+  const needs:string[]=[];
+  if (sales.revenue===null || sales.tentative || sales.waiting.length || sales.needsNewFullReport) needs.push("Wing 판매");
+  if (sales.advertising===null) needs.push("광고비");
+  return needs;
+}

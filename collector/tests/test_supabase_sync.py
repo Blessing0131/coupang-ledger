@@ -149,3 +149,28 @@ class SupabaseSyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_replay_to_fake_cloud_twice_preserves_refunds_and_coverage():
+    from unittest.mock import patch
+    from ledger.jobs import sync_with_supabase
+
+    class Refunds(MockCoupangClient):
+        def list_revenue_history(self, day_from, day_to, token=""):
+            return {"code":200, "hasNext":False, "data":[
+                {"orderId":1,"recognitionDate":"2026-11-12","saleType":"REFUND",
+                 "items":[{"vendorItemId":2,"saleAmount":amount,"settlementAmount":amount,"quantity":1}]}
+                for amount in [4000,6500]]}
+
+    store, rest = Store(":memory:"), FakeRest()
+    with patch("ledger.jobs.supabase",return_value=SupabaseSync(rest)):
+        for _ in range(2):
+            result=run_sync(cfg(),Refunds(anchor=TODAY),store,MemoryNotifier(),today=TODAY,mode="mock",
+                            period=(date(2026,11,1),date(2026,11,20)))
+            assert sync_with_supabase(cfg(),store,result,"mock",MemoryNotifier()) is None
+            assert len(rest.tables["sales"])==2
+            assert sum(r["settlement_amount"] for r in rest.tables["sales"].values())==-10500
+            counts=rest.tables["sync_runs"][(result.run_id,)]["counts_json"]
+            assert counts["upload"]=="success" and counts["replay"]
+            assert counts["sections"]["sales"]["coverage"]==[["2026-11-01","2026-11-20"]]
+    store.close()

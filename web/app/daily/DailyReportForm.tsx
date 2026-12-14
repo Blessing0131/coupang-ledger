@@ -17,6 +17,13 @@ export default function DailyReportForm() {
     return () => window.removeEventListener("hashchange", openFromLink);
   }, []);
 
+  // 접힌 상태로 이동한 뒤 내용 높이가 커지면 파일 선택 버튼이 화면 아래에 남는다.
+  useEffect(() => {
+    if (!open || window.location.hash !== "#daily-upload") return;
+    const frame = requestAnimationFrame(() => document.getElementById("daily-upload")?.scrollIntoView({block:"start"}));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -54,10 +61,10 @@ export default function DailyReportForm() {
         <label>
           자료 종류
           <select name="source" required>
-            <option value="wing_products">Wing 상품별 판매 엑셀 (전체 판매방식)</option>
-            <option value="wing_seller">Wing 상품별 판매 엑셀 (판매자배송만)</option>
-            <option value="wing_growth">Wing 상품별 판매 엑셀 (로켓그로스만)</option>
-            <option value="ads_growth">광고센터 매출성장 집행 광고비 CSV</option>
+            <option value="wing_products">Wing 상품별 엑셀 · 전체</option>
+            <option value="wing_seller">Wing 엑셀 · 판매자배송만</option>
+            <option value="wing_growth">Wing 엑셀 · 로켓그로스만</option>
+            <option value="ads_growth">광고센터 · 매출성장 CSV</option>
           </select>
         </label>
         <label>

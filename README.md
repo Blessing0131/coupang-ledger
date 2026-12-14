@@ -7,6 +7,10 @@
 쿠팡 Open API → 사용자 PC 수집기(로컬 SQLite) → Supabase → 장부 웹앱 → 휴대폰·PC
 ```
 
+## 운영 장부 업데이트
+
+기존 장부는 백업 후 [배송별 반품 수량 SQL](supabase/claim_shipments.sql)을 먼저 적용한다. [월 마감·기간 복구·검증 기록](docs/OPERATIONS.md)에 설치 순서, 복구 절차와 검증 범위를 정리했다. 월 마감은 수집 상태 화면에서 연다.
+
 ## 처음 쓰는 분
 
 - **설치와 사용은 설명서를 따라 하세요.** 1편 설치·사용, 2편 서버 설정(GitHub·Supabase·Cloudflare), 3편 수정·문제 해결.

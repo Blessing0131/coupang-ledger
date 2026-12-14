@@ -52,3 +52,11 @@ test("매입이 하나도 없으면 주간 환율은 묻지 않는다", () => {
   assert.equal(keys({ dailyReports: [...everyDay("wing_products"), ...everyDay("ads_growth")],
     stock: { unfinalizedPurchases: 0, purchases: 0, rateCoversToday: false } }).includes("weekly-rate"), false);
 });
+
+import { todayNeeds } from "../lib/attention.ts";
+test("오늘 입력 · 0원과 미등록, 잠정 구분",()=>{
+  const day = {revenue:0,advertising:0,tentative:false,waiting:[],needsNewFullReport:false};
+  assert.deepEqual(todayNeeds(day),[]);
+  assert.deepEqual(todayNeeds({...day,tentative:true,advertising:null}),["Wing 판매","광고비"]);
+  assert.deepEqual(todayNeeds({...day,revenue:null}),["Wing 판매"]);
+});

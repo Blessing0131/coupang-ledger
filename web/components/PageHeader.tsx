@@ -12,14 +12,17 @@ type Props = {
 /** 화면 제목, 달 바꾸기, 마지막 업데이트 시각 */
 export default function PageHeader({ snapshot, title, month, basePath = "/" }: Props) {
   const now = new Date();
-  const state = freshness(snapshot.lastSync, now);
+  const run = snapshot.runs[0];
+  const issue = run?.upload==="failed" ? "업로드 실패" : run?.upload==="pending" ? "업로드 확인 중"
+    : run?.status==="partial" ? "일부 수집 실패" : ["failed","interrupted"].includes(run?.status) ? "수집 실패" : null;
+  const state = issue ? "old" : freshness(snapshot.lastSync, now);
   return (
     <header className="page-header">
       <div className="header-row">
         <h1>{title}</h1>
         <p className={`sync sync-${state}`}>
           <span className="dot" aria-hidden />
-          {snapshot.lastSync ? `${ago(snapshot.lastSync, now)} 업데이트` : "아직 수집 전"}
+          {issue ? <Link href="/status">{issue}</Link> : snapshot.lastSync ? `${ago(snapshot.lastSync, now)} 전체 성공` : "전체 성공 기록 없음"}
         </p>
       </div>
       {snapshot.mode === "mock" && (

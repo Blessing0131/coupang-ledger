@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS claims (
     vendor_item_id   TEXT NOT NULL,
     claim_type       TEXT NOT NULL,             -- CANCEL | RETURN
     claim_status     TEXT NOT NULL,
+    shipment_quantities text,                  -- 배송번호별 취소 수량 JSON, 미확인 시 NULL
     quantity         INTEGER NOT NULL,
     created_at       TEXT NOT NULL,
     source           TEXT NOT NULL,
@@ -130,7 +131,7 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     mode             TEXT NOT NULL,             -- mock | live
     started_at       TEXT NOT NULL,
     finished_at      TEXT,
-    status           TEXT NOT NULL,             -- running | success | failed | interrupted
+    status           TEXT NOT NULL,             -- running | success | partial | failed | interrupted
     window_from      TEXT NOT NULL,
     window_to        TEXT NOT NULL,
     counts_json      TEXT,

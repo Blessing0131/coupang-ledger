@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -73,32 +74,55 @@ def sync_with_supabase(config: Config, store: Store, result: RunResult, mode: st
                        notifier: Notifier) -> str | None:
     """수집 결과를 올리고 화면에서 입력한 원가·비용을 내려받는다. 실패하면 오류 문장을 돌려준다."""
     sync = supabase(config)
+
+    def mark_upload(status):
+        result.upload = status
+        result.counts["upload"] = status
+        with store.conn:
+            store.conn.execute("UPDATE sync_runs SET counts_json=? WHERE run_id=?",
+                               (json.dumps(result.counts), result.run_id))
+
+    mark_upload("pending")
     try:
+        sync.push_runs(store)
         if store.get_state("supabase_pushed") is None:
             sync.push_local_costs(store)   # 명령어로 넣어 둔 원가를 먼저 올려 잃지 않게 한다
-        if result.status == "success":
+        if result.status in ("success", "partial"):
             counts = sync.push(store, result.started_at)
             counts["option_fee_rates"] = sync.push_fee_rates(store)
-            store.set_state("supabase_pushed", result.started_at, now_kst().isoformat())
             print(f"Supabase 올리기: {counts}")
-        else:
-            sync.push_runs(store)
+
         expires = (config.key_issued_at + timedelta(days=KEY_LIFETIME_DAYS)).isoformat() \
             if config.key_issued_at else ""
         sync.push_state({"mode": mode, "key_expires_on": expires}, now_kst().isoformat())
+        mark_upload("success")
+        sync.push_runs(store)
+        if result.status in ("success", "partial"):
+            store.set_state("supabase_pushed", result.started_at, now_kst().isoformat())
+        store.set_state("last_supabase_error", "", now_kst().isoformat())
+    except SupabaseError as exc:
+        mark_upload("failed")
+        store.set_state("last_supabase_error", "업로드 실패", now_kst().isoformat())
+        try:
+            sync.push_runs(store)
+        except SupabaseError:
+            pass  # 연결이 돌아오면 실행 이력을 다시 보낸다.
+        notifier.send("장부 업로드 실패", "다음 수집 때 다시 올립니다.")
+        return str(exc)
+    try:
         pulled = sync.pull_costs_and_expenses(store)
         sync.pull_inventory_sale_costs(store)
         print(f"Supabase 내려받기: 원가 {pulled['product_costs']}줄, 비용 {pulled['expenses']}줄")
-        store.set_state("last_supabase_error", "", now_kst().isoformat())
+        store.set_state("last_pull_error", "", now_kst().isoformat())
         return None
     except SupabaseError as exc:
-        store.set_state("last_supabase_error", str(exc)[:300], now_kst().isoformat())
-        notifier.send("Supabase 동기화 실패", f"로컬 장부는 정상입니다. 다음 수집 때 다시 올립니다. ({exc})")
+        store.set_state("last_pull_error", "원가·비용 내려받기 실패", now_kst().isoformat())
+        notifier.send("장부 내려받기 실패", "원가·비용을 다음 수집 때 다시 받습니다.")
         return str(exc)
 
 
 def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str | None = None,
-                   today: date | None = None) -> RunResult:
+                   today: date | None = None, period: tuple[date, date] | None = None) -> RunResult:
     """수집 한 번. 클라이언트를 만들 수 없으면(키 없음 등) CoupangError 를 그대로 올린다."""
     today = today or today_kst()
     if client is None:
@@ -106,10 +130,10 @@ def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str
     store = Store(config.db_path)
     try:
         ip_lookup = current_public_ip if mode == "live" else None
-        result = run_sync(config, client, store, notifier, today=today, mode=mode, ip_lookup=ip_lookup)
+        result = run_sync(config, client, store, notifier, today=today, mode=mode, ip_lookup=ip_lookup, period=period)
         if config.supabase_configured:
             sync_with_supabase(config, store, result, mode, notifier)
-        if mode == "live" and config.has_namhae_keys and config.namhae_order_numbers:
+        if not period and mode == "live" and config.has_namhae_keys and config.namhae_order_numbers:
             _, message = collect_namhae(config, store)
             print(message)
         try:

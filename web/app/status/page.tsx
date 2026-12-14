@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 const STATUS_TEXT: Record<string, string> = {
   success: "성공",
+  partial: "일부 실패",
   failed: "실패",
   interrupted: "중간에 멈춤",
   running: "진행 중",
@@ -18,6 +19,9 @@ export default async function StatusPage() {
   const snapshot = await getSnapshot();
   if (!snapshot) return <NoData />;
 
+  const labels: Record<string,string> = {orders:"판매자배송 주문",rocket_growth_orders:"로켓그로스 주문",
+    claims:"반품",cancels:"즉시취소",sales:"매출 인식",payouts:"지급 (인식월)"};
+  const sections = snapshot.runs.find(r=>r.sections)?.sections;
   const keyDays = snapshot.keyExpiresOn ? daysUntil(snapshot.keyExpiresOn, snapshot.today) : null;
 
   return (
@@ -51,12 +55,32 @@ export default async function StatusPage() {
       </section>
 
       <section className="panel">
+        <h2>항목별 조회 기간</h2>
+        <p className="panel-note">목록 끝까지 조회한 기간입니다. 빈 응답도 포함하며 거래 누락 여부는 Wing에서 대조해 주세요.</p>
+        {Object.entries(labels).map(([key,label])=>{
+          const item=sections?.[key];
+          return <div className="coverage" key={key}>
+            <strong>{label} · {item?STATUS_TEXT[item.status]:"기록 없음"}</strong>
+            {item && <>
+              <p>마지막 성공 {item.lastSuccess?kstDateTime(item.lastSuccess):"없음"}</p>
+              {item.coverage?.map(([a,b])=><p key={a}>조회 {a} ~ {b}</p>)}
+              {item.failed.map(([a,b])=><p className="warn" key={a}>재수집 필요 {a} ~ {b}</p>)}
+            </>}
+          </div>;
+        })}
+        <p className="panel-note">PC 상태 창에서 ‘기간 지정 다시 가져오기’를 누르세요. 매출은 어제까지, 지급은 월 단위입니다. 조회가 거부되는 기간은 Wing 파일과 월 마감 거래 대조로 보완하세요.</p>
+        <Link className="inline-link" href="/lab/closing">월 마감 대조 열기</Link>
+      </section>
+      <section className="panel">
         <h2>최근 수집</h2>
         <ul className="runs">
           {snapshot.runs.map((run) => (
             <li key={run.startedAt + run.status} className={`run run-${run.status}`}>
               <span className="run-time">{kstDateTime(run.startedAt)}</span>
               <span className="run-status">{STATUS_TEXT[run.status] ?? run.status}</span>
+              {(run.upload || run.replay) && <span className="run-error">
+                {run.replay && "기간 재수집 · "}{run.upload==="failed"?"웹 업로드 실패":run.upload==="success"?"웹 업로드 성공":run.upload==="pending"?"웹 업로드 확인 중":"전송 기록 없음"}
+              </span>}
               {run.error && <span className="run-error">{run.error}</span>}
             </li>
           ))}

@@ -9,6 +9,7 @@
 import type { DailyOrderPreviews, OrderChannel, ReportSaleItem } from "./daily-reports";
 
 export type RawOrder = {
+  shipment_box_id?: string;
   order_id: string;
   vendor_item_id: string;
   product_name?: string;
@@ -18,6 +19,9 @@ export type RawOrder = {
   order_amount: number;
 };
 export type RawClaim = {
+  shipment_quantities?: string | null;
+  source?: string;
+  created_at?: string;
   receipt_id: string;
   order_id: string;
   vendor_item_id: string;
@@ -26,6 +30,12 @@ export type RawClaim = {
 };
 export type RawSale = {
   sale_key?: string;
+  sale_type?: string;
+  order_id?: string;
+  source?: string;
+  sale_date?: string | null;
+  sale_amount?: number;
+  service_fee?: number;
   vendor_item_id: string;
   product_name: string;
   recognition_date: string;
@@ -41,14 +51,15 @@ export type RawPayout = {
 };
 export type RawCost = { vendor_item_id: string; unit_cost: number; effective_from: string };
 export type RawSaleCost = { sale_key: string; quantity: number; cost_amount: number };
-export type RawExpense = { expense_date: string; amount: number };
+export type RawExpense = { category?: string; expense_date: string; amount: number };
 export type RawRun = {
   started_at: string;
   finished_at: string | null;
   status: string;
   mode: string;
   error: string | null;
-  counts_json?: { rocket_growth_orders?: number; rocket_growth_failed?: number } | null;
+  counts_json?: { sections?: import("./data").SyncRun["sections"]; replay?: boolean;
+    upload?: import("./data").SyncRun["upload"]; rocket_growth_orders?: number; rocket_growth_failed?: number } | null;
 };
 export type RawLedger = {
   orders: RawOrder[];
@@ -132,38 +143,96 @@ export function dailyOrderPreviews(orders: RawOrder[], mode: LedgerMeta["mode"] 
   )]));
 }
 
-export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
-  const months = monthsBack(meta.today);
-  const costOn = costIndex(raw.product_costs);
-  const saleCosts = new Map((raw.inventory_sale_costs ?? []).map((row) => [row.sale_key, row]));
-
-  const orders = raw.orders.map((o) => ({ ...o, day: kstDate(o.ordered_at), qty: Number(o.quantity), amt: Number(o.order_amount) }));
-  const orderByKey = new Map<string, (typeof orders)[number][]>();
-  for (const o of orders) {
-    const key = `${o.order_id}|${o.vendor_item_id}`;
-    orderByKey.set(key, [...(orderByKey.get(key) ?? []), o]);
+/** 완료 수량을 주문·옵션·출처별로 한 번만 배분한다. 배송별 가격이 다르면 잠정이다. */
+export function netOrders(raw: Pick<RawLedger,"orders"|"claims">) {
+  const key = (r: RawOrder | RawClaim) => [r.source ?? "api", r.order_id, r.vendor_item_id].join("|");
+  type ClaimGroup = { left: number; boxes: Map<string, number>; receipts: Set<string> };
+  const claims = new Map<string, ClaimGroup>();
+  for (const c of raw.claims) {
+    if (!COMPLETED_CLAIMS.has(c.claim_status)) continue;
+    const group = claims.get(key(c)) ?? { left: 0, boxes:new Map<string,number>(), receipts: new Set<string>() };
+    const boxes:Record<string,number> = c.shipment_quantities ? JSON.parse(c.shipment_quantities) : {"":c.quantity};
+    for (const [box,count] of Object.entries(boxes)) {
+      if (box) group.boxes.set(box,(group.boxes.get(box) ?? 0)+Math.max(0,count));
+      else group.left += Math.max(0,count);
+    }
+    group.receipts.add(c.receipt_id);
+    claims.set(key(c), group);
   }
-  const claims = raw.claims.filter((c) => COMPLETED_CLAIMS.has(c.claim_status));
-  const sales = raw.sales.map((s) => {
+  const groups = new Map<string, { order: RawOrder; day: string; qty: number; amt: number; exact: number; allocated: number; prices: Set<number> }>();
+  for (const o of raw.orders) {
+    const day = kstDate(o.ordered_at);
+    const id = key(o) + "|" + day;
+    const group = groups.get(id) ?? { order:o, day, qty:0, amt:0, exact:0, allocated:0, prices:new Set<number>() };
+    group.amt += Number(o.order_amount);
+    group.qty += Number(o.quantity);
+    const boxes = claims.get(key(o))?.boxes;
+    const count = boxes?.get(o.shipment_box_id ?? "") ?? 0;
+    if (o.quantity>0) {
+      const take = Math.min(count,o.quantity);
+      if (take) boxes!.set(o.shipment_box_id!,count-take);
+      group.allocated += take;
+      group.exact += Math.round(o.order_amount*take/o.quantity);
+      if (take<o.quantity) group.prices.add(o.order_amount/o.quantity);
+    }
+    groups.set(id, group);
+  }
+  const orders = [...groups.values()].sort((a,b)=>a.day.localeCompare(b.day)).map(({order,day,qty,amt,prices,exact,allocated})=>{
+    const claim = claims.get(key(order));
+    const remaining = Math.max(0,qty-allocated);
+    const unknown = Math.min(claim?.left ?? 0, remaining);
+    if (claim) claim.left -= unknown;
+    const take = allocated+unknown;
+    const deduction = exact+(unknown ? Math.round((amt-exact)*unknown/remaining) : 0);
+    return {...order, day, qty, amt, deduction, take, net:amt-deduction,
+      receipts:take ? [...claim!.receipts] : [], estimate:unknown>0 && unknown<remaining && prices.size>1};
+  });
+  for (const c of claims.values()) for (const count of c.boxes.values()) c.left += count;
+  return {orders, unmatched:[...claims].filter(([,c])=>c.left>0)};
+}
+
+export function costedSales(raw: RawLedger) {
+  const costOn = costIndex(raw.product_costs);
+  const tracked = new Map((raw.inventory_sale_costs ?? []).map((r) => [r.sale_key, r]));
+  const originals = new Map<string, {qty:number; cost:number|null}[]>();
+  const returned = new Map<string,number>();
+  return [...raw.sales].sort((a,b)=>a.recognition_date.localeCompare(b.recognition_date)
+    || Number(a.quantity<0)-Number(b.quantity<0)
+    || (a.sale_key===b.sale_key ? 0 : (a.sale_key ?? "") < (b.sale_key ?? "") ? -1 : 1)).map((s) => {
     const day = kstDate(s.recognition_date);
     const qty = Number(s.quantity);
-    const tracked = s.sale_key ? saleCosts.get(s.sale_key) : undefined;
-    if (tracked && qty !== 0 && Number(tracked.quantity) === qty) {
-      const cost = Number(tracked.cost_amount);
-      return { ...s, day, qty, cost, unitCost: Math.round(cost / qty) };
+    const key = [s.source, s.order_id, s.vendor_item_id].join("|");
+    const link = s.sale_key ? tracked.get(s.sale_key) : undefined;
+    const linked = link && qty !== 0 && Number(link.quantity) === qty;
+    let unitCost = costOn(s.vendor_item_id, day);
+    let cost = linked ? Number(link.cost_amount) : unitCost === null ? null : unitCost * qty;
+    if (linked) unitCost = Math.round(Number(link.cost_amount)/qty);
+    if (qty < 0 || s.sale_type === "REFUND") {
+      const before = returned.get(key) ?? 0;
+      const after = before - qty;
+      returned.set(key, after);
+      if (!linked) {
+        const candidates = originals.get(key) ?? [];
+        const sale = candidates[0];
+        if (!s.order_id || qty >= 0 || candidates.length !== 1 || sale.cost === null || after > sale.qty) {
+          cost = unitCost = null;
+        } else {
+          cost = Math.round(sale.cost * before / sale.qty) - Math.round(sale.cost * after / sale.qty);
+          unitCost = Math.round(sale.cost / sale.qty);
+        }
+      }
+    } else if (qty > 0) {
+      originals.set(key, [...(originals.get(key) ?? []), {qty,cost}]);
     }
-    const unitCost = costOn(s.vendor_item_id, day);
-    return { ...s, day, qty, unitCost, cost: unitCost === null ? null : unitCost * qty };
+    return {...s,day,qty,cost,unitCost};
   });
+}
 
-  // 취소·반품 금액을 그 주문의 주문일에 붙인다
-  const claimed = claims.flatMap((c) =>
-    (orderByKey.get(`${c.order_id}|${c.vendor_item_id}`) ?? []).map((o) => ({
-      receipt: c.receipt_id,
-      day: o.day,
-      amount: o.qty ? (o.amt * Number(c.quantity)) / o.qty : 0,
-    })),
-  );
+export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
+  const months = monthsBack(meta.today);
+  const {orders} = netOrders(raw);
+  const sales = costedSales(raw);
+  const claimed = orders.filter(o=>o.take).map(o=>({day:o.day,amount:o.deduction,receipts:o.receipts}));
 
   const summaries: Record<string, unknown> = {};
   const products: Record<string, unknown> = {};
@@ -202,7 +271,7 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
       orderGross,
       orderClaimed,
       orderCount: new Set(mOrders.map((o) => o.order_id)).size,
-      claimCount: new Set(mClaims.map((c) => c.receipt)).size,
+      claimCount: new Set(mClaims.flatMap((c) => c.receipts)).size,
       settlement,
       profit,
       expenses,
@@ -282,14 +351,17 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
   }
   const payouts = [...payoutGroups.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
 
-  const runs = [...raw.sync_runs]
+  const history = raw.sync_runs.filter(r=>r.mode===meta.mode);
+  const runs = [...history]
     .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
     .slice(0, 10)
-    .map((r) => ({ startedAt: r.started_at, finishedAt: r.finished_at, status: r.status, mode: r.mode, error: r.error,
+    .map((r) => ({ startedAt: r.started_at, finishedAt: r.finished_at, status: r.counts_json?.rocket_growth_failed && r.status==="success" ? "partial" : r.status,
+      upload:r.counts_json?.upload, replay:r.counts_json?.replay, sections:r.counts_json?.sections, mode: r.mode, error: r.error,
       rocketGrowth: r.counts_json?.rocket_growth_failed ? "failed" as const
         : typeof r.counts_json?.rocket_growth_orders === "number" ? "success" as const : undefined }));
-  const lastSuccess = raw.sync_runs
-    .filter((r) => r.status === "success" && r.finished_at)
+  const lastSuccess = history
+    .filter((r) => r.status === "success" && r.finished_at && !r.counts_json?.replay &&
+      !r.counts_json?.rocket_growth_failed && (!r.counts_json?.upload || r.counts_json.upload==="success"))
     .sort((a, b) => Date.parse(b.finished_at!) - Date.parse(a.finished_at!))[0];
 
   const warnings: string[] = [];
@@ -299,6 +371,8 @@ export function buildSnapshot(raw: RawLedger, meta: LedgerMeta) {
     else if (left <= KEY_WARN_DAYS)
       warnings.push(`쿠팡 API 키가 ${left}일 뒤(${meta.keyExpiresOn}) 만료됩니다. WING에서 재발급하세요.`);
   }
+  if (runs[0]?.upload==="failed") warnings.push("웹 업로드 실패 · 이전 자료가 보일 수 있어요.");
+  if (runs[0]?.status==="partial") warnings.push("일부 수집 실패 · 수집 상태를 확인하세요.");
   if (runs[0] && (runs[0].status === "failed" || runs[0].status === "interrupted")) {
     warnings.push(`최근 수집이 실패했습니다: ${runs[0].error ?? runs[0].status}`);
   }
