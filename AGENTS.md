@@ -15,6 +15,7 @@
 - 광고비를 두 번 빼지 않는다. 매출 기준 장부와 정산 기준 화면을 섞지 않는다.
 - 판매비용: 수수료율은 쿠팡 매출내역 API(`serviceFeeRatio`)에서 자동, 로켓그로스 물류비·택배비·포장비는 사용자 입력(`/costs`, `web/lib/selling-costs.ts`). 쿠팡 값이 있어도 사용자 입력이 우선한다.
 - 사용자가 직접 넣어야 하는 자료를 새로 만들면 `web/lib/attention.ts`에 빠졌을 때의 알림을 함께 추가한다(일별 첫 화면 '확인할 일 N가지'). 알림의 링크는 고칠 칸으로 바로 가게(`/costs#option-옵션ID`, `/purchases#fx-daily` 처럼 `#이름`) 하고, 그 화면에 `components/HashTarget.tsx`를 넣어 접힌 칸이 펼쳐지게 한다.
+- 장부 화면은 Cloudflare Workers **무료 요금제**에서 돈다. 요청 한 번에 바깥 호출(Supabase 조회·로그인 확인 포함)이 **50번**을 넘으면 화면 전체가 "This page couldn't load"(500)로 깨진다. 화면 하나(페이지 요청 하나)에서 Supabase를 30번 넘게 읽지 않는다. 더 필요하면 `app/api/attention`처럼 따로 읽는 경로로 나눈다. 개발자 검토 모드에서 조회 수를 세어 본다.
 - 쿠팡 정산·지급은 메인과 하단 메뉴에 보여 주지 않는다(사용자가 헷갈린다고 함). 수집은 계속하고 화면은 숨은 '개발 중' 메뉴(`web/app/lab/`)에만 둔다.
 - 사용자 요구가 바뀌면 `docs/REQUIREMENTS.md`를 먼저 고친다.
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { todayNeeds } from "@/lib/attention";
-import AttentionPanel from "@/components/AttentionPanel";
+import { AttentionLink, AttentionLive } from "@/components/AttentionLive";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
@@ -10,9 +10,7 @@ import { loadDailyReports } from "@/lib/supabase/daily";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
 import { displayName, groupByProduct, marginPeriod, salesMargin, vatAmount, vatView, type MarginSort } from "@/lib/margin";
-import type { AttentionItem } from "@/lib/attention";
 import { EMPTY_MARGIN_DATA, marginContext, type MarginData } from "@/lib/margin-context";
-import { loadAttention } from "@/lib/supabase/attention";
 import { loadMarginData } from "@/lib/supabase/margin";
 import { signedInClient } from "@/lib/supabase/server";
 import DailyReportForm from "./DailyReportForm";
@@ -36,16 +34,16 @@ export default async function DailyPage({ searchParams }: Props) {
   // 마진 계산 자료(판매비용·수수료율·원가)는 화면마다 한 번만 읽는다. 표가 없으면 모든 줄이 '마진 계산 대기'.
   // 마진 자료를 못 읽어도(표 없음 말고 다른 문제) 일별 장부는 열리게 하고, 모든 줄을 대기로 보여 준다.
   let marginLoadFailed = false;
-  const [reports, attention, marginData] = connected ? await Promise.all([
+  // '확인할 일' 알림은 Cloudflare 무료 요금제의 요청당 조회 한도(50번) 때문에 화면이 열린 뒤 따로 읽는다(AttentionLive).
+  const [reports, marginData] = connected ? await Promise.all([
     loadDailyReports(month, snapshot.today),
-    isCurrent ? loadAttention() : Promise.resolve([] as AttentionItem[]),
     signedInClient().then((db) => loadMarginData(db, month + "-01")).catch((error) => {
       unstable_rethrow(error); // 로그인 이동 등 Next 내부 신호는 그대로 넘긴다
       console.error("마진 계산 자료를 읽지 못함", error);
       marginLoadFailed = true;
       return EMPTY_MARGIN_DATA;
     }),
-  ]) : [null, [] as AttentionItem[], EMPTY_MARGIN_DATA as MarginData] as const;
+  ]) : [null, EMPTY_MARGIN_DATA as MarginData] as const;
   const ctx = marginContext(marginData, vat);
   const days = reports === null
     ? snapshot.dailyMargins?.[month] ?? salesMonthDays(month, [])
@@ -128,9 +126,9 @@ export default async function DailyPage({ searchParams }: Props) {
         {lastRun && (["partial", "failed", "interrupted"].includes(lastRun.status) || lastRun.upload === "failed") &&
           <Link className="today-action" href="/status">{lastRun.upload === "failed" ? "장부 서버 올리기 실패" :
             lastRun.status === "partial" ? "일부 수집 실패" : "수집 실패"} · 이전 자료가 섞여 있을 수 있어요 <span>확인 ›</span></Link>}
-        {attention.length > 0 && <a className="today-action" href="#attention-title">확인할 일 {attention.length}가지 <span>목록 보기 ›</span></a>}
+        {connected && isCurrent && <AttentionLink className="today-action" />}
       </section>}
-      {isCurrent && <AttentionPanel items={attention} />}
+      {connected && isCurrent && <AttentionLive />}
       {selectedDay && <>
         <section className="panel calendar-ledger-panel" aria-label="판매와 광고비">
           <nav className="vat-toggle" aria-label="부가세 기준">
