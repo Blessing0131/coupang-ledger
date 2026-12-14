@@ -84,6 +84,8 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
         level, title = "yellow", "휴대폰 장부에 올리지 못했어요"
         detail = "이 PC에는 저장됐어요. 인터넷을 확인해 주세요. 다음 수집 때 다시 올려요."
 
+    if store.get_state("last_pull_error") and level == "green":
+        level, title, detail = "yellow", "원가·비용 내려받기 실패", "다음 수집 때 다시 받아요."
     problems = store.get_state("section_problems")
     if problems and level == "green":
         level, title = "yellow", "일부 정보를 가져오지 못하고 있어요"

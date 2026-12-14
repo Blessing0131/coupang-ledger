@@ -152,7 +152,7 @@ class RunTest(unittest.TestCase):
         store = fresh_store()
         result = run_sync(config(), NoGrowthAccess(anchor=TODAY), store, MemoryNotifier(),
                           today=TODAY, mode="mock")
-        self.assertEqual(result.status, "success", "로켓그로스 권한이 없어도 판매자배송은 저장돼야 한다")
+        self.assertEqual(result.status, "partial", "로켓그로스 권한이 없어도 판매자배송은 저장돼야 한다")
         self.assertGreater(store.conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0], 0)
         self.assertIn("로켓그로스 주문(권한 없음)", store.get_state("section_problems"))
 

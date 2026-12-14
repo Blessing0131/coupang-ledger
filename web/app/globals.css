@@ -1234,3 +1234,47 @@ a.calendar-compact-cell:active { background: var(--blue-wash); }
 .ledger-calendar thead th:first-child { width: 128px; }
 .ledger-calendar thead th:last-child { width: 108px; }
 .ledger-month-summary small { display: block; margin-inline-start: 0; }
+
+/* ---------- 월 마감 대조(/lab/closing)·오늘 요약·수집 상태 ---------- */
+.closing .panel { overflow-wrap: anywhere; }
+.closing details { border-top: 1px solid var(--rule); padding-block: 8px; }
+.closing details details { padding-left: 8px; }
+.closing summary { cursor: pointer; color: var(--blue); padding-block: 6px; font-weight: 650; }
+.closing p { font-size: 14px; margin: 6px 0; }
+.closing textarea, .closing select { width: 100%; min-width: 0; padding: 8px; margin-block: 6px; }
+.coverage { padding-block: 10px; border-block-end: 1px solid var(--rule); font-size: 14px; }
+.run-partial .run-status { color: var(--amber); }
+
+.bottom-nav { z-index: 5; background: var(--card); }
+.today-card { border-top: 4px solid var(--blue); }
+.today-card dl > div, .today-action {
+  display: flex; justify-content: space-between; align-items: baseline;
+  flex-wrap: wrap; gap: 2px 8px; padding: 7px 0;
+}
+.today-card dt { font-size: 14px; color: var(--ink-soft); }
+.today-card dd { margin-left: auto; font-weight: 750; font-size: 17px; }
+.today-card dl > div:first-child dd { color: var(--blue); font-size: 22px; }
+.today-action {
+  color: var(--amber); border-top: 1px solid var(--rule); font-size: 14px;
+  font-weight: 650; text-decoration: none; min-height: 44px; align-items: center;
+}
+.today-action span { color: var(--blue); margin-left: auto; }
+.daily-ledger-page .calendar-ledger-panel h2 { margin-bottom: 10px; }
+.closing > *, .closing form { min-width: 0; }
+@media (max-width: 640px) {
+  .sales-calendar { table-layout: auto; }
+  .sales-calendar :is(thead th:last-child, .calendar-week-total) { position: static; }
+  .sales-calendar .calendar-dates a { padding: 8px; }
+  .sales-month-summary small { display: block; margin: 0; }
+  .sales-month-summary dd, .sales-day-metrics dd { overflow-wrap: anywhere; }
+  .page-header h1 { font-size: 19px; }
+  .header-row { flex-wrap: wrap; gap: 6px; }
+  .month { padding-inline: 12px; }
+}
+@media (max-width: 390px) {
+  .sales-month-summary { grid-template-columns: 1fr; }
+  .sales-month-summary > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; border-right: 0; }
+  .sales-month-summary dd { text-align: right; margin-left: auto; }
+}
+#daily-upload { scroll-margin-block: 12px 90px; }
+#daily-upload :is(select, input) { min-width: 0; max-width: 100%; }

@@ -128,7 +128,7 @@ def purge_mock(store: Store, sync: SupabaseSync | None = None) -> dict:
         store.conn.execute(f"DELETE FROM product_costs WHERE vendor_item_id IN ({marks})", MOCK_ITEM_IDS)
         counts["fx_daily"] = store.conn.execute("DELETE FROM fx_daily WHERE provider='mock'").rowcount
         store.conn.execute("DELETE FROM sync_runs WHERE mode='mock'")
-        store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error')")
+        store.conn.execute("DELETE FROM app_state WHERE key IN ('supabase_pushed','last_supabase_error','last_pull_error','coverage:mock','section_problems')")
     if sync is not None:
         ids = "(" + ",".join(MOCK_ITEM_IDS) + ")"
         for table in ("orders", "claims", "sales", "payouts"):

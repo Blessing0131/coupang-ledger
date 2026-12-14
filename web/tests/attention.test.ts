@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attentionItems, type AttentionInput } from "../lib/attention.ts";
+import { attentionItems, todayNeeds, type AttentionInput } from "../lib/attention.ts";
 
 const base: AttentionInput = {
   today: "2026-12-13",
@@ -127,4 +127,11 @@ test("이번 달 판매가 있는데 고정지출(비용 입력·매달 나가�
   const setup = fixed({ expenses: 0, recurring: null }).map((i) => i.key);
   assert.ok(setup.includes("setup-recurring") && setup.includes("fixed-costs"));
   assert.equal(fixed({ expenses: 3, recurring: null }).some((i) => i.key === "setup-recurring"), true);
+});
+
+test("오늘 입력 · 0원과 미등록, 잠정 구분", () => {
+  const day = { revenue: 0, advertising: 0, tentative: false, waiting: [], needsNewFullReport: false };
+  assert.deepEqual(todayNeeds(day), []);
+  assert.deepEqual(todayNeeds({ ...day, tentative: true, advertising: null }), ["Wing 판매", "광고비"]);
+  assert.deepEqual(todayNeeds({ ...day, revenue: null }), ["Wing 판매"]);
 });

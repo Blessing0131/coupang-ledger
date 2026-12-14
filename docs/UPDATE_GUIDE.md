@@ -8,7 +8,7 @@
 
 | 순서 | 누가 | 할 일 | 걸리는 시간 |
 | --- | --- | --- | --- |
-| 1 | 개발자 | GitHub에서 PR #1 → #8 → 마무리 PR 순서로 합치기 | 10분 |
+| 1 | 개발자 | GitHub에서 통합 PR(`integrate-codex` → `main`) 하나 합치기 | 5분 |
 | 2 | 사용자 | 내 포크에서 **Sync fork** (장부 화면이 자동으로 새로 올라감) | 1분 + 기다리기 5분 |
 | 3 | 사용자 | Supabase SQL Editor에서 SQL 파일 9개를 순서대로 실행 | 10분 |
 | 4 | 사용자 | 새 `CoupangLedger.exe`로 바꾸기 | 5분 |
@@ -17,26 +17,15 @@
 
 ---
 
-## 1. PR 합치는 순서 (개발자)
+## 1. PR 합치기 (개발자)
 
-기준 저장소는 `Blessing0131/coupang-ledger`. PR은 앞 PR 위에 쌓여 있으므로 **번호 순서대로** 합친다.
+기준 저장소는 `Blessing0131/coupang-ledger`.
 
-| 순서 | PR | 브랜치 | 내용 |
-| --- | --- | --- | --- |
-| 1 | #1 | `stage0-integrate` → `main` | 0단계: 포크 최신본 통합, 정산 화면 숨김, 판매비용, 입력 필요 알림 |
-| 2 | #2 | `stage1-4-cost-basis` | 1·4단계: 매입 평균 원가, 오늘 환율 원가, 일별 환율, 등급, 붙여넣기 일괄 입력 |
-| 3 | #3 | `formats-rg-settlement` | 실제 파일 형식: Wing 판매분석·광고센터 상세 보고서·로켓그로스 정산 리포트 |
-| 4 | #4 | `dev-review-mode` | 개발자 검토 모드(`npm run demo`) |
-| 5 | #5 | `stage2-daily-margin` | 2단계: 날짜를 누르면 상품별 수량·마진 |
-| 6 | #6 | `stage3-monthly` | 3단계: 월 손익·매달 나가는 돈·상품별 손익·엑셀·하단 메뉴 |
-| 7 | #7 | `stage7-notify` | 7단계: 아침 요약 알림, 장부 서버 점검(supabase-check) |
-| 8 | #8 | `stage5-ads` | 5단계: 상품별 광고비·광고 수익률·손익분기 광고 수익률 |
-| 9 | 마무리 PR | `polish-a`·`polish-b` (`stage5-ads` 위) | 화면 용어 통일, 알림 정리, 휴대폰 폭 다듬기, 수집기 일시 오류 처리, 이 문서 |
-| 10 | 남해운송 PR | `stage4-namhae-stock` (`final-polish` 위) | 남해운송 주문(또는 엑셀)으로 매입 만들기, 남해운송 상태로 재고 옮기기 제안, 응답 점검 도구. SQL 9번 `namhae_stock.sql` |
-
-- 합치기 방식은 **Create a merge commit**. Squash로 합치면 다음 PR에 같은 변경이 다시 보여 충돌처럼 보인다.
-- 하나를 합친 뒤 다음 PR의 base가 `main`으로 바뀌었는지 본다(합친 브랜치를 지우면 GitHub가 자동으로 바꾼다. 안 바뀌면 PR 화면의 Edit에서 base를 `main`으로).
-- 매번 합친 뒤 GitHub Actions(테스트·exe 만들기)가 초록인지 확인한다. 마지막에 Releases에 새 `CoupangLedger.exe`가 올라왔는지 본다.
+- 2026-12-14 확인: PR #1만 `main`에 들어갔다. PR #2~#10은 각각 **앞 PR의 브랜치**로 합쳐져서 `main`에는 들어가지 않았다(쌓인 PR을 합칠 때 base가 `main`으로 바뀌기 전에 합쳐짐).
+- 그래서 단계 1~7·마무리·남해운송 준비(`final-polish`)와 Codex 작업(`codex/ledger-operations-20261214`: 월 마감 대조·기간 재수집·분할 배송·환불 원가·오늘 요약)을 **`integrate-codex` 브랜치 하나로 합쳤다.** 이 PR 하나만 `main`에 합치면 된다.
+- 합치기 방식은 **Create a merge commit**. 합친 뒤 GitHub Actions(테스트·exe 만들기)가 초록인지, Releases에 새 `CoupangLedger.exe`가 올라왔는지 본다.
+- 예전 단계 브랜치(`stage*`, `formats-rg-settlement`, `dev-review-mode`, `final-polish`, `codex/...`)는 합친 뒤 지워도 된다.
+- 앞으로 쌓인 PR을 합칠 때는 **앞 PR을 합친 뒤 그 브랜치를 지워** 다음 PR의 base가 `main`으로 바뀐 것을 확인하고 합친다.
 - 개발자 PC에서 확인: `cd collector && python -m pytest -q tests`, `cd web && npm ci && npm run typecheck && npm test && npm run build`.
 
 ## 2. 장부 화면 바꾸기 (사용자)
@@ -50,7 +39,7 @@
 Supabase → 내 프로젝트 → **SQL Editor** → New query에 파일 내용을 통째로 붙여 넣고 **Run**. 아래 순서대로 하나씩.
 모든 파일은 **여러 번 실행해도 안전**하다(이미 있는 표는 그대로 두고 빠진 것만 더한다). 이미 실행한 파일도 다시 실행하면 된다.
 
-1. [schema.sql](../supabase/schema.sql) — 기본 장부(주문·매출·원가·비용·수집 기록). 이번에 로켓그로스 재고·남해운송 주문 표와 로그인 한 명 제한이 들어 있다
+1. [schema.sql](../supabase/schema.sql) — 기본 장부(주문·매출·원가·비용·수집 기록). 이번에 로켓그로스 재고·남해운송 주문 표와 로그인 한 명 제한이 들어 있다. 반품의 배송번호별 수량 칸(`claims.shipment_quantities`)도 더한다. **새 exe로 바꾸기 전에** 실행한다([claim_shipments.sql](../supabase/claim_shipments.sql)과 같은 내용이라 둘 중 하나만 해도 된다)
 2. [daily_reports.sql](../supabase/daily_reports.sql) — 일별 자료(Wing 판매 파일·광고비). 예전 표에는 저장 시각 칸과 새 자료 종류(판매방식별 Wing 파일·광고 보고서)를 더한다
 3. [inventory.sql](../supabase/inventory.sql) — 매입·환율·재고(매입 등록, 원가 확정, 남해운송 주간 환율, 입고·이동·출고)
 4. [selling_costs.sql](../supabase/selling_costs.sql) — 판매비용(쿠팡 수수료율 자동 수집 표, 옵션별 수수료율·개당 배송·물류비·포장비 입력 표)

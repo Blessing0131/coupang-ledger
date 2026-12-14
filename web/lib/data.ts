@@ -47,16 +47,28 @@ export type Payout = {
   to: string;
 };
 
+export type Section = {
+  lastSuccess?: string;
+  through?: string;
+  coverage?: [string,string][];
+  failed: [string,string][];
+  status: "success" | "failed";
+  attempt: [string,string];
+};
 export type SyncRun = {
+  upload?: "success" | "failed" | "pending";
+  sections?: Record<string,Section>;
+  replay?: boolean;
   startedAt: string;
   finishedAt: string | null;
-  status: "running" | "success" | "failed" | "interrupted";
+  status: "running" | "partial" | "success" | "failed" | "interrupted";
   mode: "mock" | "live";
   error: string | null;
   rocketGrowth?: "failed" | "success";
 };
 
 export type Snapshot = {
+  demoClosing?: Record<string, import("./closing").ClosingInput>;
   generatedAt: string;
   today: string;
   mode: "mock" | "live";

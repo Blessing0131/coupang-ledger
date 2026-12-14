@@ -5,10 +5,19 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from .timeutil import KST, to_kst_iso
+
+
+def _won(value):
+    if isinstance(value, dict):
+        if value.get("currencyCode") != "KRW" or int(value.get("nanos", 0)):
+            raise ValueError("원화 정수 금액이 아닙니다.")
+        return int(value["units"])
+    return int(value or 0)
 
 
 def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
@@ -18,7 +27,7 @@ def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
         quantity = int(item.get("shippingCount", 0))
         amount = item.get("orderPrice")
         if amount is None:
-            amount = int(item.get("salesPrice", 0)) * quantity
+            amount = _won(item.get("salesPrice")) * quantity
         rows.append({
             "order_item_key": f"{sheet['shipmentBoxId']}:{vendor_item_id}",
             "order_id": str(sheet["orderId"]),
@@ -28,7 +37,7 @@ def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
             "ordered_at": to_kst_iso(sheet["orderedAt"]),
             "status": sheet.get("status", ""),
             "quantity": quantity,
-            "order_amount": int(amount) - int(item.get("discountPrice", 0) or 0),
+            "order_amount": _won(amount) - _won(item.get("discountPrice")),
             "source": source,
             "updated_at": updated_at,
         })
@@ -36,22 +45,29 @@ def order_rows(sheet: dict, source: str, updated_at: str) -> list[dict]:
 
 
 def claim_rows(receipt: dict, source: str, updated_at: str) -> list[dict]:
-    rows = []
-    for item in receipt.get("returnItems", []):
+    # 한 접수의 같은 옵션이 여러 배송 묶음에 있어도 기존 접수·옵션 키를 보존한다.
+    groups = {}
+    for item in receipt["returnItems"]:
         vendor_item_id = str(item["vendorItemId"])
-        rows.append({
-            "claim_key": f"{receipt['receiptId']}:{vendor_item_id}",
-            "receipt_id": str(receipt["receiptId"]),
-            "order_id": str(receipt["orderId"]),
-            "vendor_item_id": vendor_item_id,
-            "claim_type": receipt.get("receiptType", ""),
-            "claim_status": receipt.get("receiptStatus", ""),
-            "quantity": int(item.get("cancelCount") or item.get("purchaseCount") or 0),
-            "created_at": to_kst_iso(receipt["createdAt"]),
-            "source": source,
-            "updated_at": updated_at,
-        })
-    return rows
+        count = int(item["cancelCount"])
+        if count < 0:
+            raise ValueError("취소 수량 오류")
+        boxes = groups.setdefault(vendor_item_id, {})
+        box = str(item.get("shipmentBoxId") or "")
+        boxes[box] = boxes.get(box, 0) + count
+    return [{
+        "claim_key": f"{receipt['receiptId']}:{vendor_item_id}",
+        "receipt_id": str(receipt["receiptId"]),
+        "order_id": str(receipt["orderId"]),
+        "vendor_item_id": vendor_item_id,
+        "claim_type": receipt.get("receiptType", ""),
+        "claim_status": receipt.get("receiptStatus", ""),
+        "quantity": sum(boxes.values()),
+        "shipment_quantities": json.dumps(boxes, sort_keys=True) if any(boxes) else None,
+        "created_at": to_kst_iso(receipt["createdAt"]),
+        "source": source,
+        "updated_at": updated_at,
+    } for vendor_item_id, boxes in groups.items()]
 
 
 def _epoch_millis(value) -> int:
@@ -112,10 +128,12 @@ def _signed(value, refund: bool) -> int:
 
 
 def sale_rows(record: dict, source: str, updated_at: str) -> list[dict]:
-    refund = str(record.get("saleType", "SALE")).upper() == "REFUND"
+    # 이 값은 거래 ID가 아닌 대조 묶음이다. 같은 묶음의 각 줄은 Store에서 보존한다.
+    kind = str(record.get("saleType", "SALE")).upper()
+    refund = kind == "REFUND"
     base = {
         "order_id": str(record["orderId"]),
-        "sale_type": record.get("saleType", "SALE"),
+        "sale_type": kind,
         "sale_date": record.get("saleDate"),
         "recognition_date": record["recognitionDate"],
         "settlement_date": record.get("settlementDate"),

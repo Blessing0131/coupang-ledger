@@ -15,11 +15,15 @@ MAX_PAGES = 500   # 무한 반복 방지
 def _check(response) -> list[dict]:
     # 지급 내역처럼 목록을 그대로 돌려주는 API도 있다.
     if isinstance(response, list):
-        return [item for item in response if isinstance(item, dict)]
+        if not all(isinstance(item, dict) for item in response):
+            raise ValueError("지급 목록 형식 오류")
+        return response
     code = response.get("code", 200)
     if str(code) not in ("200", "SUCCESS"):
         raise ValueError(f"쿠팡 응답 이상: code={code} message={response.get('message')}")
-    return response.get("data") or []
+    if not isinstance(response.get("data"), list):
+        raise ValueError("쿠팡 목록 형식 오류")
+    return response["data"]
 
 
 MAX_RANGE_DAYS = 31   # 한 번에 조회할 기간 상한(실제 제한은 첫 연결 때 확인)
@@ -39,12 +43,18 @@ def iter_ordersheets(client, day_from: date, day_to: date) -> Iterator[dict]:
     for start, end in date_chunks(day_from, day_to):
         for status in ORDER_STATUSES:
             token = None
+            seen = set()
             for _ in range(MAX_PAGES):
                 response = client.list_ordersheets(start, end, status, token)
                 yield from _check(response)
                 token = response.get("nextToken")
                 if not token:
                     break
+                if token in seen:
+                    raise PermanentError("다음 쪽 토큰 반복")
+                seen.add(token)
+            else:
+                raise PermanentError("목록 끝을 확인하지 못했습니다.")
 
 
 def iter_return_requests(client, day_from: date, day_to: date,
@@ -52,12 +62,18 @@ def iter_return_requests(client, day_from: date, day_to: date,
     """cancel_type: RETURN(반품, 쿠팡 기본값) 또는 CANCEL(결제완료 단계 즉시취소)."""
     for start, end in date_chunks(day_from, day_to):
         token = None
+        seen = set()
         for _ in range(MAX_PAGES):
             response = client.list_return_requests(start, end, token, cancel_type=cancel_type)
             yield from _check(response)
             token = response.get("nextToken")
             if not token:
                 break
+            if token in seen:
+                raise PermanentError("다음 쪽 토큰 반복")
+            seen.add(token)
+        else:
+            raise PermanentError("목록 끝을 확인하지 못했습니다.")
 
 
 def iter_rocket_growth_orders(client, day_from: date, day_to: date) -> Iterator[dict]:
@@ -82,20 +98,28 @@ def iter_rocket_growth_orders(client, day_from: date, day_to: date) -> Iterator[
             raise PermanentError("로켓그로스 주문 목록의 다음 쪽을 끝까지 확인하지 못했습니다.")
 
 
-def iter_revenue_history(client, day_from: date, day_to: date) -> Iterator[dict]:
+def iter_revenue_history(client, day_from: date, day_to: date, *, today: date | None = None) -> Iterator[dict]:
     # 매출은 어제까지만 조회된다.
-    day_to = min(day_to, date.today() - timedelta(days=1))
+    day_to = min(day_to, (today or date.today()) - timedelta(days=1))
     if day_to < day_from:
         return
     # 쿠팡은 "1달 이내"만 받고 6/27~7/27 같은 구간도 거절한다. 28일씩 나누면 어느 달이든 안전하다.
     for start, end in date_chunks(day_from, day_to, REVENUE_RANGE_DAYS):
         token = ""  # 첫 페이지도 token 칸이 있어야 한다(비워서 보냄).
+        seen = set()
         for _ in range(MAX_PAGES):
             response = client.list_revenue_history(start, end, token)
             yield from _check(response)
             token = response.get("nextToken")
-            if not response.get("hasNext") or not token:
+            if not response.get("hasNext") and not token:
                 break
+            if not token:
+                raise PermanentError("매출 다음 쪽 누락")
+            if token in seen:
+                raise PermanentError("다음 쪽 토큰 반복")
+            seen.add(token)
+        else:
+            raise PermanentError("목록 끝을 확인하지 못했습니다.")
 
 
 def months_between(day_from: date, day_to: date) -> list[str]:
@@ -117,9 +141,15 @@ def iter_settlements(client, day_from: date, day_to: date) -> Iterator[dict]:
 def iter_rg_inventory(client) -> Iterator[dict]:
     """로켓창고 재고 요약. 기간 없이 지금 재고 전체."""
     token = None
+    seen = set()
     for _ in range(MAX_PAGES):
         response = client.list_rg_inventory(token)
         yield from _check(response)
         token = response.get("nextToken")
         if not token:
             break
+        if token in seen:
+            raise PermanentError("다음 쪽 토큰 반복")
+        seen.add(token)
+    else:
+        raise PermanentError("목록 끝을 확인하지 못했습니다.")

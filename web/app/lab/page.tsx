@@ -3,6 +3,7 @@ import Link from "next/link";
 export const dynamic = "force-dynamic";
 
 const ITEMS = [
+  { href: "/lab/closing", title: "월 마감 대조", text: "지난달 주문과 Wing 차이를 배송 방식·날짜·거래별로 확인" },
   { href: "/lab/settlement", title: "정산 요약", text: "쿠팡 정산액에서 원가와 비용을 뺀 달별 요약" },
   { href: "/lab/products", title: "상품별 이익 (정산 기준)", text: "정산이 확정된 상품별 수량·정산액·원가·이익" },
   { href: "/lab/payouts", title: "지급", text: "쿠팡 지급 예정과 완료 내역" },

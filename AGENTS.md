@@ -5,7 +5,7 @@
 
 ## 먼저 읽을 것
 
-작업 전에 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)(무엇을 왜)와 [docs/ROADMAP.md](docs/ROADMAP.md)(어떤 순서로 어떻게)를 읽는다. 이미 쓰던 장부를 새 버전으로 바꾸는 순서(PR 합치는 순서, Supabase SQL 실행 순서, 새 exe, .env)는 [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)에 있다. 새 기능은 ROADMAP의 단계 순서를 따르고, 끝낸 단계는 상태를 `완료`로 고친다.
+작업 전에 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)(무엇을 왜)와 [docs/ROADMAP.md](docs/ROADMAP.md)(어떤 순서로 어떻게)를 읽는다. 이미 쓰던 장부를 새 버전으로 바꾸는 순서(PR 합치는 순서, Supabase SQL 실행 순서, 새 exe, .env)는 [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)에 있다. 새 기능은 ROADMAP의 단계 순서를 따르고, 끝낸 단계는 상태를 `완료`로 고친다. 월 마감 대조·기간 재수집·환불 원가 작업의 인계와 남은 확인은 [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md)에 있다.
 핵심만 옮기면:
 
 - 일별 달력에서 날짜를 누르면 그날 팔린 상품·수량과 **상품별 마진**이 보여야 한다.

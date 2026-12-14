@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_run = sub.add_parser("run", help="최근 기간을 수집한다")
     p_run.add_argument("--mock", action="store_true", help="가짜 데이터로 실행")
+    p_run.add_argument("--from", dest="start", help="다시 가져올 시작일 YYYY-MM-DD")
+    p_run.add_argument("--to", dest="end", help="다시 가져올 종료일 YYYY-MM-DD")
     p_run.add_argument("--today", help="(가짜 데이터용) 기준일 YYYY-MM-DD")
 
     p_report = sub.add_parser("report", help="월 요약")
@@ -105,8 +107,21 @@ def _main(args, config) -> int:
                 print(f"실행할 수 없습니다: {exc}", file=sys.stderr)
                 return 2
             store.close()
-            result = run_collection(config, Notifier(config), client=client, mode=mode, today=today)
+            try:
+                period = (date.fromisoformat(args.start or ""), date.fromisoformat(args.end or "")) if args.start or args.end else None
+                if period and not period[0] <= period[1] <= today:
+                    raise ValueError
+            except ValueError:
+                print("--from, --to 모두 오늘까지 순서대로 입력해 주세요 (YYYY-MM-DD).", file=sys.stderr)
+                return 2
+            result = run_collection(config, Notifier(config), client=client, mode=mode, today=today, period=period)
             store = Store(config.db_path)
+            if result.upload == "failed":
+                print("웹 업로드 실패 · 다음 수집 때 다시 올립니다.")
+                return 1
+            if result.status == "partial":
+                print(f"일부 수집 실패 · {result.error}")
+                return 1
             if result.status == "success":
                 c = result.counts
                 print(f"수집 완료({mode}): 주문 {c['orders']}줄, 취소·반품 {c['claims']}줄, "

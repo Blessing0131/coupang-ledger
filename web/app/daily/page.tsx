@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
+import { todayNeeds } from "@/lib/attention";
 import AttentionPanel from "@/components/AttentionPanel";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
 import { adReturn, dayAds } from "@/lib/ad-allocation";
-import type { AdProductsReport, RawDailyReport } from "@/lib/daily-reports";
+import { loadDailyReports } from "@/lib/supabase/daily";
 import { channelNames, dailySales, salesMetrics, salesMonthDays, salesPeriod } from "@/lib/daily-sales";
 import { dayLabel, monthLabel, won } from "@/lib/format";
 import { displayName, groupByProduct, marginPeriod, salesMargin, vatAmount, vatView, type MarginSort } from "@/lib/margin";
@@ -13,7 +14,6 @@ import type { AttentionItem } from "@/lib/attention";
 import { EMPTY_MARGIN_DATA, marginContext, type MarginData } from "@/lib/margin-context";
 import { loadAttention } from "@/lib/supabase/attention";
 import { loadMarginData } from "@/lib/supabase/margin";
-import { missingRelation } from "@/lib/supabase/read";
 import { signedInClient } from "@/lib/supabase/server";
 import DailyReportForm from "./DailyReportForm";
 import MarginItems from "./MarginItems";
@@ -22,20 +22,6 @@ import SalesCalendar, { type CalendarMargin } from "./SalesCalendar";
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
-
-async function loadDailyReports(month: string, through: string): Promise<(RawDailyReport | AdProductsReport)[] | null> {
-  const db = await signedInClient();
-  const [year, monthNumber] = month.split("-").map(Number);
-  const nextMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10);
-  const { data, error } = await db.from("daily_reports").select("report_date,source,amount,quantity,sales_items,saved_at")
-    .in("source", ["wing_products", "wing_seller", "wing_growth", "wing_summary", "ads_growth", "ads_archive", "ads_pa", "ads_nca",
-      "ads_products_pa", "ads_products_nca"])
-    .gte("report_date", month + "-01").lt("report_date", nextMonth).lte("report_date", through)
-    .order("report_date").order("source");
-  if (missingRelation(error)) return null;
-  if (error) throw error;
-  return (data ?? []) as (RawDailyReport | AdProductsReport)[];
-}
 
 export default async function DailyPage({ searchParams }: Props) {
   const snapshot = await getSnapshot();
@@ -66,8 +52,11 @@ export default async function DailyPage({ searchParams }: Props) {
     : salesMonthDays(month, reports);
   const calendarDays = days;
   const orders = snapshot.orderPreviews ?? {};
+  const today = calendarDays.find(d=>d.date===snapshot.today);
+  const current = dailySales(today,orders[snapshot.today]);
+  const needs = todayNeeds(current);
   const elapsed = calendarDays.filter((day) => day.date <= snapshot.today);
-  const selectedDay = elapsed.find((day) => day.date === params.day)
+  const selectedDay = elapsed.find((day) => day.date === params.day) ?? today
     ?? elapsed.findLast((day) => day.wingSales != null || day.wingByChannel || day.advertisingSpend != null || orders[day.date])
     ?? elapsed.at(-1);
   const salesTotals = salesPeriod(calendarDays, snapshot.today, orders);
@@ -112,6 +101,7 @@ export default async function DailyPage({ searchParams }: Props) {
   const dayFlags = selectedMargin && (selectedMargin.tentative || selectedMargin.partial)
     ? ` (${flags(selectedMargin.tentative, selectedMargin.partial)})` : "";
   const lastRun = snapshot.runs[0];
+  const todayMargin = today ? margins[today.date] ?? null : null;
   // '원가·비용 입력 필요' 링크는 그날 첫 번째 대기 옵션의 판매비용 카드로 바로 간다
   const firstPending = selectedMargin?.rows.find((row) => row.margin === null && row.costWaiting !== "purchase")
     ?? selectedMargin?.rows.find((row) => row.margin === null);
@@ -122,6 +112,24 @@ export default async function DailyPage({ searchParams }: Props) {
   return (
     <main className="daily-ledger-page">
       <PageHeader snapshot={snapshot} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath={vat === "ex" ? "/daily?vat=ex" : "/daily"} />
+      {today && <section className="panel today-card" aria-labelledby="today-title">
+        <h2 id="today-title">오늘 · {dayLabel(today.date)}</h2>
+        <dl>
+          <div><dt>{current.tentative ? "매출 (주문 기준·잠정)" : "Wing 매출"}{current.waiting.length > 0 && current.revenue !== null && " · 일부"}</dt>
+            <dd>{current.revenue === null ? "자료 없음" : won(shown(current.revenue)!)}</dd></div>
+          <div><dt>광고비</dt><dd>{current.advertising === null ? "자료 없음" : won(shown(current.advertising)!)}</dd></div>
+          <div><dt>광고비 뺀 매출{(current.tentative || current.waiting.length > 0) && current.revenue !== null && " (잠정)"}</dt>
+            <dd>{current.afterAdvertising === null ? "계산 대기" : won(shown(current.afterAdvertising)!)}</dd></div>
+          {todayMargin && <div><dt>쿠팡 광고비 뺀 마진{(todayMargin.tentative || todayMargin.partial) && ` (${flags(todayMargin.tentative, todayMargin.partial)})`}</dt>
+            <dd className={todayMargin.afterAdvertising !== null && todayMargin.afterAdvertising < 0 ? "loss" : undefined}>
+              {todayMargin.afterAdvertising === null ? (todayMargin.pendingCount > 0 ? "원가·비용 입력 필요" : "계산 대기") : won(todayMargin.afterAdvertising)}</dd></div>}
+        </dl>
+        {needs.length > 0 && <a className="today-action" href="#daily-upload">{needs.join(" · ")} 자료 대기 <span>{reports ? "올리기" : "보완 방법"} ›</span></a>}
+        {lastRun && (["partial", "failed", "interrupted"].includes(lastRun.status) || lastRun.upload === "failed") &&
+          <Link className="today-action" href="/status">{lastRun.upload === "failed" ? "장부 서버 올리기 실패" :
+            lastRun.status === "partial" ? "일부 수집 실패" : "수집 실패"} · 이전 자료가 섞여 있을 수 있어요 <span>확인 ›</span></Link>}
+        {attention.length > 0 && <a className="today-action" href="#attention-title">확인할 일 {attention.length}가지 <span>목록 보기 ›</span></a>}
+      </section>}
       {isCurrent && <AttentionPanel items={attention} />}
       {selectedDay && <>
         <section className="panel calendar-ledger-panel" aria-label="판매와 광고비">
@@ -202,7 +210,12 @@ export default async function DailyPage({ searchParams }: Props) {
             : "이 날짜의 Wing 상품별 판매 파일을 올리면 상품과 옵션을 볼 수 있습니다."}</p>}
         </section>
       </>}
-      {reports !== null ? <DailyReportForm /> : connected && <p className="panel-note">운영 장부에 일별 자료 저장 표가 필요합니다.</p>}
+      {reports !== null ? <DailyReportForm /> : <section id="daily-upload" className="panel">
+        <h2>판매·광고 자료 보완</h2>
+        <p>{connected ? "장부 서버에 일별 자료 저장 표가 필요해요. daily_reports.sql 설치를 확인해 주세요." :
+          "파일 모드에서는 자료를 저장할 수 없어요. 장부 서버를 연결한 뒤 일별에서 Wing 상품별 판매 엑셀과 광고센터 일별 CSV를 올려 주세요."}</p>
+        <Link href="/status" className="inline-link">연결 상태 확인</Link>
+      </section>}
     </main>
   );
 }
