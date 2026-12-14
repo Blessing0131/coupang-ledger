@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import AttentionPanel from "@/components/AttentionPanel";
+import { AttentionLive } from "@/components/AttentionLive";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
 import { getSnapshot, pickMonth, supabaseEnabled } from "@/lib/data";
 import { monthLabel, shortDay, shortMonth, signedWon, won } from "@/lib/format";
 import { vatView } from "@/lib/margin";
 import { change, type CostEntry, type CostLine, type MonthProfit } from "@/lib/profit";
-import { loadAttention } from "@/lib/supabase/attention";
 import { loadMonthProfit } from "@/lib/supabase/profit";
-import type { AttentionItem } from "@/lib/attention";
 
 export const dynamic = "force-dynamic";
 
@@ -170,17 +168,12 @@ export default async function MonthlyPage({ searchParams }: Props) {
   }
   const { current, previous } = data;
   const isCurrent = month === snapshot.today.slice(0, 7);
-  // 확인할 일 알림은 이번 달을 볼 때만(지난달 화면에는 지금 할 일이 섞이지 않게)
-  const attention: AttentionItem[] = isCurrent ? await loadAttention().catch((error) => {
-    unstable_rethrow(error);
-    console.error("확인할 일을 읽지 못함", error);
-    return [];
-  }) : [];
+  // 확인할 일 알림은 이번 달을 볼 때만. 요청당 조회 한도 때문에 화면이 열린 뒤 따로 읽는다(AttentionLive).
 
   return (
     <main className="monthly-page">
       {header}
-      <AttentionPanel items={attention} />
+      {isCurrent && supabaseEnabled() && <AttentionLive />}
       <nav className="vat-toggle" aria-label="부가세 기준">
         <Link href={href("in")} aria-current={vat === "in" ? "true" : undefined}>부가세 포함</Link>
         <Link href={href("ex")} aria-current={vat === "ex" ? "true" : undefined}>부가세 제외(÷1.1)</Link>
