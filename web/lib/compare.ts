@@ -1,36 +1,64 @@
 export type Entry = { day:string; channel:string; order:string; option:string; amount:number };
-/** 같은 주문·옵션의 복수 환불도 금액별로 한 줄씩 소진한다. */
+type Group = Omit<Entry,"amount"> & {wing:number[]; ledger:number[]};
+
+function plus(a:number,b:number) {
+  if(!Number.isSafeInteger(a+b)) throw Error("금액 자릿수를 확인해 주세요.");
+  return a+b;
+}
+const total=(values:number[])=>values.reduce(plus,0);
+
+// Match one occurrence at a time. Don't pair remaining refunds by position or assume a correction.
 export function compareEntries(rows:Entry[], text:string, month:string) {
-  const groups = new Map<string,number[]>();
-  const key = (r:Entry)=>[r.day,r.channel,r.order,r.option].join(" · ");
-  for (const row of rows) {
-    const list = groups.get(key(row)) ?? [];
-    list.push(row.amount);
-    groups.set(key(row),list);
-  }
-  const differences:string[] = [];
-  let absolute=0;
-  for (const [i,line] of text.trim().split(/\r?\n/).entries()) {
+  const groups=new Map<string,Group>();
+  const add=(r:Entry,side:"wing"|"ledger")=>{
+    const {day,channel,order,option,amount}=r;
+    if(!Number.isSafeInteger(amount)||!day.startsWith(month+"-"))throw Error("장부의 거래 월과 원 단위 금액을 확인하세요.");
+    const key=JSON.stringify([day,channel,order,option]);
+    const group:Group=groups.get(key)??{day,channel,order,option,wing:[],ledger:[]};
+    group[side].push(amount);
+    groups.set(key,group);
+  };
+  for(const row of rows)add(row,"ledger");
+  const lines=text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  for(const [i,line] of lines.entries()){
     const parts=line.split("\t").map(x=>x.trim());
     const [day,channel,order,option,value]=parts;
-    if (parts.length!==5 || !/^\d{4}-\d\d-\d\d$/.test(day) || !day.startsWith(month+"-") ||
+    if(parts.length!==5 || !/^\d{4}-\d\d-\d\d$/.test(day) || !day.startsWith(month+"-") ||
       !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10)!==day ||
       !["판매자배송","로켓그로스","미분류"].includes(channel) || !/^\d{1,30}$/.test(order) ||
-      !/^(\d{1,30}|DELIVERY)$/.test(option) || !/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+      !/^(\d{1,30}|DELIVERY)$/.test(option) || !/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value) ||
+      !Number.isSafeInteger(Number(value.replaceAll(",",""))))
       throw Error((i+1)+"행의 날짜·배송 방식·번호·금액을 확인해 주세요.");
-    const amount=Number(value);
-    const id=key({day,channel,order,option,amount});
-    const list=groups.get(id);
-    const index=list?.indexOf(amount) ?? -1;
-    if (list && index>=0) list.splice(index,1);
-    else {
-      differences.push(id+" · Wing에만 "+amount+"원");
-      absolute+=Math.abs(amount);
-    }
+    add({day,channel,order,option,amount:Number(value.replaceAll(",",""))},"wing");
   }
-  for (const [id,list] of groups) for (const value of list) {
-    differences.push(id+" · 장부에만 "+value+"원");
-    absolute+=Math.abs(value);
+  const differences:string[]=[];
+  const issues:(Group & {reason:string;delta:number})[]=[];
+  let absolute=0,outstanding=0,matched=0,wingTotal=0,ledgerTotal=0;
+  for(const group of groups.values()){
+    const {day,channel,order,option}=group;
+    const id=[day,channel,order,option].join(" · ");
+    const counts=new Map<number,number>();
+    ledgerTotal=plus(ledgerTotal,total(group.ledger));
+    wingTotal=plus(wingTotal,total(group.wing));
+    for(const a of group.ledger)counts.set(a,(counts.get(a)??0)+1);
+    const wing=group.wing.filter(a=>{
+      const count=counts.get(a)??0;
+      if(!count)return true;
+      counts.set(a,count-1);
+      matched++;return false;
+    });
+    const ledger=[...counts].flatMap(([a,n])=>Array<number>(n).fill(a));
+    if(!wing.length&&!ledger.length)continue;
+    for(const a of wing)differences.push(id+" · Wing에만 "+a+"원");
+    for(const a of ledger)differences.push(id+" · 장부에만 "+a+"원");
+    const delta=plus(total(wing),-total(ledger));
+    const exposure=total([...wing,...ledger].map(Math.abs));
+    const multiple=wing.length>1||ledger.length>1;
+    absolute=plus(absolute,exposure);
+    outstanding=plus(outstanding,multiple?exposure:Math.abs(delta));
+    const reason=multiple?"복수 거래 · 원본 식별 필요":!wing.length?"장부에만 있음":!ledger.length?"Wing에만 있음":"금액 차이";
+    issues.push({day,channel,order,option,wing,ledger,delta,reason});
   }
-  return {differences,absolute};
+  issues.sort((a,b)=>a.day.localeCompare(b.day)||a.channel.localeCompare(b.channel));
+  return {differences,absolute,issues,matched,outstanding,wingTotal,ledgerTotal,delta:plus(wingTotal,-ledgerTotal)};
 }

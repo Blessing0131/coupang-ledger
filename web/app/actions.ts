@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { viewerPath } from "@/lib/pc-viewer";
 import { redirect } from "next/navigation";
 import { demoMode } from "@/lib/demo";
 import { categoryLabel, EXPENSE_CATEGORIES } from "@/lib/expense-categories";
@@ -70,7 +71,7 @@ export async function signIn(_prev: FormState, form: FormData): Promise<FormStat
     password: String(form.get("password") ?? ""),
   });
   if (error) return { ok: false, message: "이메일 또는 비밀번호가 맞지 않아요." };
-  redirect("/daily");
+  redirect(form.get("pc")==="1" ? viewerPath(form.get("month")) : "/daily");
 }
 
 export async function signOut(): Promise<void> {

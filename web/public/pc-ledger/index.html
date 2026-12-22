@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>쿠팡 장부 · 일별 마진</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./channels.css"><script type="module" src="./main.mjs"></script></head>
+<body><header><div class="wrap top"><strong><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#107765"/><path d="M9 23V15M16 23V9M23 23V12" stroke="white" stroke-width="3.6" stroke-linecap="round"/></svg>쿠팡 장부</strong>
+<nav><button data-tab="daily">일별 마진</button><button data-tab="profit">통합 손익</button><button data-tab="year">월별 손익</button><button data-tab="options">옵션별 마진</button></nav>
+<small id="sync" role="status">PC 자료 확인 중</small></div></header>
+<aside class="wrap"><a id="orders" href="/daily?view=orders" hidden>기존 주문 장부와 대조하기</a></aside>
+<main class="wrap" id="view" aria-live="polite">장부를 불러오는 중입니다.</main>
+<dialog aria-labelledby="dialog-title"><button aria-label="닫기" id="close">×</button><div id="detail"></div></dialog>
+</body></html>

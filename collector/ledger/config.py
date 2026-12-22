@@ -22,6 +22,14 @@ def load_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def collection_minutes(value: str) -> int:
+    try:
+        minutes = int(value)
+    except ValueError:
+        return 720
+    return minutes if minutes >= 360 else 720
+
+
 def parse_summary_hour(value: str) -> int | None:
     """MORNING_SUMMARY_HOUR: 비우면 8시, off·끔이면 끄기, 0~23이면 그 시각. 이상한 값은 8시로 본다."""
     text = value.strip().lower()
@@ -52,7 +60,7 @@ class Config:
     key_issued_at: date | None = None
     supabase_url: str = ""
     supabase_secret_key: str = ""
-    collect_every_minutes: int = 30
+    collect_every_minutes: int = 720
     helper_name: str = ""
     web_url: str = ""
     discord_webhook: str = ""
@@ -105,7 +113,7 @@ def load_config(env_path: str | Path = ".env") -> Config:
         key_issued_at=date.fromisoformat(issued) if issued else None,
         supabase_url=get("SUPABASE_URL").removesuffix("/").removesuffix("/rest/v1"),
         supabase_secret_key=get("SUPABASE_SECRET_KEY"),
-        collect_every_minutes=max(10, int(get("COLLECT_EVERY_MINUTES", "30") or 30)),
+        collect_every_minutes=collection_minutes(get("COLLECT_EVERY_MINUTES")),
         helper_name=get("HELPER_NAME"),
         web_url=get("LEDGER_WEB_URL"),
         discord_webhook=get("ALERT_DISCORD_WEBHOOK"),

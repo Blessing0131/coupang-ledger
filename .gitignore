@@ -26,3 +26,50 @@ collector/logs/
 
 # 테스트 캐시
 .pytest_cache/
+
+# PC 장부 전용 브라우저 세션과 로컬 연결 정보
+ReportProfile/
+report-pages.json
+yesterday-check.json
+last-sync.json
+collection-status.json
+
+.naver.env
+naver-status.json
+
+# 개인 PC 설정, 인증 자료와 브라우저 세션
+.env.*
+!.env.example
+*.env.*
+!*.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+.dev.vars*
+WindowProfile/
+*.log
+credentials.json
+cookies.json
+storageState.json
+
+# 장부 원본, 온라인 조회본, 다운로드 자료와 백업
+history.json
+confirmed-ads.json
+ledger.json
+ledger-*.json
+web/data/*
+!web/data/.gitkeep
+*.sqlite
+*.sqlite-*
+*.sqlite3-*
+*.db-*
+*.bak
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.tsv
+*.zip
+*.bundle
+광고받기/

@@ -11,8 +11,8 @@ export type SalesDay = {
   advertisingSpend: number | null;
   /** ads_detail: 광고센터 일별 상세 보고서(매출성장 ads_pa + 신규 구매 고객 확보 ads_nca 합) */
   advertisingSource?: "ads_growth" | "ads_archive" | "ads_detail";
-  /** 상세 보고서가 있어 같은 날의 예전 화면 CSV(ads_growth)·보관값은 쓰지 않았음 */
-  advertisingCsvIgnored?: boolean;
+  adDetailDifference?: number;
+  pcAdLabel?: string;
   /** 광고센터 상세 보고서의 광고집행 옵션별 광고비(ads_products_pa + ads_products_nca 줄). 나누기는 ad-allocation.ts */
   adItems?: AdProductItem[];
   /** 그날 매출성장 광고(없으면 신규 구매 고객 확보) 상품별 보고서를 올린 시각. 14일 전환매출이 집계 중인지 볼 때 쓴다 */
@@ -191,10 +191,10 @@ export function salesMonthDays(month: string, reports: (RawDailyReport | AdProdu
     const archive = get("ads_archive");
     const pa = get("ads_pa");
     const nca = get("ads_nca");
-    // 상세 보고서가 하나라도 있으면 그 합만 쓴다(화면 CSV를 더하면 광고비를 두 번 뺀다).
+    // 광고센터 화면 우선. PA와 NCA 합계는 대조용 또는 화면 자료가 없을 때 사용한다.
     const detailed = pa || nca ? Number(pa?.amount ?? 0) + Number(nca?.amount ?? 0) : null;
     const sales = products ?? summary;
-    const ads = growth ?? archive;
+
     return {
       date,
       wingSales: sales ? Number(sales.amount) : null,
@@ -203,9 +203,9 @@ export function salesMonthDays(month: string, reports: (RawDailyReport | AdProdu
       wingSavedAt: sales?.saved_at,
       wingByChannel: sellerReport || growthReport ? { seller: sellerReport, growth: growthReport } : undefined,
       wingSource: products ? "wing_products" : summary ? "wing_summary" : undefined,
-      advertisingSpend: detailed ?? (ads ? Number(ads.amount) : null),
-      advertisingSource: detailed !== null ? "ads_detail" : growth ? "ads_growth" : archive ? "ads_archive" : undefined,
-      ...(detailed !== null && (growth || archive) && { advertisingCsvIgnored: true }),
+      advertisingSpend: growth ? Number(growth.amount) : detailed ?? (archive ? Number(archive.amount) : null),
+      advertisingSource: growth ? "ads_growth" : detailed !== null ? "ads_detail" : archive ? "ads_archive" : undefined,
+      ...(detailed !== null && growth && { adDetailDifference: Number(growth.amount)-detailed }),
       ...(adProducts.has(date) && { adItems: adProducts.get(date) }),
       ...(adSaved.has(date) && { adSavedAt: adSaved.get(date) }),
     };

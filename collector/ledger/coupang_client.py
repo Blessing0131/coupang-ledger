@@ -137,7 +137,7 @@ def call_with_retry(fn: Callable[[], dict], *, max_attempts: int = 5, base_delay
                     rng: random.Random | None = None) -> dict:
     """일시 오류는 1·2·4·8초(+최대 25% 무작위)로 물러나며 재시도한다.
 
-    429는 Retry-After 를 그대로 지키고, 인증·요청 오류는 재시도하지 않는다.
+    429는 유효한 Retry-After가 있을 때 한 번만 기다리고, 인증·요청 오류는 재시도하지 않는다.
     """
     rng = rng or random.Random()
     attempt = 0
@@ -146,10 +146,9 @@ def call_with_retry(fn: Callable[[], dict], *, max_attempts: int = 5, base_delay
         try:
             return fn()
         except RateLimitedError as exc:
-            if attempt >= max_attempts:
+            if attempt >= min(2, max_attempts) or not (0 < (exc.retry_after or 0) <= 120):
                 raise
-            wait = exc.retry_after if exc.retry_after is not None else base_delay * 2 ** (attempt - 1)
-            sleep(wait)
+            sleep(exc.retry_after)
         except TransientError:
             if attempt >= max_attempts:
                 raise
@@ -169,6 +168,7 @@ class CoupangClient:
         self.access_key = access_key
         self.secret_key = secret_key
         self.timeout = timeout
+        self._rate_limited = False
 
     def _get(self, path: str, params: dict, *, keep_empty: tuple[str, ...] = ()) -> dict:
         clean = {k: v for k, v in params.items()
@@ -195,7 +195,13 @@ class CoupangClient:
             except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
                 raise TransientError(f"연결 실패: {exc}") from exc
 
-        return call_with_retry(once)
+        if self._rate_limited:
+            raise RateLimitedError("이번 수집의 호출 한도 초과", None)
+        try:
+            return call_with_retry(once)
+        except RateLimitedError:
+            self._rate_limited = True
+            raise
 
     def list_ordersheets(self, day_from: date, day_to: date, status: str,
                          next_token: str | None = None) -> dict:

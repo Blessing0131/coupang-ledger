@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>쿠팡 장부 · PC</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/pc-ledger/channels.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main class="ledger">
+    <header class="page-head">
+      <div>
+        <p class="brand">쿠팡 장부 <span>내 PC</span></p>
+        <h1>일별 판매 장부</h1>
+      </div>
+      <div class="storage">장부 파일 위치 <code id="storage-path">불러오는 중</code>
+        <div id="online-panel" hidden><span id="online-status" role="status"></span>
+          <button class="compact" type="button" id="online-retry">지금 반영</button>
+          <a href="/pc-ledger/index.html" id="online-view" target="_blank" rel="noopener">저장된 장부 보기</a>
+        </div>
+      </div>
+    </header>
+    <section id="yesterday" class="panel" hidden aria-label="어제 자료 갱신">
+      <div class="edit-actions">
+        <strong id="yesterday-date">어제 자료 확인</strong>
+        <button id="yesterday-all" class="compact" type="button">전체 자료 가져오기</button>
+        <button id="yesterday-retry" class="compact" type="button">어제 자료 다시 가져오기</button>
+        <button id="yesterday-begin" class="compact" type="button">로그인 화면 연결</button>
+        <button id="yesterday-bind" class="compact" type="button" hidden>두 화면 연결 저장</button>
+        <button id="yesterday-disable" class="compact" type="button">로그인 자료 자동 확인 끄기</button>
+      </div>
+      <details><summary>기간 지정 가져오기 · 쿠팡 API</summary>
+        <form id="api-period" class="edit-actions">
+          <label>시작일 <input type="date" required id="api-from"></label>
+          <label>종료일 <input type="date" required id="api-to"></label>
+          <button type="submit" class="compact">기간 재수집</button>
+        </form>
+        <small>어제까지 최대 31일씩 조회합니다. 과거 판매 엑셀과 광고비는 파일로 등록하세요.</small>
+      </details>
+      <div id="yesterday-result" role="status"></div>
+      <p id="yesterday-note" class="muted"></p>
+    </section>
+    <p id="demo-notice" class="demo" hidden>검산용 복사본 · 수정은 프로그램을 종료하면 사라집니다</p>
+    <p id="first-use" class="demo" hidden>기존 장부의 옵션별 마진이 있습니다. 적용일과 금액을 확인한 뒤 저장하세요.
+      <button type="button" id="initial-rates">기존 마진 미리보기</button>
+    </p>
+    <nav id="months" aria-label="월 선택"></nav>
+    <details class="settings panel" id="channel-panel" hidden>
+      <summary>통합 손익 · 합산 / 쿠팡 / 네이버 <span id="channel-month"></span></summary>
+      <div id="channel-view" class="profit"></div>
+    </details>
+    <details class="settings panel" id="smart" hidden>
+      <summary>네이버 스마트스토어 · API 연결과 비용 입력 <span id="nav-badge"></span></summary>
+      <p id="nav-status" role="status"></p>
+      <div id="nav-tools" hidden>
+        <details id="nav-setup"><summary>본인 스토어 연결 · 발급 정보 변경</summary>
+          <p>네이버 커머스API센터에서 본인 스토어용 애플리케이션을 등록하고 주문 조회 권한과 사무실 공인 IP를 확인하세요. 이 PC의 Windows 계정에 암호화해 저장합니다.</p>
+          <div class="edit-actions">
+            <label>애플리케이션 ID <input id="nav-id" type="password" autocomplete="off" maxlength="128"></label>
+            <label>애플리케이션 시크릿 <input id="nav-secret" type="password" autocomplete="new-password" maxlength="60"></label>
+            <button id="nav-connect" type="button">연결하고 가져오기</button>
+          </div>
+          <label><input type="checkbox" id="nav-share"> 새로 수집하는 날짜의 수량·매출·비용·마진을 비공개 휴대폰 장부에 공유</label>
+          <button id="nav-disconnect" type="button" class="compact">연결 해제 · 장부 보존</button>
+        </details>
+        <div class="edit-actions">
+          <button id="nav-recent" type="button">어제와 오늘 가져오기</button>
+          <label>시작일 <input id="nav-from" type="date"></label>
+          <label>종료일 <input id="nav-to" type="date"></label>
+          <button id="nav-range" type="button">기간 가져오기 · 최대 31일</button>
+        </div>
+      </div>
+      <h3>네이버 일별 비용</h3>
+      <label>결제일 <select id="nav-day"></select></label>
+      <form id="nav-costs" hidden>
+        <p id="nav-summary"></p>
+        <p class="muted">개당 원가는 선택한 결제일부터 다음 변경 전까지 적용합니다. 상품번호 / 옵션 번호 기준입니다.</p>
+        <div id="nav-units" class="edit-actions"></div>
+        <p>아래는 하루 전체 금액입니다. 원가와 수수료는 입력하면 자동 계산값을 대체합니다. 지출이 없으면 0을 입력하세요.</p>
+        <div id="nav-inputs" class="edit-actions"></div>
+        <p><label><input type="checkbox" id="nav-publish"> 이 날짜의 일별 수량·매출·비용·마진을 비공개 휴대폰 장부에 공유</label></p>
+        <button type="submit">비용과 공유 설정 저장</button> <button type="button" id="nav-revert" class="compact">변경 취소</button>
+      </form>
+      <p id="nav-note" role="status"></p>
+      <details><summary>판매표 직접 등록 · 장부 백업</summary>
+      <p>스토어 한 곳의 결제일 하루 전체를 붙여 넣으세요. 첫 줄을 포함한 다섯 열만 받습니다. 고객 정보는 넣지 마세요.</p>
+      <p class="muted">결제일(YYYY-MM-DD) · 상품주문번호 · 상품번호 · 순수량 · 순매출(원). 탭 또는 쉼표로 구분합니다. 취소·반품은 결제일의 수량과 금액을 고쳐 다시 등록하세요. 전액 취소는 0개, 0원입니다.</p>
+      <textarea id="smart-text" rows="4" spellcheck="false" aria-label="스마트스토어 하루 판매 내역" placeholder="결제일,상품주문번호,상품번호,순수량,순매출"></textarea>
+      <p><label><input type="checkbox" id="smart-share"> 이 날짜의 수량·매출 합계만 기존 비공개 웹 장부에 표시</label></p>
+      <div class="edit-actions">
+        <button id="smart-preview" type="button">미리보기</button>
+        <button id="smart-save" type="button" disabled>이 날짜 전체 저장</button>
+        <button id="smart-backup" type="button">스마트스토어 장부 백업</button>
+      </div>
+      <p id="smart-status" role="status"></p>
+      <div class="table-wrap" id="smart-days"></div>
+      </details>
+    </details>
+    <section class="edit-bar panel" aria-label="장부 직접 수정">
+      <div class="edit-actions">
+        <strong id="edit-month">직접 수정</strong>
+        <button type="button" id="edit-parcel" disabled>월 택배비 입력</button>
+        <button type="button" id="edit-expenses" disabled>고정비·부대비 수정</button>
+        <button type="button" id="edit-options" disabled>옵션 마진 수정</button>
+        <button type="button" id="edit-daily" disabled>일별 마진·광고비 입력</button>
+      </div>
+      <div class="edit-actions" id="missing-margins"></div>
+      <details id="manual-list" hidden>
+        <summary id="manual-title"></summary>
+        <div class="edit-actions" id="manual-days"></div>
+      </details>
+      <p class="message" role="status" id="edit-status" hidden></p>
+    </section>
+    <p class="message error" id="history-error" hidden>보관 파일을 열지 못했습니다. 새로 저장한 PC 자료만 표시합니다.</p>
+    <details class="settings panel" id="year-history">
+      <summary id="year-title">연간 월별 내역</summary>
+      <p class="muted" id="year-coverage"></p>
+      <div class="table-wrap" id="year-months"></div>
+      <div class="table-wrap" id="old-months"></div>
+    </details>
+    <details class="settings panel" id="option-overview">
+      <summary id="option-title">옵션별 마진</summary>
+      <p class="muted" id="option-info"></p>
+      <div class="table-wrap" id="option-rows"></div>
+    </details>
+    <section class="receipt panel" id="receipt" aria-labelledby="receipt-title" hidden>
+      <div>
+        <h2 id="receipt-title">어제 광고비</h2>
+        <p id="receipt-status" role="status"></p>
+        <p class="muted" id="receipt-latest"></p>
+        <p class="message error" id="receipt-refresh-error" role="alert" hidden></p>
+      </div>
+      <div class="receipt-actions">
+        <button type="button" id="receipt-import" hidden>광고 파일 등록</button>
+        <label class="field" id="receipt-missing" hidden>광고비 누락일 <select id="receipt-missing-date"></select></label>
+      </div>
+    </section>
+
+    <section class="import panel" aria-labelledby="import-title">
+      <h2 id="import-title">WING 판매 엑셀 가져오기</h2>
+      <p class="muted">WING에서 하루를 조회하고 옵션별 엑셀(.xlsx)을 내려받으세요.</p>
+      <form id="import-form">
+        <fieldset id="import-controls" disabled>
+          <div class="import-fields">
+            <label class="field">WING 조회일
+              <input type="date" id="wing-date" required>
+            </label>
+            <label class="field">옵션별 엑셀
+              <input type="file" id="wing-file" accept=".xlsx" required>
+            </label>
+            <label class="field">엑셀의 판매방식
+              <select id="wing-scope">
+                <option value="all">전체</option>
+                <option value="seller">판매자배송만</option>
+                <option value="growth">로켓그로스만</option>
+              </select>
+            </label>
+            <button class="primary" type="submit">미리보기</button>
+          </div>
+          <label class="confirm"><input type="checkbox" id="confirm-date" required> <span id="confirm-copy">WING에서 위 날짜 하루만 조회했고 전체 판매방식을 선택했습니다.</span></label>
+        </fieldset>
+      </form>
+      <p id="import-error" class="message error" role="alert" hidden></p>
+      <p id="import-status" class="message" role="status" hidden></p>
+      <section id="preview" class="preview" aria-labelledby="preview-title" hidden>
+        <h3 id="preview-title" tabindex="-1">저장 전 확인</h3>
+        <p id="preview-date"></p>
+        <div id="preview-totals" class="table-wrap"></div>
+        <div id="preview-changes"></div>
+        <ul id="preview-warnings" class="warnings" hidden></ul>
+        <div class="preview-actions">
+          <button class="primary" id="save" type="button">장부에 저장</button>
+          <button id="discard" type="button">닫기</button>
+        </div>
+      </section>
+    </section>
+
+    <section aria-labelledby="month-title">
+      <header class="calendar-head">
+        <h2 id="month-title">월별 손익</h2>
+        <div class="month-nav">
+          <button id="previous-month" type="button" aria-label="이전 달" disabled>이전 달</button>
+          <label for="calendar-month" class="sr-only">달력 월</label>
+          <input type="month" id="calendar-month" disabled>
+          <button id="next-month" type="button" aria-label="다음 달" disabled>다음 달</button>
+        </div>
+      </header>
+      <div id="order-tools" hidden>
+        <div class="segments">
+          <button id="wing-view" type="button" aria-pressed="true">WING 판매</button>
+          <button id="order-view" type="button" aria-pressed="false">주문 기준 잠정</button>
+        </div>
+        <p class="muted" id="order-info"></p>
+      </div>
+      <dl class="summary" id="month-summary">
+        <div><dt id="amount-label">순매출</dt><dd id="month-amount">—</dd></div>
+        <div><dt>광고비</dt><dd id="month-ad">—</dd></div>
+        <div><dt id="month-margin-label">판매 마진</dt><dd id="month-margin">—</dd></div>
+        <div><dt>광고 차감 마진</dt><dd id="month-net">—</dd></div>
+        <div><dt id="month-final-label">월 예상 마진</dt><dd id="month-final">—</dd></div>
+      </dl>
+      <section id="month-missing" role="status" hidden></section>
+      <p id="month-coverage" class="muted coverage"></p>
+      <p class="muted" id="manual-summary"></p>
+      <div class="ad-tools">
+        <div class="segments" role="group" aria-label="광고비 계산 기준">
+          <button id="ad-center" type="button" aria-pressed="true">광고센터 표시액</button>
+          <button id="ad-report" type="button" aria-pressed="false">광고 보고서 우선</button>
+        </div>
+        <p id="ad-explanation" class="muted"></p>
+      </div>
+      <div class="key"><span>날짜를 누르면 상품별 판매 내역이 열립니다.</span><span>월요일 시작 · 단위 원 · — 자료 없음 · <span class="positive">＋ 이익</span> · <span class="negative">− 손실</span></span></div>
+      <div id="calendar" class="calendar" aria-label="월별 판매 달력"></div>
+      <section class="detail panel" id="day-detail" aria-labelledby="detail-title" hidden>
+        <div class="detail-head">
+          <h3 id="detail-title" tabindex="-1" aria-live="polite"></h3>
+          <button id="close-detail" type="button">상세 닫기</button>
+        </div>
+        <div class="day-nav" role="group" aria-label="판매일 이동">
+          <button type="button" id="day-prev">전날</button>
+          <input id="detail-date" type="date" aria-label="조회할 판매일" min="0001-01-01" max="9999-12-31">
+          <button type="button" id="day-next">다음 날</button>
+          <button type="button" id="day-with-items">다음 상품 내역 보기</button>
+          <button type="button" id="detail-basis" hidden></button>
+        </div>
+        <div class="table-wrap" id="day-products"></div>
+        <p id="detail-total" class="muted"></p>
+        <p class="muted" id="day-edited"></p>
+        <p id="detail-data-source" class="muted"></p>
+        <p id="detail-ad" class="muted"></p>
+        <button type="button" id="day-edit" class="primary">이날 마진·광고비 수정</button>
+        <details id="day-options">
+          <summary>옵션 ID·개당 마진 보기 및 수정</summary>
+          <div class="table-wrap" id="detail-items"></div>
+        </details>
+        <p id="detail-warning" class="warnings" hidden></p>
+        <details id="detail-source" hidden>
+          <summary>가져온 WING 판매 내역</summary>
+          <div class="table-wrap" id="detail-source-items"></div>
+        </details>
+      </section>
+    </section>
+
+    <details class="settings panel" id="ledger-inputs">
+      <summary>고정비·부대비와 옵션별 마진 수정 · 광고 파일 등록</summary>
+      <div class="settings-grid">
+        <section aria-labelledby="files-title">
+          <h3 id="files-title">광고비·지정 마진 파일</h3>
+          <div id="inbox" class="inbox" hidden>
+            <p>폴더에 내려받은 광고 파일만 자동 반영</p>
+            <p class="muted">폴더 <code id="inbox-folder"></code></p>
+            <p class="muted">이번 실행에서 마지막으로 파일을 확인한 날 <span id="inbox-last"></span></p>
+            <p class="muted">최근 읽은 상품광고 날짜 <span id="inbox-report-date"></span></p>
+            <p class="error" id="inbox-error" hidden></p>
+            <button class="compact" id="inbox-retry" type="button">폴더 다시 확인</button>
+            <p class="message" id="inbox-retry-status" role="status" hidden></p>
+            <p class="message error" id="inbox-retry-error" role="alert" hidden></p>
+          </div>
+          <div id="downloads" class="inbox" hidden>
+            <p id="downloads-state"></p>
+            <p class="muted">쿠팡에서 내려받기는 직접 합니다.</p>
+            <p class="error" id="downloads-error" hidden></p>
+            <button class="compact" id="downloads-stop" type="button" hidden>다운로드 폴더 자동 반영 끄기</button>
+            <p class="message" id="downloads-status" role="status" hidden></p>
+            <p class="message error" id="downloads-action-error" role="alert" hidden></p>
+          </div>
+          <form id="files-form">
+            <fieldset id="files-controls" disabled>
+              <div class="import-fields">
+                <label class="field">자료 종류
+                  <select id="files-source">
+                    <option value="center">광고센터 매출성장 (.csv)</option>
+                    <option value="report">상품광고 일별 보고서 (.xlsx)</option>
+                    <option value="rates">기존 장부 지정 마진 (.json)</option>
+                  </select>
+                </label>
+                <label class="field">자료 파일
+                  <input type="file" id="files-input" accept=".csv" required>
+                </label>
+                <button class="primary" type="submit">미리보기</button>
+              </div>
+                <p>광고센터의 매출 성장에서 날짜별 그래프를 CSV로 받으세요. 기간과 집행 광고비 합계를 확인한 뒤 저장하세요. 시간별 그래프는 사용할 수 없습니다.</p>
+            </fieldset>
+          </form>
+          <p id="files-error" class="message error" role="alert" hidden></p>
+          <p id="files-status" class="message" role="status" hidden></p>
+          <section id="files-preview" class="preview" aria-labelledby="files-preview-title" hidden>
+            <h4 id="files-preview-title" tabindex="-1">저장 전 확인</h4>
+            <p id="files-summary"></p>
+            <div class="table-wrap" id="initial-options"></div>
+            <ul id="files-warnings" class="warnings" hidden></ul>
+            <div id="files-downloads" class="downloads-offer" hidden>
+              <label class="confirm">
+                <input type="checkbox" id="files-enable-downloads" aria-describedby="files-downloads-help">
+                <span>이 업체(<span id="files-downloads-masked"></span>)의 전체 캠페인 보고서만 내려받습니다. 오늘부터 PC 다운로드 폴더의 이 업체 하루치 상품광고 엑셀도 자동 반영합니다.</span>
+              </label>
+              <p class="muted" id="files-downloads-help">어제 광고분부터 처리합니다. 쿠팡에서 내려받기는 직접 합니다. 파일명의 업체와 날짜를 확인합니다. 일부 캠페인 보고서를 함께 받는 경우 켜지 마세요.</p>
+            </div>
+            <div class="preview-actions">
+              <button id="files-save" class="primary" type="button">장부에 저장</button>
+              <button id="files-discard" type="button">닫기</button>
+            </div>
+          </section>
+        </section>
+
+        <section aria-labelledby="expense-title">
+          <h3 id="expense-title">월 고정비·부대비 수정</h3>
+          <p class="muted">실제 택배비는 월 합계로 입력하세요. 같은 달에 다시 저장하면 기존 금액을 교체합니다. 지출이 없으면 0원을 입력하세요.</p>
+          <form id="expense-form">
+            <fieldset id="expense-controls" disabled>
+              <div class="import-fields">
+                <label class="field">적용 월 <input type="month" id="expense-month" required></label>
+                <label class="field">항목
+                  <select id="expense-category">
+                    <option>월세</option><option value="택배비">택배비 (월 합계)</option><option>자재비</option><option>기타</option>
+                    <option>통신비</option><option>구독료</option><option>대출이자</option>
+                    <option>추가 배송비</option><option>포장재</option><option>반품 배송비</option>
+                  </select>
+                </label>
+                <label class="field">합계(원) <input type="number" id="expense-amount" min="0" step="1" required></label>
+                <button class="primary" type="submit">월 비용 저장</button>
+              </div>
+            </fieldset>
+          </form>
+          <p id="expense-error" class="message error" role="alert" hidden></p>
+          <p id="expense-status" class="message" role="status" hidden></p>
+          <p id="expense-total"></p>
+          <div class="table-wrap" id="expense-list"></div>
+        </section>
+
+        <section aria-labelledby="rate-title">
+          <h3 id="rate-title">옵션별 지정 마진</h3>
+          <p class="muted">시작일부터 다음 변경일 전까지 적용됩니다. 하루 총마진을 직접 입력한 날은 직접 입력한 값이 우선합니다. 새 마진은 택배비 차감 전 금액으로 넣고 포함 택배비는 0원으로 두세요. 기존에 포함 택배비가 2,700원인 경우 판매자배송에서만 그 금액을 되돌려 계산합니다.</p>
+          <form id="rate-form">
+            <fieldset id="rate-controls" disabled>
+              <div class="import-fields">
+                <label class="field">옵션 ID <input id="rate-id" required pattern="[0-9]+" inputmode="numeric"></label>
+                <label class="field">상품·옵션명 <input id="rate-name" required></label>
+                <label class="field">등급 <input id="rate-grade"></label>
+                <label class="field">적용 시작일 <input type="date" id="rate-from" required></label>
+                <label class="field">개당 마진(원) <input type="number" id="rate-amount" step="1" required></label>
+                <label class="field">기존 마진에 이미 포함된 택배비(원) <input type="number" id="rate-parcel" min="0" step="1" value="0" required></label>
+                <button class="primary" type="submit">지정 마진 저장</button>
+              </div>
+            </fieldset>
+          </form>
+          <p id="rate-error" class="message error" role="alert" hidden></p>
+          <p id="rate-status" class="message" role="status" hidden></p>
+          <details id="rate-history">
+            <summary>지정 마진 이력</summary>
+            <div class="table-wrap" id="rate-list"></div>
+          </details>
+        </section>
+      </div>
+    </details>
+    <section id="backups" class="settings panel" hidden>
+      <button type="button" id="backup">현재 장부 백업하기</button>
+      <p id="backup-result" class="muted" role="status"></p>
+    </section>
+    <noscript><p class="error">이 장부를 사용하려면 브라우저에서 자바스크립트를 허용해 주세요.</p></noscript>
+  </main>
+  <dialog id="manual-editor" aria-labelledby="manual-heading">
+    <form id="manual-form">
+      <h2 id="manual-heading">일별 마진·광고비 입력</h2>
+      <fieldset id="manual-controls">
+        <div class="import-fields">
+          <label class="field">날짜 <input id="manual-date" type="date" required></label>
+          <label class="field">마진 기준
+            <select id="manual-basis">
+              <option value="wing">WING 판매</option>
+              <option value="order">주문 기준 잠정</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted" id="manual-source"></p>
+        <div class="manual-grid">
+          <label class="field">하루 판매 마진 합계(원)
+            <input id="manual-amount" type="number" step="1" min="-1e9" max="1e9" placeholder="자동 계산">
+          </label>
+          <label class="field">이미 차감한 택배비 합계(원)
+            <input id="manual-parcel" type="number" step="1" min="-1e9" max="1e9" disabled>
+          </label>
+        </div>
+        <p class="muted">택배비·광고비·고정비를 빼기 전 하루 총마진을 입력하세요. 손실은 음수로 적습니다. 이미 차감한 택배비는 참고용입니다. 월 비용에 입력한 택배비는 별도로 차감합니다.</p>
+        <div class="import-fields">
+          <label class="field">하루 광고비(원) · 두 기준 공통
+            <input id="manual-ad" type="number" step="1" min="0" max="1e9" placeholder="원본 사용">
+          </label>
+          <p id="manual-ad-source" class="muted"></p>
+        </div>
+        <p class="muted">비워 두면 원래 자료를 씁니다. 0원은 직접 입력한 금액으로 저장됩니다. 직접 입력한 값은 새 파일을 올려도 유지됩니다.</p>
+        <p id="manual-net" aria-live="polite"></p>
+        <div class="preview-actions">
+          <button class="primary" type="submit" id="manual-save">저장</button>
+          <button type="button" id="manual-auto">마진 자동 계산</button>
+          <button type="button" id="manual-original">광고비 원본 사용</button>
+          <button type="button" id="manual-cancel">닫기</button>
+        </div>
+      </fieldset>
+      <p class="message error" role="alert" id="manual-error" hidden></p>
+    </form>
+  </dialog>
+</body>
+</html>

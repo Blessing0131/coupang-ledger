@@ -4,7 +4,7 @@
 - 트레이 아이콘 색으로 상태를 보여 준다(초록 정상 · 파랑 가져오는 중 · 노랑 확인 필요 · 빨강 문제 · 회색 설정 전).
 - 아이콘을 누르면 상태 창, 오른쪽 클릭하면 메뉴.
 - 키 입력·연결 테스트·자동 실행·연습→실제 전환을 모두 설정 창에서 한다(명령어 없음).
-- 정해진 간격(기본 30분)마다 수집하고, 문제가 생겼을 때만 Windows 알림을 띄운다.
+- 정해진 간격(기본 12시간)마다 수집하고, 문제가 생겼을 때만 Windows 알림을 띄운다.
 
 실행: python -m ledger.app   (실행 파일로 묶으면 더블클릭)
 """
@@ -24,6 +24,7 @@ from datetime import date, datetime
 from tkinter import messagebox, simpledialog, ttk
 
 from . import paths
+from .pc_ledger import open_pc_ledger
 from .alerts import Notifier
 from .config import Config, load_config, split_order_numbers
 from .coupang_client import CoupangError
@@ -33,7 +34,8 @@ from .jobs import collect_namhae, run_collection, supabase
 from .namhae_client import NamhaeClient, NamhaeError, NamhaeOrder, validate_order_number
 from .runlock import AlreadyRunning, RunLock, redirect_output_to_log
 from .runner import KEY_LIFETIME_DAYS, current_public_ip
-from .status import Status, evaluate, next_run_at
+from .status import Status, evaluate
+from .automatic import last_attempt, next_auto, pc_refresh, run_due
 from .store import Store
 from .timeutil import KST, now_kst
 from .tools import (autostart_enabled, create_desktop_shortcut, purge_mock, set_autostart, support_report,
@@ -74,7 +76,8 @@ class LedgerApp:
         self.config = load_config(paths.env_path())
         self.events: queue.Queue = queue.Queue()
         self.running = False
-        self.last_attempt: datetime | None = None
+        with closing(Store(self.config.db_path)) as store:
+            self.last_attempt = last_attempt(store, self.config.mode)
         self.last_level: str | None = None
         self.status = Status("gray", "준비 중이에요", "")
         self.coupang_ok = False
@@ -124,6 +127,7 @@ class LedgerApp:
             pystray.MenuItem("상태 보기", act("status"), default=True),
             pystray.MenuItem("지금 가져오기", act("collect")),
             pystray.MenuItem("장부 열기", act("web")),
+            pystray.MenuItem("PC 장부 열기", act("pc")),
             pystray.MenuItem("설정", act("settings")),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("끄기", act("quit")),
@@ -162,6 +166,8 @@ class LedgerApp:
                 self.collect_now()
             elif event == "web":
                 self.open_web()
+            elif event == "pc":
+                self.open_pc()
             elif event == "settings":
                 self.show_settings()
             elif event == "quit":
@@ -170,8 +176,8 @@ class LedgerApp:
 
     def _tick(self) -> None:
         now = datetime.now(KST)
-        if self.can_collect and not self.running and now >= next_run_at(self.last_attempt, self.config.collect_every_minutes, now):
-            self.collect_now()
+        if self.can_collect and not self.running and now >= next_auto(self.last_attempt, self.config.collect_every_minutes, now):
+            self.collect_now(automatic=True)
         self.refresh()
         self.root.after(15_000, self._tick)
 
@@ -199,7 +205,7 @@ class LedgerApp:
             return
         self.collect_now((start, end))
 
-    def collect_now(self, period=None) -> None:
+    def collect_now(self, period=None, *, automatic=False) -> None:
         if self.running:
             return
         if not self.can_collect:
@@ -209,12 +215,15 @@ class LedgerApp:
         self.running = True
         self.last_attempt = datetime.now(KST)
         self.refresh()
-        threading.Thread(target=self._collect_worker, args=(period,), daemon=True).start()
+        threading.Thread(target=self._collect_worker, args=(period, automatic), daemon=True).start()
 
-    def _collect_worker(self, period=None) -> None:
+    def _collect_worker(self, period=None, automatic=False) -> None:
         try:
             with RunLock(self.home / "ledger.lock"):
-                run_collection(self.config, AppNotifier(self.config), period=period)
+                if automatic:
+                    run_due(self.config, AppNotifier(self.config))
+                else:
+                    run_collection(self.config, AppNotifier(self.config), period=period)
         except AlreadyRunning as exc:
             print(exc)
         except CoupangError as exc:   # 키 없음, 확인 전 연결 등: 실행 자체를 못 함
@@ -245,6 +254,8 @@ class LedgerApp:
     def refresh(self) -> None:
         store = Store(self.config.db_path)
         try:
+            if not self.running:
+                self.last_attempt = last_attempt(store, self.config.mode) or self.last_attempt
             self.status = evaluate(store, self.config, datetime.now(KST), running=self.running)
         finally:
             store.close()
@@ -311,6 +322,8 @@ class LedgerApp:
             row=1, column=1, sticky="ew", padx=(4, 0), pady=4)
         ttk.Button(buttons, text="기간 지정 다시 가져오기", command=self.recover_period).grid(
             row=2, column=0, columnspan=2, sticky="ew", pady=4)
+        ttk.Button(buttons, text="PC 장부 열기", command=self.open_pc).grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=4)
         buttons.columnconfigure((0, 1), weight=1, uniform="b")
         tk.Label(win, text="이 창을 닫아도 수집은 계속돼요.\n완전히 끄려면 화면 오른쪽 아래 장부 아이콘을\n오른쪽 클릭 → 끄기.",
                  bg=PAPER, fg=SOFT, font=(FONT, 9), justify="center").pack(padx=14, pady=(6, 14))
@@ -325,13 +338,18 @@ class LedgerApp:
         self.s_title.config(text=s.title)
         self.s_detail.config(text="\n".join([s.detail, *s.tips]).strip())
         self.s_rows["마지막 수집"].config(text=f"{s.last_success:%m월 %d일 %H:%M}" if s.last_success else "아직 없음")
-        nxt = next_run_at(self.last_attempt, self.config.collect_every_minutes, datetime.now(KST))
+        nxt = next_auto(self.last_attempt, self.config.collect_every_minutes, datetime.now(KST))
         self.s_rows["다음 수집"].config(text="가져오는 중" if self.running else
                                      f"{nxt:%H:%M}쯤" if self.can_collect else "쿠팡 키 입력 후")
         self.s_rows["데이터"].config(text="연습용 가짜 데이터" if self.config.mode == "mock" else "실제 쿠팡")
         self.s_collect.state(["disabled"] if self.running else ["!disabled"])
 
     # ---------- 버튼 동작 ----------
+
+    def open_pc(self) -> None:
+        notice = open_pc_ledger()
+        if notice:
+            messagebox.showinfo(APP_TITLE, notice)
 
     def open_web(self) -> None:
         if self.config.web_url:
@@ -705,9 +723,9 @@ class SettingsWindow:
         row = tk.Frame(f, bg=CARD)
         row.pack(fill="x")
         self.vars["COLLECT_EVERY_MINUTES"] = tk.StringVar(value=str(c.collect_every_minutes))
-        ttk.Combobox(row, textvariable=self.vars["COLLECT_EVERY_MINUTES"], values=["30", "60", "120"],
+        ttk.Combobox(row, textvariable=self.vars["COLLECT_EVERY_MINUTES"], values=["360", "720", "1440"],
                      width=6, state="readonly").pack(side="left")
-        tk.Label(row, text="분마다", bg=CARD, fg=INK).pack(side="left", padx=6)
+        tk.Label(row, text="분 간격 · 오전 8시 어제 자료 우선", bg=CARD, fg=INK).pack(side="left", padx=6)
 
         self._heading(f, "안내에 쓸 정보")
         self._entry(f, "개발자 이름(선택)", "HELPER_NAME", c.helper_name)
@@ -813,6 +831,8 @@ def _dpi_aware() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args and args[0] in ("--pc-refresh", "--pc-all", "--pc-range"):
+        return pc_refresh(args)
     if signal_running_instance():
         return 0
     redirect_output_to_log(paths.log_path())

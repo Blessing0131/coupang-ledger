@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {smartAction,smartCosts,smartView} from './smartstore.mjs';
+import {naverClient,collectDay} from './naver.mjs';
+import {channelReport} from '../public/pc-ledger/channels.mjs';
+import {genSalt,compare} from 'bcryptjs';
+import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {startNaver} from './naver.mjs';
+
+const date='2027-01-01';
+const folderFor=t=>{
+ const dir=mkdtempSync(join(tmpdir(),'naver-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ return dir;
+};
+function order(id='123',overrides={}){
+ return {productOrderId:id,content:{order:{paymentDate:date+'T14:00:00+09:00',unwanted:'not-for-ledger'},
+  productOrder:{productOrderId:id,merchantChannelId:'111',productId:'456',itemNo:'22',productOrderStatus:'PAYED',
+   initialQuantity:2,remainQuantity:2,remainPaymentAmount:20000,paymentCommission:600,channelCommission:400,
+   expectedSettlementAmount:19000,...overrides}}};
+}
+test('결제일 중복 수집, 적용일별 원가와 두 채널 합산 검산',async t=>{
+ const folder=folderFor(t),read=async()=>[order()];
+ assert.equal(await collectDay(folder,read,date,true),true);
+ assert.equal(await collectDay(folder,read,date,true),false);
+ const first=smartView(folder);
+ assert.equal(first.days[0].goods,null);
+ assert.equal(first.days[0].fee,1000);
+ smartCosts(folder,{date,revision:0,units:{'456/22':4000},shipping:2700,ad:300,extra:0,share:true});
+ const shared=smartView(folder,true);
+ assert.equal(shared.days[0].goods,8000);
+ assert.doesNotMatch(JSON.stringify(shared),/123|456|not-for-ledger/);
+ const report=channelReport({month:'2027-01',today:'2027-01-02',cp:[{date,amount:40000,margin:20000,ad:1000}],
+   smart:shared.days,expenses:[{month:'2027-01',category:'택배비',amount:3500}]});
+ assert.deepEqual(report.days[0].all,{amount:60000,cost:33000,margin:27000});
+ assert.equal(report.month.all.margin,23500);
+ assert.equal(report.month.all.cost,36500);
+ await collectDay(folder,async()=>[order('123',{remainQuantity:1,remainPaymentAmount:10000})],date,false);
+ const changed=smartView(folder).days[0];
+ assert.equal(changed.goods,4000);
+ assert.equal(changed.amount,10000);
+ assert.equal(changed.fee,null);
+ assert.equal(changed.ad,300);
+ await assert.rejects(collectDay(folder,async()=>[],date,true));
+ assert.equal(smartView(folder).days[0].amount,10000);
+});
+
+const page=(contents,page=1,hasNext=false)=>Response.json({data:{contents,pagination:{page,hasNext}}});
+test('SELF 서명과 토큰 갱신, 한국 결제일, 수량 클레임과 페이지 조회',async()=>{
+ const id=randomUUID(),secret=await genSalt(4),now=()=>Date.parse(date);
+ let logins=0,reads=0;
+ const request=async(url,options)=>{
+   const u=new URL(url);
+   assert.equal(u.origin,'https://api.commerce.naver.com');
+   assert.equal(options.redirect,'error');
+   if(u.pathname.endsWith('/oauth2/token')){
+     logins++;
+     assert.equal(options.method,'POST');
+     assert.equal(options.body.get('type'),'SELF');
+     assert.equal(options.body.get('grant_type'),'client_credentials');
+     assert.ok(await compare(id+'_'+now(),Buffer.from(options.body.get('client_secret_sign'),'base64').toString()));
+     return Response.json({access_token:randomUUID(),expires_in:10800});
+   }
+   assert.equal(u.pathname,'/external/v1/pay-order/seller/product-orders');
+   assert.equal(u.searchParams.get('from'),date+'T00:00:00.000+09:00');
+   assert.equal(u.searchParams.get('to'),date+'T23:59:59.999+09:00');
+   assert.equal(u.searchParams.get('quantityClaimCompatibility'),'true');
+   assert.equal(u.searchParams.get('rangeType'),'PAYED_DATETIME');
+   assert.ok(options.headers.Authorization.startsWith('Bearer '));
+   if(++reads===1)return new Response(null,{status:401});
+   return u.searchParams.get('page')==='1'?page([order()],1,true):page([order('991')],2);
+ };
+ const load=naverClient({id,secret},{request,now,pause:async()=>{}});
+ assert.equal((await load(date)).length,2);
+ assert.equal((await load(date)).length,2);
+ assert.equal(logins,2);
+ assert.equal(reads,5);
+});
+test('조회 실패·중복·다른 스토어·날짜 변경은 기존 결제일을 보존하고 개인정보를 저장하지 않는다',async t=>{
+ const folder=folderFor(t);
+ await collectDay(folder,async()=>[order()],date,true);
+ const fake=async result=>collectDay(folder,async()=>result,date,true);
+ for(const bad of [[order(),order()],[order('123',{merchantChannelId:'222'})],[order('123',{remainPaymentAmount:null})],
+   [order('123',{productOrderStatus:'RETURNED'})],[order('123',{remainQuantity:0})]]){
+   await assert.rejects(fake(bad));
+ }
+ await assert.rejects(collectDay(folder,async()=>[order()],'2027-01-02',true));
+ assert.equal(smartView(folder).days[0].amount,20000);
+ assert.equal(readFileSync(join(folder,'smartstore.sqlite3')).includes('not-for-ledger'),false);
+ await fake([order('123',{productOrderStatus:'RETURNED',remainQuantity:0,remainPaymentAmount:0,paymentCommission:0,channelCommission:0})]);
+ const d=smartView(folder).days[0];
+ assert.equal(d.amount,0);
+ assert.equal(d.goods,0);
+ assert.equal(d.review,true);
+ assert.equal(d.fee,0);
+ assert.throws(()=>smartAction(folder,'preview',{date,items:[]}),/수기/);
+});
+test('두 번째 페이지 오류와 호출 제한은 0원으로 바꾸지 않는다',async t=>{
+ const folder=folderFor(t),id=randomUUID(),secret=await genSalt(4);
+ await collectDay(folder,async()=>[order()],date,false);
+ for(const status of [429,500,200]){
+   const load=naverClient({id,secret},{pause:async()=>{},request:async url=>{
+     if(url.endsWith('token'))return Response.json({access_token:randomUUID(),expires_in:3600});
+     if(new URL(url).searchParams.get('page')==='1')return page([order('222')],1,true);
+     return Response.json({error:'not-for-ledger'},{status});
+   }});
+   await assert.rejects(collectDay(folder,load,date,true),status===429?/호출 한도/:/확인/);
+ }
+ assert.equal(smartView(folder,true).days.length,0);
+ assert.equal(smartView(folder).days[0].amount,20000);
+});
+test('자동 실행은 어제 우선, 중복 요청 억제, 기간 재시도와 연결 해제',async t=>{
+ const folder=folderFor(t),dates=[];
+ let saved,updates=0;
+ const vault={save:async v=>{saved=v;},exists:()=>!!saved,read:async()=>saved,clear:async()=>{saved=null;}};
+ const runner=startNaver({folder,vault,now:()=>Date.parse('2027-01-02T12:00:00+09:00'),
+   changed:()=>updates++,pause:async()=>{},client:()=>async d=>{dates.push(d);return d===date?[order()]:[];}});
+ await runner.run({action:'auto'});
+ assert.equal(dates.length,0);
+ const id=randomUUID();
+ const work=runner.run({action:'connect',id,secret:randomUUID(),share:true});
+ assert.throws(()=>runner.run({action:'recent'}),/진행 중/);
+ await work;
+ assert.equal(dates[0],date);
+ assert.equal(updates,1);
+ assert.ok(runner.status().connected);
+ assert.ok(!JSON.stringify(runner.status()).includes(id));
+ await runner.run({action:'auto'});
+ assert.equal(dates.length,8);
+ await runner.run({action:'range',from:date,to:date});
+ assert.equal(updates,2);
+ assert.equal(dates.length,9);
+ await assert.rejects(runner.run({action:'range',from:'2026-10-01',to:date}),/31일/);
+ await runner.run({action:'disconnect'});
+ assert.equal(runner.status().connected,false);
+ assert.equal(smartView(folder,true).days.length,8);
+});
+test('원가 적용일, 일별 대체값, 미공유, 월 확정 광고비와 비용을 각각 한 번만 반영',async t=>{
+ const folder=folderFor(t);
+ for(const [i,d] of ['2026-12-31',date].entries()){
+   const o=order(String(i+1));
+   o.content.order.paymentDate=d+'T09:00:00+09:00';
+   await collectDay(folder,async()=>[o],d,false);
+   smartCosts(folder,{revision:i,date:d,units:{'456/22':i?5000:3000},ad:0,shipping:0,share:false});
+ }
+ assert.equal(smartView(folder,true).days.length,0);
+ assert.deepEqual(smartView(folder).days.map(d=>d.goods),[6000,10000]);
+ assert.throws(()=>smartCosts(folder,{revision:0,date,units:{},share:true}),/다른 창/);
+ smartCosts(folder,{revision:2,date,units:{},goods:9200,fee:500,ad:0,shipping:0,extra:300,share:true});
+ const cp=Array.from({length:31},(_,i)=>({date:'2027-01-'+String(i+1).padStart(2,'0'),amount:1000,margin:400,ad:100}));
+ const report=channelReport({month:'2027-01',today:'2027-02-01',cp,smart:smartView(folder,true).days,
+   expenses:[{month:'2027-01',category:'택배비',amount:500}],confirmed:2000});
+ assert.deepEqual(report.month.naver,{amount:20000,cost:10000,margin:10000});
+ assert.equal(report.month.cp.margin,9900);
+ assert.equal(report.month.all.margin,19900);
+ assert.equal(report.days[0].all.margin,10300);
+ assert.equal(report.days[1].all.margin,null);
+ assert.match(report.issues.naver.join(' '),/판매 자료/);
+});
+test('공유 일자의 누락 비용은 0원과 다르며 미확인 주문은 월 이익에 넣지 않는다',()=>{
+ const smart=[{date,amount:20000,quantity:2,goods:8000,fee:1000,shipping:0,ad:null,extra:0},
+  {date:'2027-01-02',amount:90000,quantity:1,goods:null,fee:2000,ad:500,shipping:0,extra:0,stale:true}];
+ const result=channelReport({month:'2027-01',today:'2027-01-03',smart,cp:[]});
+ assert.equal(result.days[0].naver.margin,null);
+ assert.equal(result.month.naver.amount,110000);
+ assert.equal(result.month.naver.margin,10500);
+ assert.equal(result.month.all.margin,null);
+ assert.match(result.issues.naver.join(' '),/광고비 1일 누락/);
+ assert.match(result.issues.naver.join(' '),/매입원가 2일 누락/);
+ assert.match(result.issues.naver.join(' '),/이전 자료/);
+ smart[0].ad=0;
+ assert.equal(channelReport({month:'2027-01',today:'2027-01-03',smart,cp:[]}).days[0].naver.margin,11000);
+});
+test('오프라인 후 지정일만 재조회해도 다른 실패일은 남고 수기 날은 덮어쓰지 않는다',async t=>{
+ const folder=folderFor(t);
+ const manual={date,source:'smartstore',items:[{product:'456',line:'123',quantity:1,amount:8000}],amount:8000,quantity:1,share:false};
+ smartAction(folder,'save',manual,null);
+ let offline=true;
+ const runner=startNaver({folder,changed:()=>{},now:()=>Date.parse('2027-01-02'),
+   vault:{exists:()=>true,read:async()=>({share:false})},pause:async()=>{},client:()=>async d=>{
+     if(offline)throw Error('not-for-ledger');
+     return d===date?[order()]:[];
+   }});
+ await runner.run({action:'recent'});
+ assert.deepEqual(runner.status().outstanding,[date,'2027-01-02']);
+ assert.ok(!JSON.stringify(runner.status()).includes('not-for-ledger'));
+ offline=false;
+ await runner.run({action:'range',from:'2027-01-02',to:'2027-01-02'});
+ assert.deepEqual(runner.status().outstanding,[date]);
+ await runner.run({action:'recent'});
+ assert.equal(smartView(folder).days[0].amount,8000);
+ assert.equal(smartView(folder).days[1].amount,0);
+ assert.match(runner.status().message,/수기/);
+});

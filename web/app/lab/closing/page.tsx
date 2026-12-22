@@ -1,3 +1,5 @@
+import { pcSnapshotResponse } from "@/lib/pc-snapshot";
+import { pcClosingMonth } from "@/lib/pc-closing";
 import Link from "next/link";
 import NoData from "@/components/NoData";
 import PageHeader from "@/components/PageHeader";
@@ -15,12 +17,19 @@ const money = (v:number|null)=>v===null ? "미확정" : won(v);
 
 async function source(snapshot:Snapshot,month:string):Promise<ClosingInput|null> {
   if (!supabaseEnabled()) return snapshot.mode==="mock" ? snapshot.demoClosing?.[month] ?? null : null;
+  const bound=!!process.env.PC_LEDGER_VIEWER;
   const [{raw,meta},reports,costs] = await Promise.all([
-    loadLedger(),loadDailyReports(month,snapshot.today),loadSellingCosts(),
+    loadLedger(),bound ? null : loadDailyReports(month,snapshot.today),loadSellingCosts(),
   ]);
+  let pc;
+  if(bound) {
+    const response=await pcSnapshotResponse();
+    if(!response.ok || meta.mode==="mock")return null;
+    try {pc=pcClosingMonth(month,await response.json());} catch {return null;}
+  }
   const own = (r:{source?:string})=>Boolean(r.source?.startsWith("mock"))===(meta.mode==="mock");
   return {raw:{...raw,orders:raw.orders.filter(own),claims:raw.claims.filter(own),sales:raw.sales.filter(own)},
-    days:salesMonthDays(month,reports ?? []),rules:costs?.rules ?? [],rates:costs?.rates ?? []};
+    ...(pc??{days:salesMonthDays(month,reports ?? [])}),rules:costs?.rules ?? [],rates:costs?.rates ?? []};
 }
 
 export default async function Closing({searchParams}:{searchParams:Promise<{month?:string}>}) {
@@ -39,7 +48,7 @@ export default async function Closing({searchParams}:{searchParams:Promise<{mont
     day:d.date,channel:channelNames[p.channel],order:o.order_id,option:l.id,amount:o.net,
   })))));
   const sales=settlements.map(s=>({day:s.day,channel:s.channel?channelNames[s.channel]:"미분류",
-    order:s.order_id!,option:s.vendor_item_id,amount:Number(s.settlement_amount)}));
+    order:s.order_id??"",option:s.vendor_item_id,amount:Number(s.settlement_amount)}));
   return <main className="closing">
     <PageHeader snapshot={{...snapshot,months}} month={month} title={month+" 월 마감 대조"} basePath="/lab/closing"/>
     <section className="panel">
@@ -60,18 +69,21 @@ export default async function Closing({searchParams}:{searchParams:Promise<{mont
     </section>
     <section className="panel">
       <h2>광고비와 판매 마진 · 잠정</h2>
+      {input.pcUpdated && <p>PC 장부 반영 {new Date(input.pcUpdated).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}</p>}
+      {report.confirmed && <p>월 확정 광고비 적용 · 일별 합계 {money(report.dailyAds)} · 일별 금액은 재배분하지 않습니다.</p>}
       <p>집행 광고비 {money(report.ads)} · Wing 매출에서 차감 후 {money(report.afterAds)}</p>
       <p>판매 마진 {money(report.margin)} · 광고비 차감 후 {money(report.afterMargin)}</p>
-      {report.manualAds && <p className="warn">수기 광고비가 있어요. 중복을 피하려고 일별 광고 자료만 반영했어요.</p>}
-      <p className="panel-note">Wing 판매일 매출에서 원가(연결된 출고 또는 원가 이력), 부가세 포함 예상 수수료·물류비·포장비를 한 번씩 뺍니다. 광고는 집행일 CSV 우선, 없으면 일별 보관값을 사용합니다. 고정비와 반품 추가비는 제외합니다.</p>
+      {report.manualAds && <p className="warn">비용 장부의 광고비는 중복 차감하지 않습니다.</p>}
+      <p className="panel-note">Wing 판매일 매출에서 원가(연결된 출고 또는 원가 이력), 부가세 포함 예상 수수료·물류비·포장비를 한 번씩 뺍니다. 광고는 PC 직접 입력, 광고센터, 상세 보고서, 보관값 순입니다. 부가세는 원본 표시액을 유지합니다. 고정비와 반품 추가비는 제외합니다.</p>
       <Link className="inline-link" href="/costs">원가와 판매비용 확인</Link>
     </section>
-    <Compare key={month} month={month} orders={orders} sales={sales}/>
+    <Compare incomplete={incomplete} key={month} month={month} orders={orders} sales={sales}/>
     <section className="panel"><h2>날짜별 차이와 거래</h2>
       {daily.map(d=><details key={d.date}>
         <summary>{d.date.slice(5)} · {d.parts.map(p=>channelNames[p.channel]+" "+money(p.diff)).join(" / ")}</summary>
-        <p>광고 {money(d.ads)} · 차감 후 {money(d.afterAds)}</p>
-        <Link className="inline-link" href={"/daily?month="+month+"&day="+d.date+"#daily-upload"}>Wing·광고 자료 보완</Link>
+        <p>광고 {money(d.ads)} ({d.adSource}) · 차감 후 {money(d.afterAds)}</p>
+        {d.adDifference!=null && <p>광고센터 − 상세 보고서 {money(d.adDifference)}</p>}
+        {input.pcUpdated ? <p>보완은 PC 장부에서 해 주세요.</p> : <Link className="inline-link" href={"/daily?month="+month+"&day="+d.date+"#daily-upload"}>Wing·광고 자료 보완</Link>}
         {d.parts.map(p=><section key={p.channel}>
           <h3>{channelNames[p.channel]} · Wing {money(p.revenue)}</h3>
           {p.lines.map(l=><details key={l.id}>

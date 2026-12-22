@@ -128,7 +128,7 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     state_key = f"coverage:{mode}"
     sections_state = json.loads(store.get_state(state_key) or "{}")
     earliest = today - timedelta(days=config.initial_backfill_days)
-    window_from, window_to = period or (today - timedelta(days=config.refetch_days), today)
+    window_from, window_to = period or (today - timedelta(days=max(1, config.refetch_days)), today)
 
     def section_from(name: str) -> date:
         if period:
