@@ -10,6 +10,8 @@ import {openStore} from './store.mjs';
 import {readHistory, historyView} from './history.mjs';
 import {sellerUnitMargin} from './lib/option-margins.ts';
 import {applyManual} from './ledger.mjs';
+import {markConflicts,unresolved} from './conflicts.mjs';
+import {readConfirmed} from './ledger-files.mjs';
 
 // Keep the existing lower bound for private WING sales. Rates can start earlier.
 // Never include credentials, order records, raw reports, paths or free-form notes.
@@ -17,8 +19,10 @@ export const firstMonth = '2026-01';
 const adKeys = ['manualAd','center','report','archiveAd'];
 const finite = Number.isFinite;
 const validId = id => typeof id === 'string' && /^\d{1,30}$/.test(id);
+// 문구에는 날짜와 항목 이름만 넣는다. PC 화면에 그대로 보여 준다.
+export class PrepareError extends Error {}
 function check(ok, message) {
-  if (!ok) throw new Error(message);
+  if (!ok) throw new PrepareError(message);
 }
 function label(value) {
   if (value == null) return undefined;
@@ -41,6 +45,10 @@ function projectItem(i) {
     amount:i.amount,quantity:i.quantity,unitMargin:i.unitMargin,margin:i.margin,
     cancelQuantity:i.cancelQuantity,cancelAmount:i.cancelAmount};
 }
+function at(place,operation) {
+  try { return operation(); }
+  catch(e) { throw e instanceof PrepareError ? new PrepareError(place+' '+e.message) : e; }
+}
 export function project(view) {
   const seen = new Set(), rows = [], pending = [];
   for (const d of view.ledger) {
@@ -50,18 +58,18 @@ export function project(view) {
     if (d.amount == null) {
       check(!seen.has(d.date) && !d.items?.length && d.quantity==null &&
         (d.margin==null || (d.manualMargin===true && finite(d.margin))) &&
-        adKeys.every(k=>d[k]==null || (finite(d[k]) && d[k]>=0)), '미완료 날짜의 자료를 확인하세요.');
+        adKeys.every(k=>d[k]==null || (finite(d[k]) && d[k]>=0)), d.date+' 광고비 또는 직접 입력한 마진을 확인하세요.');
       seen.add(d.date);
-      if(adSource || d.margin!=null) pending.push({date:d.date,adSource,ad:adSource?d[adSource]:null,margin:d.margin??null});
+      if(adSource || d.margin!=null) pending.push({date:d.date,adSource,ad:adSource?d[adSource]:null,margin:d.margin??null,...(d.conflict&&{conflict:true})});
       continue;
     }
     check(reportDate(d.date) && !seen.has(d.date) && finite(d.amount) &&
       Number.isSafeInteger(d.quantity) && (d.margin == null || finite(d.margin)) &&
       [d.parcel,d.automaticMargin].every(v=>v==null || finite(v)) &&
       [d.manualMargin,d.workbookMargin].every(v=>v==null || typeof v==='boolean') &&
-      adKeys.every(k=>d[k]==null || (finite(d[k]) && d[k]>=0)), '날짜 중복 또는 일별 금액 오류입니다.');
+      adKeys.every(k=>d[k]==null || (finite(d[k]) && d[k]>=0)), d.date+' 날짜가 겹치거나 일별 금액에 오류가 있습니다.');
     seen.add(d.date);
-    const items = d.items.map(projectItem).filter(i=>i.quantity||i.amount||i.cancelAmount||i.cancelQuantity);
+    const items = d.items.map(item=>at(d.date,()=>projectItem(item))).filter(i=>i.quantity||i.amount||i.cancelAmount||i.cancelQuantity);
     if (d.items.length) {
       for (const key of ['amount','quantity']) {
         check(items.reduce((s,i)=>s+i[key],0) === d[key], d.date+' 옵션 합계가 일별 판매 자료와 다릅니다.');
@@ -74,12 +82,13 @@ export function project(view) {
     }
     rows.push({date:d.date,amount:d.amount,quantity:d.quantity,margin:d.margin,
       manual:d.manualMargin,auto:d.automaticMargin,book:d.workbookMargin,parcel:d.parcel,
-      source:sourceLabel(d.source),adSource,...(finite(d.center)&&finite(d.report)?{adDifference:d.center-d.report}:{}),ad:adSource?d[adSource]:null,items});
+      source:sourceLabel(d.source),adSource,...(d.conflict&&{conflict:true}),...(finite(d.center)&&finite(d.report)?{adDifference:d.center-d.report}:{}),ad:adSource?d[adSource]:null,items});
   }
   check(rows.length,'조회할 판매 자료가 없습니다.');
   const rates = view.rates.map(r=>{
     check(validId(r.id) && reportDate(r.from) && finite(r.unitMargin),'옵션별 마진을 확인하세요.');
-    return {id:r.id,from:r.from,name:label(r.name),grade:label(r.grade),unitMargin:r.unitMargin,sellerUnitMargin:sellerUnitMargin(r.unitMargin,r.parcel)};
+    const [name,grade]=at('옵션 '+r.id,()=>[label(r.name),label(r.grade)]);
+    return {id:r.id,from:r.from,name,grade,unitMargin:r.unitMargin,sellerUnitMargin:sellerUnitMargin(r.unitMargin,r.parcel)};
   });
   const expenses = view.expenses.filter(e=>e.month>=firstMonth).map(({category,month,amount})=>{
     check(reportDate(month+'-01') && EXPENSE_CATEGORIES.includes(category) && category!=='광고비'
@@ -109,7 +118,7 @@ export function prepare(folder) {
   const db=openStore(join(folder,'daily.sqlite3'),{demo:true});
   try {
     const settings=db.settings(), view=historyView(history,db.list(),settings);
-    view.ledger=applyManual(view.ledger,settings.manual);
+    view.ledger=markConflicts(applyManual(view.ledger,settings.manual),unresolved(folder,db,history,settings.manual));
     const data=project(view);
     const smart=smartView(folder,true).days;
     if(smart.length){
@@ -125,12 +134,11 @@ export function prepare(folder) {
     if(existsSync(status)){
       try{data.checks=publicChecks(JSON.parse(readFileSync(status,'utf8')));}catch{ /* optional status */ }
     }
-    const file=join(folder,'confirmed-ads.json');
-    const ads=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
     // Monthly confirmations live separately in the deployed calculator.
+    let ads;
+    try { ads=readConfirmed(join(folder,'confirmed-ads.json')); }
+    catch { check(false,'월 광고비 확정 파일(confirmed-ads.json)을 읽지 못했습니다.'); }
     const confirmations=Object.entries(ads).filter(([k])=>k>=firstMonth);
-    check(confirmations.every(([k,v])=>reportDate(k+'-01') && Number.isSafeInteger(v) && v>=0),
-      '월 광고비 확정액을 확인하세요.');
     return {data,confirmations};
   } finally { db.close(); }
 }

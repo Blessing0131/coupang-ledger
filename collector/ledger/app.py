@@ -35,7 +35,7 @@ from .namhae_client import NamhaeClient, NamhaeError, NamhaeOrder, validate_orde
 from .runlock import AlreadyRunning, RunLock, redirect_output_to_log
 from .runner import KEY_LIFETIME_DAYS, current_public_ip
 from .status import Status, evaluate
-from .automatic import last_attempt, next_auto, pc_refresh, run_due
+from .automatic import last_attempt, next_auto, pc_refresh, retry_count, run_due
 from .store import Store
 from .timeutil import KST, now_kst
 from .tools import (autostart_enabled, create_desktop_shortcut, purge_mock, set_autostart, support_report,
@@ -78,6 +78,7 @@ class LedgerApp:
         self.running = False
         with closing(Store(self.config.db_path)) as store:
             self.last_attempt = last_attempt(store, self.config.mode)
+            self.retries = retry_count(store, self.config.mode)
         self.last_level: str | None = None
         self.status = Status("gray", "준비 중이에요", "")
         self.coupang_ok = False
@@ -176,7 +177,8 @@ class LedgerApp:
 
     def _tick(self) -> None:
         now = datetime.now(KST)
-        if self.can_collect and not self.running and now >= next_auto(self.last_attempt, self.config.collect_every_minutes, now):
+        if self.can_collect and not self.running and now >= next_auto(
+                self.last_attempt, self.config.collect_every_minutes, now, self.retries):
             self.collect_now(automatic=True)
         self.refresh()
         self.root.after(15_000, self._tick)
@@ -256,6 +258,7 @@ class LedgerApp:
         try:
             if not self.running:
                 self.last_attempt = last_attempt(store, self.config.mode) or self.last_attempt
+                self.retries = retry_count(store, self.config.mode)
             self.status = evaluate(store, self.config, datetime.now(KST), running=self.running)
         finally:
             store.close()
@@ -338,7 +341,7 @@ class LedgerApp:
         self.s_title.config(text=s.title)
         self.s_detail.config(text="\n".join([s.detail, *s.tips]).strip())
         self.s_rows["마지막 수집"].config(text=f"{s.last_success:%m월 %d일 %H:%M}" if s.last_success else "아직 없음")
-        nxt = next_auto(self.last_attempt, self.config.collect_every_minutes, datetime.now(KST))
+        nxt = next_auto(self.last_attempt, self.config.collect_every_minutes, datetime.now(KST), self.retries)
         self.s_rows["다음 수집"].config(text="가져오는 중" if self.running else
                                      f"{nxt:%H:%M}쯤" if self.can_collect else "쿠팡 키 입력 후")
         self.s_rows["데이터"].config(text="연습용 가짜 데이터" if self.config.mode == "mock" else "실제 쿠팡")

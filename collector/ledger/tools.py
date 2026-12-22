@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -12,6 +13,7 @@ from . import BUILD, __version__
 from .config import Config
 from .coupang_client import (AuthError, CoupangClient, CoupangError, PermanentError, RateLimitedError,
                              TransientError)
+from .diagnose import redact
 from .mock_coupang import PRODUCTS
 from .store import Store
 from .supabase_sync import SupabaseError, SupabaseSync
@@ -208,6 +210,18 @@ def create_desktop_shortcut(command: list[str], working_dir: Path, name: str = "
 SECRET_HINTS = ("KEY", "SECRET", "TOKEN", "WEBHOOK", "PASSWORD")
 
 
+PHONE = re.compile(r"(?<!\d)0\d{1,3}[- ]?\d{3,4}[- ]?\d{4}(?!\d)")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def mask_support(text: str, config: Config) -> str:
+    """마지막 안전장치. 오류 글에 섞여 들어온 업체코드·키·전화번호·이메일을 가린다."""
+    for value in (config.access_key, config.secret_key, config.supabase_secret_key, config.vendor_id):
+        if value:
+            text = text.replace(value, "<가림>")
+    return EMAIL.sub("<가림>", PHONE.sub("<가림>", text))
+
+
 def support_report(store: Store, config: Config, log_file: Path, lines: int = 40) -> str:
     """개발자에게 보낼 정보. 키·비밀값은 넣지 않는다."""
     runs = [
@@ -232,9 +246,9 @@ def support_report(store: Store, config: Config, log_file: Path, lines: int = 40
     diag_dir = Path(config.db_path).resolve().parent / "diagnostics"
     if diag_dir.is_dir():
         for path in sorted(diag_dir.glob("*.json")):
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = _diagnostic_text(path)
             diagnostics += [f"--- 진단 {path.name} ---", text[:2500] + (" …(잘림)" if len(text) > 2500 else "")]
-    return "\n".join([
+    return mask_support("\n".join([
         "[쿠팡 장부 문제 해결 정보]",
         *([f"못 가져온 부분: {problems}"] if problems else []),
         f"버전 {__version__} ({BUILD}) · {platform.system()} {platform.release()} · Python {platform.python_version()}",
@@ -243,7 +257,24 @@ def support_report(store: Store, config: Config, log_file: Path, lines: int = 40
         "--- 최근 기록 ---",
         *tail,
         *diagnostics,
-    ])
+    ]), config)
+
+
+def _diagnostic_text(path: Path) -> str:
+    """예전 버전이 남긴 진단 파일도 지금 기준으로 한 번 더 거른 뒤 붙인다."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return "(읽을 수 없는 진단 파일)"
+    if not isinstance(data, dict):
+        return "(읽을 수 없는 진단 파일)"
+    clean = {"saved_at": str(data.get("saved_at", ""))[:25], "ok": data.get("ok") is True}
+    if "error" in data:
+        error = re.match(r"[A-Za-z]+Error(: ([A-Za-z][A-Za-z0-9_]{0,40}|[1-5]\d{2}))?(?=$|[^A-Za-z0-9_])", str(data["error"]))
+        clean["error"] = error.group() if error else "(내용 생략)"
+    if "sample" in data:
+        clean["sample"] = redact(data["sample"])
+    return json.dumps(clean, ensure_ascii=False, indent=1)
 
 
 # pytest 가 이름만 보고 시험 함수로 착각하지 않게

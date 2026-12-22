@@ -40,10 +40,11 @@ export function smartSummary(folder,sharedOnly=false){
   if(!existsSync(filename(folder)))return [];
   const store=openStore(filename(folder),{demo:true});
   try{
-    return store.list().filter(d=>d.share===true||!sharedOnly).map(d=>{
+    const settings=store.settings();
+    return store.list().filter(d=>!sharedOnly||scopeOf(d,settings)!=='none').map(d=>{
       check(d.source==='smartstore'&&reportDate(d.date)&&Number.isSafeInteger(d.quantity)&&Number.isSafeInteger(d.amount),
         '스마트스토어 장부를 확인하세요.');
-      return {date:d.date,quantity:d.quantity,amount:d.amount,...(!sharedOnly&&{share:d.share===true})};
+      return {date:d.date,quantity:d.quantity,amount:d.amount,...(!sharedOnly&&{scope:scopeOf(d,settings)})};
     });
   }finally{store.close();}
 }
@@ -68,7 +69,11 @@ export function smartAction(folder,action,day,expected){
       throw new StoreError('미리보기 이후 자료가 변경됐습니다. 다시 확인하세요.');
     check(!prior||prior.items.every(item=>items.get(item.line)===item.product),
       '기존 상품주문이 빠지거나 상품번호가 다릅니다. 전액 취소는 수량과 금액을 0으로 남기세요.');
-    if(action==='save')return store.save(day,expected);
+    if(action==='save'){
+      const config=store.settings(),next=choose(day,config);
+      const shared=next!==config&&store.configure(config.revision,next);
+      return store.save(day,expected)||shared;
+    }
     return prior;
   }finally{store.close();}
 }
@@ -83,11 +88,33 @@ const total=values=>{
   check(Number.isSafeInteger(value),'네이버 비용 합계를 확인하세요.');
   return value;
 };
+// 휴대폰 장부로 실제로 나가는 범위. 표시와 전송이 같은 규칙을 쓴다.
+export function scopeOf(day,settings){
+  const m=settings.manual?.[day.date]??{};
+  if(m.share??day.profitShare??false)return 'profit';
+  return day.share===true&&m.share!==false?'sales':'none';
+}
+// 표를 다시 등록하면서 고른 공유 여부가 전에 비용 화면에서 고른 것보다 우선한다.
+function choose(day,settings){
+  const m=settings.manual?.[day.date];
+  if(day.origin==='naver'||m?.share===undefined||m.share===day.share)return settings;
+  const {share:unused,...rest}=m;
+  return {...settings,manual:{...settings.manual,[day.date]:day.share?rest:{...rest,share:false}}};
+}
+// 저장하기 전에 그대로 저장했을 때의 공유 범위를 알려준다.
+export function smartScope(folder,day){
+  if(!existsSync(filename(folder)))return {scope:scopeOf(day,{}),changed:false};
+  const store=openStore(filename(folder),{demo:true});
+  try{
+    const config=store.settings(),next=choose(day,config);
+    return {scope:scopeOf(day,next),changed:next!==config};
+  }finally{store.close();}
+}
 function daily(day,settings,shared){
   const m=settings.manual?.[day.date]??{};
   const result={date:day.date,quantity:day.quantity,amount:day.amount};
-  const share=m.share??day.profitShare??false;
-  if(shared&&!share)return day.share&&m.share!==false?result:null;
+  const scope=scopeOf(day,settings);
+  if(shared&&scope!=='profit')return scope==='sales'?result:null;
   const prices=new Map();
   for(const r of settings.rates)if(r.from<=day.date&&(!prices.has(r.id)||prices.get(r.id).from<r.from))prices.set(r.id,r);
   const products=new Map();
@@ -104,8 +131,15 @@ function daily(day,settings,shared){
   const changed=m.basis&&(m.basis.amount!==day.amount||m.basis.quantity!==day.quantity);
   const costs={goods:m.goods??goods,fee:m.fee??fee,shipping:m.shipping??null,ad:m.ad??null,extra:m.extra??0,
     review:!!changed||day.items.some(i=>i.review===true),estimatedFee:m.fee==null&&fee!=null&&day.quantity>0};
+  if(day.items.some(i=>i.open===true))costs.open=true;
   if(shared)return {...result,...costs};
-  return {...result,...costs,share,api:day.origin==='naver',list,manual:m,autoFee:fee,autoGoods:goods};
+  return {...result,...costs,share:scope==='profit',scope,api:day.origin==='naver',list,manual:m,autoFee:fee,autoGoods:goods};
+}
+
+export function smartDays(folder){
+  if(!existsSync(filename(folder)))return [];
+  const store=openStore(filename(folder),{demo:true});
+  try{return store.list();}finally{store.close();}
 }
 
 export function smartView(folder,shared=false){

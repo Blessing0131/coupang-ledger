@@ -41,6 +41,7 @@
 ```bash
 cd collector && python -m pip install pytest && python -m pytest -q tests
 cd web && npm ci && npm run typecheck && npm test
+cd web && node --no-warnings pc/check.mjs && node --no-warnings --test --test-isolation=none pc/*.test.mjs   # PC 장부, Node 24
 ```
 
 테스트 개수는 문서에 적지 않는다(명령만). 화면을 바꾸면 `cd web && npm run demo`(개발자 검토 모드)로 휴대폰 폭(390px)에서 가로로 넘치지 않는지 본다.

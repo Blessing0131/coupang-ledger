@@ -187,8 +187,9 @@ export function openStore(path, {demo=false}={}) {
           if(checkSchema(source)!==VERSION) throw new StoreError('검산용 파일 버전을 확인해 주세요.');
           const insert=db.prepare('INSERT INTO days SELECT ?, ?');
           for(const row of source.prepare('SELECT date,payload FROM days').iterate()) insert.run(row.date,row.payload);
-          const settings=source.prepare('SELECT payload FROM settings_history ORDER BY revision DESC LIMIT 1').get();
-          if(settings) db.prepare('INSERT INTO settings_history(payload) VALUES (?)').run(settings.payload);
+          const settings=source.prepare('SELECT revision,payload FROM settings_history ORDER BY revision DESC LIMIT 1').get();
+          // 번호를 그대로 옮겨야 읽기용 사본으로 연 화면에서도 저장 시점의 충돌을 바르게 가린다.
+          if(settings) db.prepare('INSERT INTO settings_history(revision,payload) VALUES (?,?)').run(settings.revision,settings.payload);
         });
       } else if (checkSchema(db) < VERSION) {
         migrate(db, path);

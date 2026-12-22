@@ -25,6 +25,7 @@ export function channelReport({month,today,cp,smart=[],expenses=[],confirmed}){
     if(!finite(c?.amount))cw.push('판매 자료 없음');
     else if(!finite(c.margin))cw.push('판매 마진 누락');
     if(c&&!finite(c.ad))cw.push('광고비 누락');
+    if(c?.conflict)cw.push('금액 대조 필요');
     if(!n){
       nw.push('판매 자료 없음');
       if(date<today)gaps.push(i);
@@ -39,6 +40,7 @@ export function channelReport({month,today,cp,smart=[],expenses=[],confirmed}){
       if(n.stale)nw.push('최근 조회 실패 · 이전 자료');
       if(n.review)nw.push('주문 변경 확인');
       if(n.estimatedFee)nw.push('예상 수수료');
+      if(n.open)nw.push('구매확정 전');
     }
     const cpDay=figures(c?.amount??null,finite(c?.amount)&&finite(c.margin)&&finite(c.ad)?round(c.amount-c.margin+c.ad):null);
     const nvDay=figures(n?.amount??null,n?sum(Object.keys(parts).map(k=>n[k])):null);
@@ -47,6 +49,8 @@ export function channelReport({month,today,cp,smart=[],expenses=[],confirmed}){
   if(gaps.length)issues.naver.push('판매 자료 '+gaps.join(', ')+'일 없음');
   for(const [name,dates] of needs)issues.naver.push(name+' '+dates.join(', ')+'일 누락');
   if(naver.some(n=>n.stale))issues.naver.push('최근 조회 실패 · 이전 자료 포함');
+  const open=naver.filter(n=>n.open).length;
+  if(open)issues.naver.push('구매확정 전 주문이 있는 날 '+open+'일 · 반품되면 금액이 줄어듭니다');
   if(naver.some(n=>n.review))issues.naver.push('주문 변경·옵션 확인 필요');
   const amount=sum(sales.filter(c=>finite(c.amount)).map(c=>c.amount));
   const cpMonth={amount,margin:totals.estimate,cost:finite(amount)&&finite(totals.estimate)&&sales.every(d=>!finite(d.amount)||finite(d.margin))?round(amount-totals.estimate):null};

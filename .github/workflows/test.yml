@@ -35,3 +35,19 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+
+  pc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24   # PC 장부는 Node 24의 내장 SQLite를 쓴다
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: PC 장부 시작 검사와 시험
+        working-directory: web
+        run: |
+          npm ci
+          node --no-warnings pc/check.mjs
+          node --no-warnings --test --test-isolation=none pc/*.test.mjs

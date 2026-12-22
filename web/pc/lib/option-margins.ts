@@ -3,10 +3,10 @@ import type { Channel, RawCost } from "./ledger-core";
 export const EXCHANGE_ALLOWANCE = 100;
 export const PURCHASE_PAYMENT_FEE = 0.03;
 export const SELLER_FEE_RATE = 0.11;
-// Only an explicitly recorded legacy deduction can be reversed.
-// The stored rate stays unchanged, including when the option is edited again.
+// 월 택배비를 따로 빼므로, 지정 마진에 이미 들어 있던 택배비는 적힌 금액만큼 되돌린다.
+// 저장한 지정 마진 자체는 바꾸지 않는다.
 export function sellerUnitMargin(unitMargin: number, includedParcelCost?: number) {
-  return includedParcelCost === 2700 ? unitMargin + includedParcelCost : unitMargin;
+  return includedParcelCost !== undefined && includedParcelCost > 0 ? unitMargin + includedParcelCost : unitMargin;
 }
 
 export type OptionMarginPurchase = {

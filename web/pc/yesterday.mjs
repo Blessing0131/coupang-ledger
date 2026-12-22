@@ -7,6 +7,7 @@ import {reportBrowser,saveLocal} from './browser-reports.mjs';
 import {verifyChart} from './verify-receipt.mjs';
 import {decodeWing,wingDay} from './wing.mjs';
 import {sameDay} from './store.mjs';
+import {openConflicts,replace} from './conflicts.mjs';
 
 import {reportDate} from './lib/daily-reports.ts';
 
@@ -27,7 +28,22 @@ const apiMessages={
   17:'어제까지 최대 31일을 지정하세요',18:'직전 수집 후 10분 이내 · API 중복 요청 생략'
 };
 const dateAt=ms=>new Date(ms+32400000).toISOString().slice(0,10);
-export async function acceptReport(kind,report,day,now,store,history,decode=decodeWing){
+// 저장값과 다른 자료는 덮어쓰지 않고 대조 목록에 남긴다. 단, 오전 8시 전에 이 기능이
+// 자동으로 넣은 잠정값은 8시 이후 확인한 값으로 바꾼다.
+function compare(kind,day,prior,seen,equal,store,ledger,ready){
+  const field=kind==='wing'?'wing':'center';
+  if(equal){if(ready)ledger?.settle(field,day);return false;}
+  if(ledger?.isEarly(field,day,prior)){
+    replace(store,{kind:field,date:day,seen});
+    if(ready)ledger.settle(field,day);
+    else ledger.early(field,day,seen);
+    return true;
+  }
+  if(ledger&&!ledger.record(field,day,prior,seen))return false;
+  throw Error('conflict');
+}
+export async function acceptReport(kind,report,day,now,store,history,decode=decodeWing,ledger=null){
+  const ready=new Date(now+32400000).getUTCHours()>=8;
   if(kind==='wing'){
     const rows=await decode(report.bytes);
     // A filename or a date picked by the app is not independent evidence of the sales day.
@@ -36,26 +52,26 @@ export async function acceptReport(kind,report,day,now,store,history,decode=deco
     const data=wingDay(rows,day);
     if(!dated && (report.evidence.amount!==data.amount||report.evidence.quantity!==data.quantity))throw Error('mismatch');
     const prior=store.get(day)??history?.sales.find(s=>s.date===day);
-    if(prior){
-      if(!sameDay(prior,data))throw Error('conflict');
-      return false;
-    }
-    return store.save(data,null);
+    // 보관 파일의 판매일은 열이 달라 합계로만 비교한다.
+    const equal=prior&&(sameDay(prior,data)||(!store.get(day)&&prior.amount===data.amount&&prior.quantity===data.quantity));
+    if(prior)return compare(kind,day,prior,data,equal,store,ledger,ready);
+    const added=store.save(data,null);
+    if(!ready)ledger?.early('wing',day,data);
+    return added;
   }
   const check=await verifyChart(report.bytes,{now,start:report.start,total:report.total,yesterday:report.yesterday});
   if(check.date!==day)throw Error('date');
   const settings=store.settings();
   const prior=settings.center[day]??history?.center?.[day];
-  if(prior!=null){
-    if(prior!==check.amount)throw Error('conflict');
-    return false;
-  }
-  return store.configure(settings.revision,{...settings,center:{...settings.center,[day]:check.amount}});
+  if(prior!=null)return compare(kind,day,prior,check.amount,prior===check.amount,store,ledger,ready);
+  const added=store.configure(settings.revision,{...settings,center:{...settings.center,[day]:check.amount}});
+  if(!ready)ledger?.early('center',day,check.amount);
+  return added;
 }
 
 export function startYesterday({folder,vendor,store,history,now=Date.now,api=apiRefresh,
   browser=reportBrowser(folder,vendor),decode,changed=()=>{},onCheck=()=>{}}){
-  const file=join(folder,'yesterday-check.json');
+  const file=join(folder,'yesterday-check.json'),conflicts=openConflicts(folder);
   const state={day:'',api:'확인 대기',wing:'확인 대기',ads:'확인 대기',note:'',setup:false};
   let task=null,closed=false,slot='';
   const status=()=>({...state,running:!!task});
@@ -103,7 +119,7 @@ export function startYesterday({folder,vendor,store,history,now=Date.now,api=api
       try{
         const report=await browser.get(kind,day);
         if(closed||dateAt(now()-86400000)!==day)return;
-        const added=await acceptReport(kind,report,day,time,store,history,decode);
+        const added=await acceptReport(kind,report,day,time,store,history,decode,conflicts);
         if(added)changed();
         memo[kind].verified=true;
         memo[kind].lastSuccess=now();

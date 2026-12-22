@@ -13,10 +13,8 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .store import Store
+from .store import COMPLETED_CLAIMS, Store
 from .timeutil import to_kst_iso
-
-COMPLETED_CLAIMS = {"CANCEL_COMPLETED", "RETURNS_COMPLETED", "CANCEL", "RETURNS_COMPLETE"}
 
 
 @dataclass
