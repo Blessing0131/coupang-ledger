@@ -35,6 +35,8 @@
 | 광고센터 7일치 가운데 어제만 저장 | 7일치로 빈 날을 채우고 잠정값을 바꿈. 다른 금액은 대조 목록 | `web/pc/yesterday.mjs` |
 | 자동 백업과 복원 화면이 없음 | 하루 한 번 백업, 화면에서 골라 되돌리기 | `web/pc/ledger-files.mjs` |
 | 12월 22일 수정에서 더한 파일 2개가 Windows 설치본에 빠져 시작되지 않음 | 시험 파일을 뺀 전부를 복사 | `desktop/copy-runtime.ps1` |
+| 설치 스크립트가 Windows 기본 PowerShell에서 "Node.js 24가 필요합니다"로 항상 멈춤(원래 있던 문제) | 따옴표 처리와 상관없이 확인 | `desktop/build.ps1`, `prepare-update.ps1` |
+| 바탕 화면 바로가기 스크립트가 한국어로 설정된 Windows에서만 동작 | 표시 언어와 상관없이 동작 | `desktop/shortcut.ps1` |
 | Windows에서 시험하지 않음 | 시험, 네이버 키 잠금, 설치·전환·복귀를 GitHub의 Windows에서 실행 | `.github/workflows/test.yml`, `desktop/test-install.ps1` |
 
 회귀 시험은 `web/pc/review.test.mjs`와 `collector/tests/test_review_1222.py`에 있다.

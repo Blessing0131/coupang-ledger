@@ -8,7 +8,7 @@ $zip=Join-Path $env:RUNNER_TEMP 'webview2.zip'
 $data=Join-Path $env:LOCALAPPDATA 'CoupangLedgerPC'
 New-Item -ItemType Directory -Path $data -Force | Out-Null
 $sample=Join-Path $data 'sample.txt'
-Set-Content -LiteralPath $sample -Value '가상 자료'
+Set-Content -Encoding UTF8 -LiteralPath $sample -Value '가상 자료'
 $link=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '쿠팡 PC 장부.lnk'
 $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 . (Join-Path $PSScriptRoot 'shortcut.ps1')
@@ -54,5 +54,5 @@ if($LASTEXITCODE -ne 0){throw '설치한 PC 장부를 켜지 못했습니다.'}
 & "$PSScriptRoot\switch-update.ps1" -Rollback
 if((Get-Target) -ne $old){throw '이전 바로가기로 돌아가지 않았습니다.'}
 if((Get-ItemPropertyValue -LiteralPath $run -Name CoupangLedger) -ne $oldRun){throw '이전 시작 등록으로 돌아가지 않았습니다.'}
-if((Get-Content -LiteralPath $sample) -ne '가상 자료'){throw '장부 자료 폴더가 바뀌었습니다.'}
+if((Get-Content -Encoding UTF8 -LiteralPath $sample) -ne '가상 자료'){throw '장부 자료 폴더가 바뀌었습니다.'}
 Write-Output '설치, 전환, 복귀 확인'
