@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {reportBrowser,saveLocal} from './browser-reports.mjs';
 import {verifyChart} from './verify-receipt.mjs';
-import {decodeWing,wingDay} from './wing.mjs';
+import {InputError,decodeWing,wingDay} from './wing.mjs';
 import {sameDay} from './store.mjs';
 import {openConflicts,replace} from './conflicts.mjs';
 
@@ -27,6 +27,7 @@ const apiMessages={
   15:'기존 수집기에서 작업 중',16:'새 수집기 실행 파일 연결 필요',
   17:'어제까지 최대 31일을 지정하세요',18:'직전 수집 후 10분 이내 · API 중복 요청 생략'
 };
+const pastLimit=5;
 const dateAt=ms=>new Date(ms+32400000).toISOString().slice(0,10);
 // 저장값과 다른 자료는 덮어쓰지 않고 대조 목록에 남긴다. 단, 오전 8시 전에 이 기능이
 // 자동으로 넣은 잠정값은 8시 이후 확인한 값으로 바꾼다.
@@ -61,14 +62,16 @@ function reviewWeek(days,store,history,ledger){
   return changed;
 }
 export async function acceptReport(kind,report,day,now,store,history,decode=decodeWing,ledger=null){
-  const ready=new Date(now+32400000).getUTCHours()>=8;
+  // 어제보다 앞선 날은 이미 하루가 지났으므로 새벽에 받아도 잠정이 아니다.
+  const ready=new Date(now+32400000).getUTCHours()>=8||day<dateAt(now-86400000);
   if(kind==='wing'){
     const rows=await decode(report.bytes);
     // A filename or a date picked by the app is not independent evidence of the sales day.
     const dated=rows[0]?.some(h=>/^(판매일자?|조회일|날짜|일자|date)$/i.test(String(h).trim()));
     if(!dated && report.evidence?.day!==day)throw Error('undated');
     const data=wingDay(rows,day);
-    if(!dated && (report.evidence.amount!==data.amount||report.evidence.quantity!==data.quantity))throw Error('mismatch');
+    // 화면의 '옵션 목록 (총 N)'과 파일의 옵션 수가 같아야 그 화면에서 받은 파일이다.
+    if(!dated && report.evidence.options!==data.items.length)throw Error('mismatch');
     const prior=store.get(day)??history?.sales.find(s=>s.date===day);
     // 보관 파일의 판매일은 열이 달라 합계로만 비교한다.
     const equal=prior&&(sameDay(prior,data)||(!store.get(day)&&prior.amount===data.amount&&prior.quantity===data.quantity));
@@ -88,9 +91,11 @@ export async function acceptReport(kind,report,day,now,store,history,decode=deco
 }
 
 export function startYesterday({folder,vendor,store,history,now=Date.now,api=apiRefresh,
-  browser=reportBrowser(folder,vendor),decode,changed=()=>{},onCheck=()=>{}}){
+  browser=reportBrowser(folder,vendor,undefined,now),decode,changed=()=>{},onCheck=()=>{},
+  gaps=()=>[],pause=()=>new Promise(done=>setTimeout(done,4000))}){
   const file=join(folder,'yesterday-check.json'),conflicts=openConflicts(folder);
-  const state={day:'',api:'확인 대기',wing:'확인 대기',ads:'확인 대기',note:'',setup:false};
+  const pastFile=join(folder,'past-check.json');
+  const state={day:'',past:{},pastNote:'',api:'확인 대기',wing:'확인 대기',ads:'확인 대기',note:'',setup:false};
   let task=null,closed=false,slot='';
   const status=()=>({...state,running:!!task});
   async function reports(action,day,time){
@@ -151,6 +156,48 @@ export function startYesterday({folder,vendor,store,history,now=Date.now,api=api
       await saveLocal(file,memo);
     }
   }
+  // 빠진 날을 WING에서 하루씩 받는다. 최근 날짜부터 한 번에 5일까지, 자동 실행은 날짜마다 하루 한 번만 시도한다.
+  async function past(action,day){
+    if(!await browser.connected()){state.pastNote='로그인 화면 연결 필요';return;}
+    const today=dateAt(now());
+    let tried={};
+    try{tried=JSON.parse(await readFile(pastFile,'utf8'));}catch{}
+    tried=Object.fromEntries(Object.entries(tried).filter(([d,r])=>reportDate(d)&&r&&d>dateAt(now()-40*86400000)));
+    state.past=tried;
+    const todo=gaps().map(g=>g.date).filter(d=>d<day&&(action==='gaps'||tried[d]?.on!==today)).sort().reverse();
+    const list=todo.slice(0,pastLimit);
+    let got=0,last=null;
+    state.pastNote='';
+    for(const [n,date] of list.entries()){
+      if(n)await pause();
+      if(closed)return;
+      tried[date]={on:today,result:'받는 중'};
+      let stop=false;
+      try{
+        const report=await browser.get('wing',date);
+        if(closed)return;
+        // 앞 날짜와 완전히 같은 판매 자료면 화면이 바뀌지 않은 것으로 보고 저장하지 않는다.
+        const rows=await (decode??decodeWing)(report.bytes);
+        const print=JSON.stringify(rows.slice(1));
+        if(print===last&&wingDay(rows,date).quantity!==0)throw Error('stale');
+        last=print;
+        if(await acceptReport('wing',report,date,now(),store,history,async()=>rows,conflicts))changed();
+        tried[date].result='받음';got++;
+      }catch(e){
+        const known={conflict:'기존 금액과 달라 대조 필요',mismatch:'파일과 화면이 달라 직접 등록 필요',
+          undated:'판매일을 확인하지 못해 직접 등록 필요',stale:'앞 날짜와 같은 파일이라 직접 등록 필요'}[e.message];
+        tried[date].result=known??(e instanceof InputError?'파일 확인 필요':'화면 확인 필요');
+        stop=!known&&!(e instanceof InputError);
+      }
+      await saveLocal(pastFile,tried);
+      if(stop){
+        state.pastNote=date+' 자료를 받지 못해 멈췄습니다. 전용 Edge의 로그인과 WING 판매분석 화면을 확인하세요.';
+        return;
+      }
+    }
+    if(list.length)state.pastNote=got+'일을 받았습니다.'+(todo.length>list.length?' 한 번에 '+pastLimit+'일까지 받습니다. 남은 날은 단추를 다시 누르세요.':'');
+    else if(action==='gaps')state.pastNote='받을 날짜가 없습니다.';
+  }
   function run(action='auto',range={}){
     if(closed||task)return Promise.resolve(status());
     const time=now(), day=dateAt(time-86400000);
@@ -159,7 +206,7 @@ export function startYesterday({folder,vendor,store,history,now=Date.now,api=api
       state.note=apiMessages[17];
       return Promise.resolve(status());
     }
-    if(action!=='range')slot=day+(new Date(time+32400000).getUTCHours()>=8?'am':'early');
+    if(!['range','gaps'].includes(action))slot=day+(new Date(time+32400000).getUTCHours()>=8?'am':'early');
     state.day=day;
     state.note=action==='range'?'지정 기간은 API만 복구합니다. 과거 WING 판매와 광고비는 파일로 보완하세요.':'';
     let apiCode;
@@ -178,14 +225,20 @@ export function startYesterday({folder,vendor,store,history,now=Date.now,api=api
         state.api=prefix+(result??apiMessages[13]);
       },()=>{apiCode=13;state.api=prefix+apiMessages[13];}));
     }
-    if(action!=='range')work.push(reports(action,day,time).catch(()=>{
+    if(action==='gaps')work.push(past(action,day).catch(()=>{state.pastNote='지난 자료를 확인하지 못했습니다.';})
+      .finally(()=>browser.finish()));
+    else if(action!=='range')work.push(reports(action,day,time).then(async()=>{
+      // 어제 자료를 받아 로그인과 화면을 확인한 뒤에만 지난 날짜로 넘어간다.
+      if(!closed&&['auto','retry','all','bind'].includes(action)&&(state.wing==='어제 자료 확인 완료'||state.wing==='오전 8시 이후 다시 확인 예정'))
+        await past(action,day).catch(()=>{state.pastNote='지난 자료를 확인하지 못했습니다.';});
+    }).catch(()=>{
       for(const k of ['wing','ads']){
         if(['확인 중','다운로드 중'].includes(state[k]))state[k]='확인 실패';
       }
       state.note='전용 Edge 창에서 로그인 상태와 두 보고서 화면, 수집기 업체 설정을 확인하세요.';
     }).finally(()=>browser.finish()));
     task=Promise.allSettled(work).then(async()=>{
-      if(closed || ['range','begin'].includes(action))return;
+      if(closed || ['range','begin','gaps'].includes(action))return;
       const target=join(folder,'collection-status.json');
       let prior={},memo={};
       try{prior=JSON.parse(await readFile(target,'utf8'));}catch{}

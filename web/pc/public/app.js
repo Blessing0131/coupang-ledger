@@ -838,9 +838,13 @@ byId("online-overwrite").addEventListener("click", async () => {
 });
 function showGaps(list, orders) {
   const missing = (list ?? []).filter(r => r.reason === "missing");
+  const auto = state.yesterday;
+  byId("gap-auto").hidden = !auto;
+  byId("gap-fetch").disabled = !!auto?.running;
+  byId("gap-result").textContent = auto?.pastNote ?? "";
   byId("gaps").hidden = !missing.length;
   byId("gaps-title").textContent = "판매 자료가 빠진 날 " + missing.length + "일";
-  byId("gap-list").replaceChildren(table(["판매일", "주문 수량 (잠정)", "주문액 (잠정)", "등록"], missing.map(r => {
+  byId("gap-list").replaceChildren(table(["판매일", "주문 수량 (잠정)", "주문액 (잠정)", "자동 받기", "등록"], missing.map(r => {
     const actions = element("div");
     actions.className = "edit-actions";
     const register = element("button", "파일 등록");
@@ -854,7 +858,7 @@ function showGaps(list, orders) {
       actions.append(view);
     }
     const partial = r.order?.partial ? " · 덜 모임" : "";
-    return [r.date, r.order ? number(r.order.quantity, "개") : "—", r.order ? number(r.order.amount, "원") + partial : "주문 자료 없음", actions];
+    return [r.date, r.order ? number(r.order.quantity, "개") : "—", r.order ? number(r.order.amount, "원") + partial : "주문 자료 없음", auto?.past?.[r.date]?.result ?? "—", actions];
   })));
   byId("gap-note").textContent = orders?.error ? "수집기의 주문 합계(pc-orders.json)를 읽지 못했습니다. 수집기를 한 번 실행해 주세요."
     : orders?.savedAt ? "주문 자료 " + new Date(orders.savedAt).toLocaleString("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"}) +
@@ -945,6 +949,11 @@ async function checkYesterday(action,range={}) {
 byId("api-period").addEventListener("submit",e=>{
   e.preventDefault();
   void checkYesterday("range",{from:byId("api-from").value,to:byId("api-to").value});
+});
+byId("gap-fetch").addEventListener("click",()=>{
+  byId("gap-fetch").disabled=true;
+  byId("gap-result").textContent="받는 중";
+  void checkYesterday("gaps");
 });
 for(const action of ["begin","bind","retry","disable","all"]){
   byId("yesterday-"+action).addEventListener("click",()=>checkYesterday(action));
