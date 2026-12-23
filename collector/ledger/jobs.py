@@ -9,7 +9,7 @@ from pathlib import Path
 from .alerts import Notifier
 from .config import Config
 from .coupang_client import CoupangClient
-from .export import write_snapshot
+from .export import write_pc_orders, write_snapshot
 from .fx import collect_fx
 from .mock_coupang import MockCoupangClient
 from .namhae_client import NamhaeAuthError, NamhaeClient, NamhaeError
@@ -188,6 +188,11 @@ def run_collection(config: Config, notifier: Notifier, *, client=None, mode: str
             print(message)
         if not period and result.status in ("success", "partial"):   # 일부 실패도 요약에 적는다. 기간 재수집 때는 보내지 않는다
             send_summary_safely(config, store, notifier, today=today, mode=mode, now=now)
+        if mode == "live":
+            try:
+                write_pc_orders(store, today, Path(config.db_path).with_name("pc-orders.json"))
+            except Exception as exc:   # 잠정 금액 표시용이라 실패해도 수집은 성공으로 본다
+                print(f"PC 장부용 주문 합계를 쓰지 못했습니다: {type(exc).__name__}")
         try:
             write_snapshot(store, today, mode, Path(config.snapshot_path), config.key_issued_at)
         except OSError as exc:   # 화면용 파일은 개발 편의용이라 실패해도 수집은 성공으로 본다

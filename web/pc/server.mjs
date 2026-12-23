@@ -18,6 +18,7 @@ import {startNaver} from './naver.mjs';
 import { startYesterday } from './yesterday.mjs';
 import { startOnlineSync } from './online-sync.mjs';
 import { markConflicts, openConflicts, unresolved } from './conflicts.mjs';
+import { attachOrders, orderReader, salesGaps } from './gaps.mjs';
 import { applyRestore, autoBackup, backupAll, historySeen, inspectSet, listBackups, pendingRestore, readConfirmed,
   rememberHistory, requestRestore } from './ledger-files.mjs';
 
@@ -83,6 +84,7 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
   }
   const store=openStore(file,{demo});
   const conflicts=demo?null:openConflicts(dirname(file));
+  const readOrders=demo?null:orderReader(dirname(file));
   const inbox=demo?null:startInbox({folder:join(dirname(file),'광고받기'),store,today,conflicts});
   const downloads=demo?null:startInbox({folder:downloadsFolder,store,today,downloads:true,conflicts});
   const token=randomUUID();
@@ -110,12 +112,19 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
     const yesterdayDate=new Date(now()-15*3600_000).toISOString().slice(0,10);
     const waiting=new Date(now()+9*3600_000).getUTCHours()<8;
     view.ledger=markOneChannel(markConflicts(applyManual(view.ledger,config.manual),review));
+    let gaps=[], orders=null;
+    if(readOrders) {
+      const saved=readOrders();
+      orders={savedAt:saved.savedAt,error:saved.error};
+      view.ledger=attachOrders(view.ledger,saved.days,view.rates,today());
+      gaps=salesGaps(view.ledger,review,now());
+    }
     view.rates=view.rates.map(r=>({...r,sellerUnitMargin:sellerUnitMargin(r.unitMargin,r.parcel)}));
     view.expenses=view.expenses.map(entry=>{
       const match=e=>e.month===entry.month && e.category===entry.category;
       return config.expenses.some(match)?{...entry,edited:true,original:history?.expenses.find(match)?.amount}:entry;
     });
-    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedError,review:review.filter(r=>!r.early||!waiting||r.date<yesterdayDate),reviewError,
+    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedError,review:review.filter(r=>!r.early||!waiting||r.date<yesterdayDate),reviewError,gaps,orders,
       backup:backupState,restored,confirmedAds,online:online?.status()??null,
       receipt:demo?null:receiptStatus(days,config,now()),
       downloads:{enabled:!!rule,masked:rule?mask(rule.vendor):null,since:rule?.since??null,

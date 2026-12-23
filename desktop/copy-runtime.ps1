@@ -22,6 +22,6 @@ $collectorOut=Join-Path $OutDir 'collector'
 New-Item -ItemType Directory -Path $collectorOut -Force | Out-Null
 Copy-Item -LiteralPath $collector -Destination $collectorOut
 $privateFiles=Get-ChildItem $OutDir -File -Recurse -Force | Where-Object {
-    $_.Name -match '^\.naver\.env|^naver-status\.json$|^\.env|\.sqlite3?$|\.db$|\.csv$|\.xlsx?$|^(history|confirmed-ads|ledger|ledger-2026|report-pages|yesterday-check|data-conflicts|history-seen|restore-pending|last-sync|collection-status)\.json$'
+    $_.Name -match '^\.naver\.env|^naver-status\.json$|^\.env|\.sqlite3?$|\.db$|\.csv$|\.xlsx?$|^(history|confirmed-ads|ledger|ledger-2026|report-pages|yesterday-check|data-conflicts|history-seen|restore-pending|last-sync|pc-orders|collection-status)\.json$'
 }
 if($privateFiles){throw '개인 파일 포함 여부를 확인하세요.'}

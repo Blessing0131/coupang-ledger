@@ -16,7 +16,7 @@ const readError='온라인 장부를 확인하지 못했습니다. 잠시 후 �
 const uploadError='온라인 반영을 확인하지 못했습니다. 잠시 후 다시 시도합니다.';
 
 function validSnapshot(value) {
-  const {rows,rates,expenses,pending=[],smart=[]}=value?.data??{};
+  const {rows,rates,expenses,pending=[],smart=[],tentative=[]}=value?.data??{};
   const confirmations=value?.confirmations;
   return Array.isArray(rows) && rows.length>0 && rows.every(d=>
     typeof d?.date==='string' && reportDate(d.date) && d.date>=firstMonth &&
@@ -25,6 +25,9 @@ function validSnapshot(value) {
       Object.entries(d).every(([k,v])=>['date','amount','quantity'].includes(k)||
         (['goods','fee','shipping','ad','extra'].includes(k)&&(v===null||(Number.isSafeInteger(v)&&v>=0)))||
         (['review','estimatedFee','stale','open'].includes(k)&&typeof v==='boolean'))) && new Set(smart.map(d=>d.date)).size===smart.length &&
+    Array.isArray(tentative) && tentative.every(d=>reportDate(d?.date)&&Number.isSafeInteger(d.amount)&&
+      Number.isSafeInteger(d.quantity)&&typeof d.partial==='boolean'&&Object.keys(d).length===4) &&
+    new Set([...rows,...tentative].map(d=>d.date)).size===rows.length+tentative.length &&
     Array.isArray(pending) && pending.every(d=>
       typeof d?.date==='string' && reportDate(d.date) && d.date>=firstMonth &&
       (d.ad===null || (Number.isFinite(d.ad)&&d.ad>=0)) &&

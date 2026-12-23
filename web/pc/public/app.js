@@ -88,7 +88,8 @@ function displayDays() {
   if (!orderMode) return ledgerDays();
   return ledgerDays().filter(d => d.order).map(d => ({
     ...d.order, center: d.center, report: d.report, archiveAd: d.archiveAd, manualAd: d.manualAd,
-    source: d.order.partial ? "주문 기준 잠정 · 일부 판매방식만 수집" : "주문 기준 잠정",
+    source: d.order.api ? "쿠팡 주문 API 기준 잠정" + (d.order.partial ? " · 아직 다 모이지 않은 날" : "") +
+      (d.order.growthOrders ? " · 로켓그로스 취소는 빠지지 않은 금액" : "") : d.order.partial ? "주문 기준 잠정 · 일부 판매방식만 수집" : "주문 기준 잠정",
   }));
 }
 
@@ -313,7 +314,7 @@ function renderCalendar() {
   byId("amount-label").textContent = orderMode ? "주문액 (잠정)" : "WING 순매출";
   const monthDays = displayDays().filter((day) => day.date.startsWith(visibleMonth));
   const orderTotals = ledgerTotals(orders.map(d => ({...d.order,center:d.center,report:d.report,archiveAd:d.archiveAd,manualAd:d.manualAd})));
-  byId("order-info").textContent = "WING " + originals.filter(hasSale).length + "일 · 보관 주문 " + orders.length +
+  byId("order-info").textContent = "WING " + originals.filter(hasSale).length + "일 · 주문 " + orders.length +
     "일 " + number(orderTotals.amount,"원") + " · 잠정 판매 마진 " + signed(orderTotals.margin,"원") +
     " · 두 기준은 합산하지 않습니다. 주문은 일부 판매방식이나 취소·반품이 빠질 수 있습니다.";
   const paired = orders.filter(d => dayAd(d).source && Number.isFinite(d.order.margin));
@@ -389,6 +390,14 @@ function renderCalendar() {
       }
       button.append(numberLabel);
       appendCalendarValues(button, totals);
+      if (!orderMode && day?.order?.api && !hasSale(day)) {
+        // 합계에는 넣지 않는 주문 기준 금액. 칸에만 보여 준다.
+        const [, quantity, amount] = button.children;
+        quantity.textContent = number(day.order.quantity, "개");
+        amount.textContent = "잠정 " + number(day.order.amount);
+        for (const cell of [quantity, amount]) { cell.className = "tentative"; }
+        button.setAttribute("aria-label", `${dateText(date)} ${weekdays[column]}요일, 판매 자료 없음, 주문 기준 잠정 ${number(day.order.quantity, "개")} ${number(day.order.amount, "원")}`);
+      }
       week.append(button);
     }
     const total = element("div", undefined, "week-total");
@@ -663,7 +672,7 @@ function renderDetail() {
     }
   }
   setMessage("detail-warning", warnings.join(" · "));
-  const rawDay = !orderMode && state.days.find((entry) => entry.date === selectedDate);
+  const rawDay = orderMode ? null : state.days.find((entry) => entry.date === selectedDate);
   byId("detail-source").hidden = !rawDay?.items.length;
   const raw = byId("detail-source-items");
   raw.replaceChildren();
@@ -827,6 +836,44 @@ byId("online-overwrite").addEventListener("click", async () => {
     byId("online-status").textContent=error.message;
   } finally { button.disabled=false; }
 });
+function showGaps(list, orders) {
+  const missing = (list ?? []).filter(r => r.reason === "missing");
+  byId("gaps").hidden = !missing.length;
+  byId("gaps-title").textContent = "판매 자료가 빠진 날 " + missing.length + "일";
+  byId("gap-list").replaceChildren(table(["판매일", "주문 수량 (잠정)", "주문액 (잠정)", "등록"], missing.map(r => {
+    const actions = element("div");
+    actions.className = "edit-actions";
+    const register = element("button", "파일 등록");
+    register.type = "button"; register.className = "compact";
+    register.addEventListener("click", () => registerDay(r.date));
+    actions.append(register);
+    if (r.order) {
+      const view = element("button", "상품 보기");
+      view.type = "button"; view.className = "compact";
+      view.addEventListener("click", () => showDay(r.date, true));
+      actions.append(view);
+    }
+    const partial = r.order?.partial ? " · 덜 모임" : "";
+    return [r.date, r.order ? number(r.order.quantity, "개") : "—", r.order ? number(r.order.amount, "원") + partial : "주문 자료 없음", actions];
+  })));
+  byId("gap-note").textContent = orders?.error ? "수집기의 주문 합계(pc-orders.json)를 읽지 못했습니다. 수집기를 한 번 실행해 주세요."
+    : orders?.savedAt ? "주문 자료 " + new Date(orders.savedAt).toLocaleString("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"}) +
+      " 기준. 판매자배송은 완료된 취소·반품을 뺐고, 로켓그로스는 쿠팡이 취소를 알려 주지 않아 실제보다 많을 수 있습니다."
+    : "새 수집기가 한 번 실행되면 주문 금액이 표시됩니다.";
+}
+function registerDay(date) {
+  if (saving || preview || pendingPreview || fileInput.files.length) {
+    setMessage("import-error", "등록 중인 파일을 먼저 저장하거나 닫아 주세요.");
+  } else {
+    setMessage("import-error");
+    dateInput.value = date;
+    dateEdited = true;
+    confirmDate.checked = false;
+    setMessage("import-status", "WING 판매분석에서 " + dateText(date) + " 하루만 조회해 받은 엑셀을 고르세요.");
+  }
+  byId("import-form").scrollIntoView({block:"center"});
+  fileInput.focus({preventScroll:true});
+}
 function showConflicts(list) {
   byId("conflicts").hidden=!list?.length;
   byId("conflict-list").replaceChildren(table(["날짜","자료","저장된 금액","새로 받은 금액","고르기"],(list??[]).map(r=>{
@@ -850,6 +897,12 @@ function showConflicts(list) {
         }
       });
       actions.append(button);
+    }
+    if(r.early&&r.kind==="wing"){
+      const again=element("button","파일 등록");
+      again.type="button";again.className="compact";
+      again.addEventListener("click",()=>registerDay(r.date));
+      actions.append(again);
     }
     return [r.date,r.label,number(r.stored,"원"),r.early?"새벽 자료 · 다시 확인 필요":number(r.seen,"원"),actions];
   })));
@@ -910,6 +963,7 @@ function renderStateNotices() {
   byId("confirmed-error").hidden = !state.confirmedError;
   byId("review-error").hidden = !state.reviewError;
   showConflicts(state.review);
+  showGaps(state.gaps, state.orders);
   byId("backup-error").hidden = !state.backup?.error;
   byId("backup-error").textContent = state.backup?.error ? "오늘 자동 백업을 하지 못했습니다. " + state.backup.error : "";
   byId("restored").hidden = !state.restored;
@@ -1693,7 +1747,7 @@ async function refreshInbox() {
       renderRates();
     } else if (next.today !== original.today || next.revision !== original.revision || next.token !== original.token ||
         JSON.stringify(next.days) !== JSON.stringify(original.days)) refreshLedger(next);
-    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver","review","reviewError","backup"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
+    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver","review","reviewError","backup","gaps","orders"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
       applyStateNotices(next);
     }
     setMessage("receipt-refresh-error");

@@ -65,6 +65,42 @@ def daily_order_previews(store: Store, first_day: str, mode: str = "live") -> di
 
 def claim_deductions(store: Store):
     """원 배송번호가 있는 수량부터 배분하고, 나머지는 잔여 배송분 평균 단가를 쓴다."""
+    for _, day, _, amount, receipts in claim_parts(store):
+        yield day, amount, receipts
+
+
+def pc_order_days(store: Store, today: date, mode: str = "live", days: int = 32) -> list[dict]:
+    """PC 장부가 WING 자료 없는 날에 '잠정'으로만 보여 주는 주문 합계. 완료된 취소·반품은 뺀다.
+
+    seller·growth 는 그날이 끝난 뒤 그 판매방식을 끝까지 조회했는지다. 로켓그로스는 쿠팡이
+    취소를 알려 주지 않아 실제보다 많을 수 있다.
+    """
+    first = today - timedelta(days=days - 1)
+    found = daily_order_previews(store, first.isoformat(), mode)
+    source = "mock" if mode == "mock" else "api"
+    for (order_id, option_id, origin), day, quantity, amount, _ in claim_parts(store):
+        item = next((i for i in found.get(day, {}).get("seller", []) if i["vendorItemId"] == option_id), None)
+        if origin == source and item:
+            item["quantity"] -= quantity
+            item["amount"] -= amount
+    sections = json.loads(store.get_state(f"coverage:{mode}") or "{}")
+
+    def settled(name: str, day: str) -> bool:
+        return any(start <= day <= end for start, end in sections.get(name, {}).get("settled", []))
+
+    result = []
+    for offset in range(days):
+        day = (first + timedelta(days=offset)).isoformat()
+        items = [i for channel in ("seller", "growth") for i in found.get(day, {}).get(channel, [])
+                 if i["quantity"] or i["amount"]]
+        seller, growth = settled("orders", day), settled("rocket_growth_orders", day)
+        if items or seller or growth:
+            result.append({"date": day, "seller": seller, "growth": growth, "items": items})
+    return result
+
+
+def claim_parts(store: Store):
+    """완료된 취소·반품을 (주문·옵션·출처, 주문일, 수량, 금액, 접수번호)로 나눈다."""
     claims = {}
     for c in store.conn.execute("SELECT * FROM claims"):
         if c["claim_status"] not in COMPLETED_CLAIMS:
@@ -76,6 +112,7 @@ def claim_deductions(store: Store):
         for box, count in parts.items():
             boxes[box] = boxes.get(box, 0) + max(0, count)
     daily = {}
+    taken = {}
     for row in store.conn.execute("SELECT * FROM orders WHERE quantity>0 ORDER BY ordered_at"):
         key = (row["order_id"], row["vendor_item_id"], row["source"])
         if key not in claims:
@@ -85,6 +122,7 @@ def claim_deductions(store: Store):
         qty, amount = row["quantity"], row["order_amount"]
         take = min(qty, boxes.pop(row["shipment_box_id"], 0))
         deduction = (2 * amount * take + qty) // (2 * qty)
+        taken[key, day] = taken.get((key, day), 0) + take
         remaining, value, exact = daily.get((key, day), (0, 0, 0))
         daily[key, day] = remaining + qty - take, value + amount - deduction, exact + deduction
     for (key, day), (qty, amount, exact) in daily.items():
@@ -92,7 +130,8 @@ def claim_deductions(store: Store):
         take = min(boxes.get("", 0), qty)
         boxes[""] = boxes.get("", 0) - take
         if exact or take:
-            yield day, exact + ((2 * amount * take + qty) // (2 * qty) if qty else 0), receipts
+            deduction = exact + ((2 * amount * take + qty) // (2 * qty) if qty else 0)
+            yield key, day, taken[key, day] + take, deduction, receipts
 
 
 def build_summary(store: Store, month: str, today: date) -> Summary:

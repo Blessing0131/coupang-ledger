@@ -38,7 +38,11 @@ function title(h,note){
 function table(head,rows){return '<div class="scroll"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
 function dayCell(d,n){
  if(!n)return '<div class="empty"></div>';
- if(!d)return '<div class="empty"><b>'+n+'</b></div>';
+ if(!d){
+  const order=(data.tentative??[]).find(r=>r.date===ym(month)+'-'+String(n).padStart(2,'0'));
+  return order?'<div class="empty tentative"><b>'+n+' <small>주문 잠정</small></b><span>'+fmt(order.quantity)+'</span><span>'+fmt(order.amount)+'</span></div>':
+   '<div class="empty"><b>'+n+'</b></div>';
+ }
  return '<button class="day" data-day="'+esc(d.date)+'" aria-label="'+month+'월 '+n+'일 판매 상세"><b>'+n+(d.manual?' <small>수기</small>':'')+'</b>'+values({...d,net:d.ad==null||d.margin==null?null:d.margin-d.ad})+'</button>';
 }
 function calendar(days){
@@ -65,8 +69,10 @@ function recent(){
  const line=(day,title)=>{
   const sale=data.rows.find(r=>r.date===day);
   const ad=(sale??data.pending?.find(r=>r.date===day))?.ad;
+  const order=(data.tentative??[]).find(r=>r.date===day);
+  const sales=sale||!order?label(sale?.amount,'wing',day):won(order.amount)+'<small>주문 잠정'+(order.partial?' · 덜 모임':'')+'</small>';
   return '<button class="pulse-row" data-brief="'+day+'"><span>'+title+'<small>'+day.slice(5).replace('-','/')+
-   '</small></span><b>'+label(sale?.amount,'wing',day)+'</b><b>'+label(ad,'ads',day)+'</b></button>';
+   '</small></span><b>'+sales+'</b><b>'+label(ad,'ads',day)+'</b></button>';
  };
  const last=checks?.wing?.lastSuccess;
  return '<section class="pulse" aria-label="오늘과 어제"><div class="pulse-row"><strong>일별</strong><span>WING 순매출</span><span>광고비</span></div>'+
@@ -124,7 +130,7 @@ function daily(){
  (t.dailyAd!==t.ad?' 현재 일별 합계는 '+won(t.dailyAd)+'입니다.':'')+'</p>':'')+
  '<div class="months">'+months.map(m=>'<button data-month="'+m+'" aria-pressed="'+(m===month)+'">'+m+'월</button>').join('')+'</div>'+
  smartMonth()+'<div class="legend"><span>날짜를 누르면 판매 상품을 볼 수 있습니다.</span><span>단위 원 · 월요일 시작</span></div>'+calendar(days)+
- '<p class="note">광고비 출처　'+(sources||'자료 없음')+'<br>판매 마진은 PC 장부에 저장한 수기 금액이 우선입니다. 빈 날짜는 판매 자료가 없습니다.</p>'+
+ '<p class="note">광고비 출처　'+(sources||'자료 없음')+'<br>판매 마진은 PC 장부에 저장한 수기 금액이 우선입니다. 빈 날짜는 판매 자료가 없습니다.'+((data.tentative??[]).some(d=>d.date.startsWith(ym(month)))?'<br>주문 잠정은 API 주문 기준 금액이며 위 합계와 마진에 넣지 않았습니다. 로켓그로스는 취소가 빠지지 않아 실제보다 많을 수 있습니다.':'')+'</p>'+
  '<button class="outline" data-fee="'+month+'">월 비용 내역 보기</button>';
 }
 function year(){

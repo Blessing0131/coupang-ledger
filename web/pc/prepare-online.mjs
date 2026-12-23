@@ -12,6 +12,7 @@ import {sellerUnitMargin} from './lib/option-margins.ts';
 import {applyManual} from './ledger.mjs';
 import {markConflicts,unresolved} from './conflicts.mjs';
 import {readConfirmed} from './ledger-files.mjs';
+import {orderReader,tentativeDays} from './gaps.mjs';
 
 // Keep the existing lower bound for private WING sales. Rates can start earlier.
 // Never include credentials, order records, raw reports, paths or free-form notes.
@@ -112,7 +113,7 @@ export function publicChecks(raw){
   return result;
 }
 
-export function prepare(folder) {
+export function prepare(folder,now=Date.now()) {
   const history=readHistory(join(folder,'history.json'));
   check(history,'PC 장부 보관 자료가 없습니다.');
   const db=openStore(join(folder,'daily.sqlite3'),{demo:true});
@@ -120,6 +121,9 @@ export function prepare(folder) {
     const settings=db.settings(), view=historyView(history,db.list(),settings);
     view.ledger=markConflicts(applyManual(view.ledger,settings.manual),unresolved(folder,db,history,settings.manual));
     const data=project(view);
+    const today=new Date(now+32400000).toISOString().slice(0,10);
+    const tentative=tentativeDays(orderReader(folder)().days,data.rows,today).filter(d=>d.date>=firstMonth);
+    if(tentative.length)data.tentative=tentative;
     const smart=smartView(folder,true).days;
     if(smart.length){
       const failed=join(folder,'naver-status.json');

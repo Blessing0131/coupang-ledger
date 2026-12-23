@@ -24,7 +24,15 @@ def record(sections, name, start, end, stamp, ok, replay):
     if not ok:
         item["failed"] = merge(failed + [[a, b]])
         return
-    item["coverage"] = merge(item.get("coverage", []) + [[a, b]])
+    # settled: 하루가 끝난 뒤에 조회한 날짜. 오늘처럼 아직 주문이 더 들어올 날은 넣지 않는다.
+    before = item.get("coverage", [])
+    settled = item.get("settled")
+    if settled is None:   # 예전 버전의 기록. 마지막 날은 하루 중간에 조회했을 수 있어 뺀다
+        last = before[-1][1] if before else ""
+        settled = [[x, min(y, (date.fromisoformat(last) - DAY).isoformat())] for x, y in before]
+    full = min(b, (date.fromisoformat(stamp[:10]) - DAY).isoformat())
+    item["settled"] = merge([r for r in settled + [[a, full]] if r[0] <= r[1]])
+    item["coverage"] = merge(before + [[a, b]])
     item["through"] = item["coverage"][-1][1]
     item["lastSuccess"] = stamp
     if not replay:

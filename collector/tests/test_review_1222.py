@@ -194,3 +194,80 @@ def test_open_claim_is_followed_for_ninety_days_only(tmp_path):
         assert find(date(2026, 9, 1), source="mock") is None
     finally:
         store.close()
+
+
+# ---- 2026-12-23: WING 자료가 없는 날에 보여 줄 주문 잠정 합계
+
+def order(day, option, quantity, amount, source="api", box="1", number="10"):
+    return {"shipment_box_id": box, "order_id": number, "vendor_item_id": option, "ordered_at": f"{day}T10:00:00+09:00",
+            "product_name": "가상 상품", "quantity": quantity, "order_amount": amount, "status": "ACCEPT",
+            "source": source, "updated_at": "x"}
+
+
+def test_pc_order_days_subtracts_finished_returns_and_marks_unfinished_days(tmp_path):
+    import json as _json
+
+    from ledger.report import pc_order_days
+    store = Store(str(tmp_path / "a.db"))
+    try:
+        rows = [order("2027-01-18", "77", 3, 30000), order("2027-01-18", "88", 1, 9000, number="11"),
+                order("2027-01-18", "99", 2, 40000, source="rocket_growth_api", number="12", box="R"),
+                order("2027-01-20", "77", 1, 10000, number="13", box="13"), order("2026-12-01", "77", 1, 5, number="14", box="14"),
+                order("2027-01-18", "77", 9, 99999, source="mock", number="15", box="M")]
+        columns = {r["name"] for r in store.conn.execute("PRAGMA table_info(orders)")}
+        store.upsert("orders", [{k: v for k, v in r.items() if k in columns} for r in rows])
+        claim = {"claim_type": "RETURN", "shipment_quantities": None, "created_at": "2027-01-19T10:00:00+09:00",
+                 "source": "api", "updated_at": "x"}
+        store.upsert("claims", [
+            {**claim, "claim_key": "1:77", "receipt_id": "1", "order_id": "10", "vendor_item_id": "77",
+             "claim_status": "RETURNS_COMPLETED", "quantity": 1},
+            {**claim, "claim_key": "2:88", "receipt_id": "2", "order_id": "11", "vendor_item_id": "88",
+             "claim_status": "RETURNS_UNCHECKED", "quantity": 1}])
+        store.set_state("coverage:live", _json.dumps({
+            "orders": {"settled": [["2027-01-01", "2027-01-19"]]},
+            "rocket_growth_orders": {"settled": [["2027-01-01", "2027-01-18"]]}}), "x")
+        days = {d["date"]: d for d in pc_order_days(store, TODAY)}
+        assert [(i["vendorItemId"], i["channel"], i["quantity"], i["amount"]) for i in days["2027-01-18"]["items"]] == [
+            ("77", "seller", 2, 20000), ("88", "seller", 1, 9000), ("99", "growth", 2, 40000)]
+        assert (days["2027-01-18"]["seller"], days["2027-01-18"]["growth"]) == (True, True)
+        assert days["2027-01-19"] == {"date": "2027-01-19", "seller": True, "growth": False, "items": []}
+        assert (days["2027-01-20"]["seller"], days["2027-01-20"]["growth"]) == (False, False)
+        assert min(days) == "2027-01-01"
+        for day in days.values():
+            for item in day["items"]:
+                assert set(item) == {"vendorItemId", "name", "channel", "amount", "quantity"}
+    finally:
+        store.close()
+
+
+def test_a_day_is_settled_only_after_it_ends():
+    from ledger import coverage
+    sections = {}
+    evening, morning = "2027-01-19T20:00:00+09:00", "2027-01-20T08:00:00+09:00"
+    coverage.record(sections, "orders", date(2027, 1, 5), date(2027, 1, 19), evening, True, False)
+    assert sections["orders"]["settled"] == [["2027-01-05", "2027-01-18"]]
+    # 과거만 다시 받았다고 어제 저녁에 덜 받은 19일이 완료되지는 않는다.
+    coverage.record(sections, "orders", date(2027, 1, 1), date(2027, 1, 3), morning, True, True)
+    assert sections["orders"]["settled"] == [["2027-01-01", "2027-01-03"], ["2027-01-05", "2027-01-18"]]
+    coverage.record(sections, "orders", date(2027, 1, 6), date(2027, 1, 20), morning, False, False)
+    assert sections["orders"]["settled"][-1][1] == "2027-01-18"
+    coverage.record(sections, "orders", date(2027, 1, 6), date(2027, 1, 20), morning, True, False)
+    assert sections["orders"]["settled"][-1] == ["2027-01-05", "2027-01-19"]
+    old = {"orders": {"coverage": [["2026-12-01", "2027-01-19"]]}}
+    coverage.record(old, "orders", date(2027, 1, 20), date(2027, 1, 20), morning, True, False)
+    assert old["orders"]["settled"] == [["2026-12-01", "2027-01-18"]]
+
+
+def test_collection_leaves_pc_orders_only_in_live_mode(tmp_path):
+    from ledger.jobs import run_collection
+    cfg = Config(db_path=str(tmp_path / "a.db"), snapshot_path=str(tmp_path / "s.json"))
+    path = tmp_path / "pc-orders.json"
+    with patch("ledger.jobs.collect_fx", return_value=(0, "")), patch("ledger.jobs.current_public_ip", return_value=None):
+        run_collection(cfg, MemoryNotifier(), client=MockCoupangClient(anchor=TODAY), mode="mock", today=TODAY)
+        assert not path.exists()
+        run_collection(cfg, MemoryNotifier(), client=MockCoupangClient(anchor=TODAY), mode="live", today=TODAY)
+    body = json.loads(path.read_text(encoding="utf-8"))
+    assert body["version"] == 1 and body["mode"] == "live" and body["days"]
+    assert not (tmp_path / "pc-orders.json.pending").exists()
+    text = path.read_text(encoding="utf-8")
+    assert "receiver" not in text and "phone" not in text.lower()

@@ -19,6 +19,7 @@ import {prepare} from './prepare-online.mjs';
 import {fitSnapshot,maxBytes,startOnlineSync} from './online-sync.mjs';
 import {startLedger} from './server.mjs';
 import {autoBackup} from './ledger-files.mjs';
+import {ordersPath,salesGaps} from './gaps.mjs';
 
 const folderFor=()=>{
   const folder=mkdtempSync(join(tmpdir(),'ledger-review-'));
@@ -594,4 +595,89 @@ test('지금 장부가 깨져 열리지 않아도 백업으로 되돌릴 수 있
   const state=await app.state();
   assert.equal(state.ledger[0].amount,1000);
   assert.equal(readFileSync(join(folder,'백업',state.restored.safety,'daily.sqlite3'),'utf8'),'깨진 장부');
+});
+
+// ---- 빠진 판매일과 주문 기준 잠정 금액
+const line=(channel,amount,quantity=1,id='1')=>({vendorItemId:id,name:'가상 상품',channel,amount,quantity});
+function officeFixture(days,{mode='live',savedAt='2027-01-05T08:10:00+09:00'}={}){
+  const base=folderFor(),folder=join(base,'CoupangLedgerPC');
+  mkdirSync(folder);mkdirSync(join(base,'CoupangLedger'));
+  const orders=value=>writeFileSync(ordersPath(folder),typeof value==='string'?value:JSON.stringify({version:1,mode,savedAt,days:value}));
+  if(days)orders(days);
+  writeFileSync(join(folder,'history.json'),JSON.stringify(history));
+  const store=openStore(join(folder,'daily.sqlite3'));
+  const item={vendorItemId:'1',channel:'seller',amount:50000,quantity:1,name:'가상 상품'};
+  for(const d of ['2027-01-01','2027-01-03'])store.save({date:d,amount:50000,quantity:1,items:[item]},null);
+  store.configure(0,{...store.settings(),center:{'2027-01-01':0,'2027-01-02':0,'2027-01-03':0},
+    rates:[{id:'1',from:'2026-01-01',name:'가상 상품',grade:'',unitMargin:4000,parcel:0}]});
+  store.close();
+  return {folder,orders,now:()=>Date.parse('2027-01-05T09:00:00+09:00')};
+}
+const apiDays=[{date:'2027-01-02',seller:true,growth:true,items:[line('seller',30000,2),line('growth',20000,1,'2')]},
+  {date:'2027-01-03',seller:true,growth:true,items:[line('seller',77777)]},
+  {date:'2027-01-04',seller:true,growth:false,items:[]},
+  {date:'2027-01-05',seller:false,growth:false,items:[line('seller',9000)]}];
+test('빠진 판매일만 찾고, 주문 금액은 잠정으로만 붙이며 합계에는 넣지 않는다',async t=>{
+  const env=officeFixture(apiDays);
+  const app=await open(t,env.folder,{now:env.now});
+  const state=await app.state();
+  assert.deepEqual(state.gaps,[
+    {date:'2027-01-02',reason:'missing',order:{amount:50000,quantity:3,partial:false,growth:true}},
+    {date:'2027-01-04',reason:'missing',order:{amount:0,quantity:0,partial:true,growth:false}}]);
+  const day=state.ledger.find(d=>d.date==='2027-01-02');
+  assert.deepEqual([day.amount,day.margin,day.items.length,day.order.items.length],[null,null,0,2]);
+  // 등록된 날의 금액은 주문 금액으로 바뀌지 않는다.
+  assert.equal(state.ledger.find(d=>d.date==='2027-01-03').amount,50000);
+  const month=list=>monthTotals('2027-01',list.map(d=>({...d,ad:d.center})),[],'2027-01-05');
+  const plain=month(state.ledger),without=month(state.ledger.filter(d=>d.amount!==null));
+  assert.equal(plain.estimate,8000);
+  assert.equal(plain.estimate,without.estimate);
+  assert.equal(plain.final,null);
+  assert.ok(plain.warnings[0].startsWith('판매 자료 2일, 4일 누락'));
+  // WING 자료를 등록하면 목록에서 빠진다.
+  const {wingDay}=await import('./wing.mjs');
+  const other=openStore(join(env.folder,'daily.sqlite3'));
+  const {date:unused,...rest}=wingDay(sheet(45000),date);
+  other.save({...rest,date:'2027-01-02'},null);other.close();
+  assert.deepEqual((await app.state()).gaps.map(g=>g.date),['2027-01-04']);
+});
+test('휴대폰에는 빠진 날의 합계만 잠정으로 보내고 상품명은 보내지 않는다',async t=>{
+  const env=officeFixture(apiDays);
+  const local=prepare(env.folder,env.now());
+  assert.deepEqual(local.data.tentative,[
+    {date:'2027-01-02',amount:50000,quantity:3,partial:false},
+    {date:'2027-01-04',amount:0,quantity:0,partial:true},
+    {date:'2027-01-05',amount:9000,quantity:1,partial:true}]);
+  assert.deepEqual(local.data.rows.map(r=>r.date),['2027-01-01','2027-01-03']);
+  const sync=syncFixture(t,local);
+  assert.equal((await sync.start().retry()).state,'synced');
+  sync.local={...local,data:{...local.data,tentative:[{date:'2027-01-01',amount:1,quantity:1,partial:true}]}};
+  assert.equal((await sync.start().retry(true)).state,'error');
+});
+test('주문 파일이 없거나 깨졌거나 연습 자료여도 장부는 열리고 이유를 구분한다',async t=>{
+  const env=officeFixture(null);
+  const app=await open(t,env.folder,{now:env.now});
+  let state=await app.state();
+  assert.deepEqual([state.orders.error,state.orders.savedAt,state.gaps.map(g=>g.order)],[false,null,[null,null]]);
+  for(const bad of ['{깨짐',JSON.stringify({version:1,mode:'mock',savedAt:'2027-01-05T08:10:00+09:00',days:[]}),
+    JSON.stringify({version:1,mode:'live',savedAt:'2027-01-05T08:10:00+09:00',days:[{...apiDays[0],items:[{...line('seller',1),channel:'x'}]}]})]){
+    env.orders(bad);
+    state=await app.state();
+    assert.equal(state.orders.error,true);
+    assert.equal(state.gaps.length,2);
+    assert.equal(prepare(env.folder,env.now()).data.tentative,undefined);
+  }
+  env.orders(apiDays);
+  assert.equal((await app.state()).orders.error,false);
+});
+test('최근 31일과 장부 시작일 안에서만 찾고, 어제는 오전 8시부터, 새벽 자료도 함께 찾는다',()=>{
+  const row=(d,amount=1)=>({date:d,amount,items:[]});
+  const at=value=>Date.parse(value);
+  assert.deepEqual(salesGaps([],[],at('2027-01-05T09:00:00+09:00')),[]);
+  const ledger=[row('2027-01-02'),row('2027-01-03')];
+  assert.deepEqual(salesGaps(ledger,[],at('2027-01-05T07:59:00+09:00')),[]);
+  assert.deepEqual(salesGaps(ledger,[],at('2027-01-05T08:00:00+09:00')).map(g=>g.date),['2027-01-04']);
+  assert.equal(salesGaps([row('2026-06-01')],[],at('2027-01-05T09:00:00+09:00')).length,31);
+  const early=[{kind:'wing',date:'2027-01-03',early:true},{kind:'center',date:'2027-01-02',early:true}];
+  assert.deepEqual(salesGaps(ledger,early,at('2027-01-05T07:00:00+09:00')).map(g=>[g.date,g.reason]),[['2027-01-03','early']]);
 });

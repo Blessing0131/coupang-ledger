@@ -66,10 +66,10 @@ def test_failed_range_splits_and_rejoins():
     sections={}
     def day(n):
         return date(2026,11,n)
-    record(sections,"orders",day(1),day(30),"t",False,False)
-    record(sections,"orders",day(11),day(20),"t",True,True)
+    record(sections,"orders",day(1),day(30),"2026-12-01T09:00:00+09:00",False,False)
+    record(sections,"orders",day(11),day(20),"2026-12-01T09:00:00+09:00",True,True)
     assert sections["orders"]["failed"]==[["2026-11-01","2026-11-10"],["2026-11-21","2026-11-30"]]
-    record(sections,"orders",day(1),day(30),"t",True,True)
+    record(sections,"orders",day(1),day(30),"2026-12-01T09:00:00+09:00",True,True)
     assert sections["orders"]["failed"]==[]
 
 
