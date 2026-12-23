@@ -47,6 +47,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: PC 장부 시작 검사와 시험
         working-directory: web
+        env:
+          LEDGER_TEST_CHROMIUM: /usr/bin/google-chrome   # 가짜 WING·광고센터 화면 시험. 바깥에는 연결하지 않는다
         run: |
           npm ci
           node --no-warnings pc/check.mjs
@@ -71,6 +73,8 @@ jobs:
           python-version: "3.12"
       - name: PC 장부 시험
         working-directory: web
+        env:
+          LEDGER_TEST_CHROMIUM: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe   # 사용자와 같은 Edge
         timeout-minutes: 10
         run: |
           $ErrorActionPreference='Stop'
