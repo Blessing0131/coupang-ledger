@@ -1,29 +1,37 @@
-# 사무실 작업 인계 (2026-12-23)
+# 사무실 작업 인계 (2026-12-23 오후 마감)
 
-사용자 사무실 PC에서 이어서 작업할 사람과 AI(Codex, Claude Code 등)를 위한 문서다. **작업 전에 1~3장을 먼저 읽고, 4장 순서대로 한다.**
+사용자 사무실 PC에서 이어서 작업할 사람과 AI(주로 GPT Codex)를 위한 문서다. **작업 전에 1~3장을 먼저 읽고, 4장 순서대로 한다.**
 
 - 개발자: 장부를 만드는 사람(GitHub `Blessing0131`). 사용자: 장부를 쓰는 쿠팡 판매자(GitHub `goodmoot19-star`).
-- 다른 AI에게 맡길 때는 [8장](#8-다른-ai에게-붙여-넣을-글)의 글을 그대로 붙여 넣는다.
+- Codex에 처음 맡길 때는 [8장](#8-codex에-붙여-넣을-글)의 글을 그대로 붙여 넣는다.
 
 ## 1. 지금 상태
 
 | 항목 | 상태 |
 | --- | --- |
-| 최신 코드 | `Blessing0131/coupang-ledger`의 `main` 브랜치 |
-| PR | [#13](https://github.com/Blessing0131/coupang-ledger/pull/13) 12월 23일에 `codex/naver-connect-public`을 거쳐 `main`까지 합침 |
-| 사용자 포크의 `main` | 12월 14일 버전(`a628297`). **Sync fork 전이라 휴대폰 화면은 아직 예전 버전** |
-| 사용자 포크의 `my-changes` | 11월 30일 작업. 이미 `main`에 들어 있어 따로 합칠 것 없음 |
-| 사용자 PC의 장부 | 12월 18일 설치본으로 알고 있음. 실제 버전은 4장 1단계에서 확인 |
-| 자동 시험 | 수집기·웹·PC·Windows(설치, 전환, 되돌리기). 최신 결과는 PR의 Checks에서 확인 |
+| 최신 코드 | `Blessing0131/coupang-ledger`의 `main`. PR #13~#17이 모두 들어감. 이 문서를 쓸 때 열려 있는 PR 없음 |
+| 사용자 포크의 `main` | 12월 23일 오후에 Sync fork를 해서 PR #16까지 들어감(`a6a608a`). Cloudflare가 자동 배포하므로 **휴대폰 화면도 새 버전일 것.** 열리는지 확인 필요. PR #17은 PC 장부만 바꾸므로 다시 Sync fork하지 않아도 된다 |
+| 사용자 PC의 장부 | **확인 필요.** 12월 18일 설치본인지 새 버전으로 바꿨는지 기록이 없다. 4장 1단계의 명령으로 안다 |
+| 백업과 금액 비교(2·3단계) | **했는지 기록이 없다.** 사용자에게 묻고, 안 했으면 PC 전환 전에 한다 |
+| 자동 시험 | 수집기·웹·PC·Windows(설치, 전환, 되돌리기) 모두 통과. 가상 자료만 씀 |
 | SQL | 이번 변경에는 **실행할 SQL이 없음** |
 
-끝난 일: 12월 22일 검증에서 나온 높음 5·중간 8·낮음 6건, 새벽 잠정 금액, 광고비 7일치, 자동 백업과 되돌리기, 빠진 판매일 찾기, 주문 잠정 금액. 문제별 위치는 [REVIEW-FIXES-20261222.md](REVIEW-FIXES-20261222.md)에 있다.
+**12월 23일에 끝낸 일**
 
-**가상 자료로만 시험했다.** 사용자 PC에서의 전환, WING·광고센터·네이버의 실제 화면과 응답, 실제 매출과의 일치는 아직 아무도 확인하지 않았다. 사무실에서 할 일의 핵심이 이것이다.
+| PR | 내용 | 자세한 설명 |
+| --- | --- | --- |
+| #13, #14 | 검증에서 나온 문제 수정, 새벽 잠정 금액, 광고비 7일치, 자동 백업과 되돌리기, 빠진 판매일 목록, 주문 잠정 금액 | [REVIEW-FIXES-20261222.md](REVIEW-FIXES-20261222.md) |
+| #15 | 실제 WING 화면 순서에 맞춰 어제와 지난 날짜 판매 자료 자동 받기 | 5장 |
+| #16 | PC 달력의 쿠팡 / 네이버 / 쿠팡+네이버 전환, 네이버 기간 가져오기 366일과 이어받기 | [NAVER.md](NAVER.md) 3장, [PC 장부 설명서](../web/pc/README.md) |
+| #17 | 네이버 상품 원가 한 번에 입력, 개당 택배비 기본값, 상품명·옵션 이름 표시(PC에만 저장) | [NAVER.md](NAVER.md) 3장 |
+
+**정해진 것:** 광고비는 광고센터에 표시된 금액을 그대로 쓴다. 부가세를 더하거나 빼지 않는다.
+
+**실제 자료로는 아직 확인하지 않았다.** WING·광고센터·네이버의 실제 화면과 응답, 실제 매출과의 일치, 사용자 PC 전환을 사무실에서 확인하는 것이 남은 일의 핵심이다.
 
 ## 2. 반드시 지킬 것
 
-1. **실제 자료를 AI에 넣지 않는다.** AI는 `%LOCALAPPDATA%\CoupangLedgerPC`, `%LOCALAPPDATA%\CoupangLedger` 폴더를 열지 않는다. 실제 장부를 읽는 명령(아래 **사람** 표시)은 사람이 직접 실행하고, AI에는 "일치" 또는 "어느 항목이 다름"만 알려 준다.
+1. **실제 자료를 AI에 넣지 않는다.** AI는 **장부 자료 폴더** `%LOCALAPPDATA%\CoupangLedgerPC`, `%LOCALAPPDATA%\CoupangLedger`를 열거나 검색하지 않는다. 프로그램이 설치된 `%LOCALAPPDATA%\Programs\CoupangLedgerPC`는 봐도 된다. 실제 장부를 읽는 명령(아래 **사람** 표시)은 사람이 직접 실행하고, AI에는 "일치" 또는 "어느 항목이 다름"만 알려 준다.
 2. **저장소는 공개다.** 실제 금액, 상품명, 업체코드, 키, 화면 캡처, 엑셀을 커밋하거나 이슈·PR에 올리지 않는다.
 3. 키·비밀번호·인증번호는 사용자가 직접 입력한다. 코드, 문서, 채팅에 적지 않는다.
 4. 쿠팡에는 읽기 요청만 한다. 주문·상품을 바꾸는 단추를 누르는 코드를 만들지 않는다.
@@ -42,24 +50,38 @@
 | 웹 자료를 이 PC 자료로 바꾸기, 백업에서 되돌리기 | 사용자 | 자료가 바뀜 |
 | Supabase·Cloudflare 설정, 키, 결제 | 사용자 | 운영 설정 |
 
-## 3. 사무실 PC 준비
+## 3. 사무실 PC와 Codex 준비
 
-Windows x64에 Git, Node.js 24, Python 3.12(`py` 포함), Edge가 필요하다. PowerShell에서 확인한다.
+Windows x64에 Git, Node.js 24, Python 3.12(`py` 포함), Edge가 필요하다.
 
 ```powershell
 git --version; node --version; py -3.12 --version
 ```
 
-소스는 **새 폴더**에 받는다. 사용자가 쓰던 개발 폴더나 장부 자료 폴더에 덮어쓰지 않는다.
+소스는 장부 자료 폴더와 다른 곳에 둔다. 처음이면 새로 받는다.
 
 ```powershell
 git clone https://github.com/Blessing0131/coupang-ledger.git C:\ledger-work
-cd C:\ledger-work\web
+```
+
+이미 `C:\ledger-work`가 있으면 `git status -sb`로 저장하지 않은 수정이 없는지 보고 최신으로 맞춘다. 수정이 있으면 지우지 말고 먼저 사용자에게 묻는다.
+
+```powershell
+cd C:\ledger-work
+git switch main
+git pull --ff-only
+cd web
 npm ci
 node --no-warnings pc/check.mjs
 ```
 
-GitHub의 Releases에 있는 `CoupangLedger.exe`는 따로 받지 않는다. 6단계에서 PC 장부와 수집기를 함께 만든다.
+**Codex에서 알아 둘 것**
+
+- Codex에서 `C:\ledger-work` 폴더를 연다. `AGENTS.md`는 자동으로 읽힌다.
+- `npm ci`, `git pull`, `git push`, `prepare-update.ps1`은 인터넷이 필요해 Codex가 허락을 물을 수 있다. 명령을 확인하고 허락한다.
+- 한글이 깨져 보이면 `Get-Content -Encoding UTF8 파일`로 읽는다. `desktop/*.ps1`은 맨 앞의 UTF-8 표시(BOM)를 지우면 Windows 기본 PowerShell에서 한글이 깨진다. 저장할 때 그대로 둔다.
+- 코드를 고칠 때는 `main`이 아닌 새 브랜치에서 한다. `git remote -v`와 로그인한 계정을 보고, 개발자 저장소에 올릴 권한이 없으면 사용자 포크의 **새 브랜치**에 올린 뒤 개발자 저장소로 PR을 만든다. **포크의 `main`에 바로 올리면 휴대폰 화면이 곧바로 바뀐다.**
+- Releases의 `CoupangLedger.exe`는 따로 받지 않는다. 6단계에서 PC 장부와 수집기를 함께 만든다.
 
 ## 4. 작업 순서
 
@@ -71,19 +93,31 @@ GitHub의 Releases에 있는 `CoupangLedger.exe`는 따로 받지 않는다. 6�
 | 2 | 숫자 적기와 백업 | 사용자 |
 | 3 | 새 코드로 장부 복사본 확인 | 사람 |
 | 4 | WING·광고센터 화면 자료 모으기 | 사용자 |
-| 5 | 휴대폰 화면 바꾸기 | 사용자 |
+| 5 | 휴대폰 화면 확인 | 사용자 |
 | 6 | PC 프로그램 전환 | 함께 |
 | 7 | 전환 뒤 확인 | 함께 |
 | 8 | 지난 날짜 자동 다운로드 확인 | 함께 |
 
 ### 1단계. 지금 설치본과 예전 작업 확인
 
-1. 바탕 화면 바로가기가 가리키는 폴더를 확인한다. 6단계의 `-Installed`에 쓴다.
+1. 설치된 버전을 확인한다. 프로그램 폴더만 보는 명령이라 AI가 실행해도 된다.
 
    ```powershell
-   $desk=[Environment]::GetFolderPath('Desktop')
-   (New-Object -ComObject WScript.Shell).CreateShortcut("$desk\쿠팡 PC 장부.lnk").TargetPath
+   $sh=New-Object -ComObject WScript.Shell
+   $exe=Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | ForEach-Object {$sh.CreateShortcut($_.FullName).TargetPath} | Where-Object {$_ -like '*\Programs\CoupangLedgerPC\*'} | Select-Object -First 1
+   $exe
+   $dir=Split-Path $exe
+   Select-String -Path "$dir\web\pc\smartstore.mjs" -Pattern 'smartUnits' -Quiet
+   Select-String -Path "$dir\web\pc\yesterday.mjs" -Pattern 'past-check' -Quiet
+   (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).CoupangLedger
    ```
+
+   | 가운데 두 줄의 결과 | 뜻 | 할 일 |
+   | --- | --- | --- |
+   | 둘 다 True | PR #17까지 들어간 새 버전 | 6단계를 건너뛰고 7단계. 백업을 안 했으면 2단계 먼저 |
+   | 하나라도 False이거나 비어 있음 | 예전 버전이나 중간 버전 | 2단계부터 |
+
+   아무 폴더도 안 나오면 바탕 화면 아이콘의 속성에서 대상 위치를 사용자에게 묻는다. 첫 줄에 나온 폴더(`exe` 이름 앞까지)는 6단계의 `-Installed`에 쓴다. 마지막 줄은 자동으로 켜지는 수집기 위치다. 같은 버전 폴더여야 한다.
 
 2. 사용자 PC에 예전 개발 폴더가 있으면 그 폴더에서 `git status -sb`와 `git log -3 --oneline`을 본다. **GitHub에 없는 수정이 있으면 지우거나 덮어쓰지 말고** 새 브랜치에 커밋해 두고 개발자에게 알린다.
 3. 장부 위쪽의 **어제 자료** 상태 문구를 적는다. WING과 광고센터가 각각 `어제 자료 확인 완료`인지가 중요하다. 예전 버전은 WING 화면을 잘못 찾아 `로그인·업체·조회 기간 또는 파일 확인 필요`로 나올 수 있다. 새 버전에서 고쳤다(5장).
@@ -132,16 +166,13 @@ node --no-warnings pc/check-copy.mjs
 
 금액이 필요한 ⑥은 사용자 PC에만 두고 달라졌는지 여부만 적는다.
 
-### 5단계. 휴대폰 화면 바꾸기 (사용자)
+### 5단계. 휴대폰 화면 확인 (사용자)
 
-개발자 저장소의 `main`에는 이미 합쳐져 있다. **3단계를 통과한 뒤에** 진행한다.
-
-1. 개발자 저장소 Actions의 **시험**과 **exe 만들기**가 초록인지 본다.
-2. 사용자: 내 포크에서 **Sync fork → Update branch**. 몇 분 뒤 휴대폰에서 장부가 열리는지 본다.
-
-웹을 먼저 바꾸는 이유는 새 PC 장부가 보내는 표시를 예전 웹이 보여 주지 못하기 때문이다.
+포크는 12월 23일 오후에 이미 최신으로 맞췄다. 휴대폰에서 장부를 열어 본다.
 
 **통과 기준:** 휴대폰에서 로그인되고, 기존 금액이 그대로 보인다. 안 열리면 Cloudflare 로그를 보고, 급하면 Cloudflare의 이전 배포로 되돌린다.
+
+나중에 `main`에 웹 변경(`web/app`, `web/lib`, `web/public`)이 또 들어가면, 그때 사용자가 포크에서 **Sync fork → Update branch**를 누른다. PC 장부(`web/pc`)만 바뀐 때는 6단계만 하면 된다.
 
 ### 6단계. PC 프로그램 전환
 
@@ -171,6 +202,9 @@ powershell -ExecutionPolicy Bypass -File .\desktop\switch-update.ps1
 - [ ] **백업에서 되돌리기**에 오늘 백업이 보인다(되돌리지는 않는다)
 - [ ] **지금 반영** 뒤 휴대폰 금액이 PC와 같다
 - [ ] 네이버를 쓰면 날짜별 공유 범위가 원하는 대로다
+- [ ] 달력의 **네이버** 금액이 네이버 일별 비용 화면과 같고, **쿠팡+네이버**의 월 예상 마진이 통합 손익과 같다
+- [ ] 네이버 **기간 가져오기**로 6개월 전 하루를 받아 본다(오래된 주문을 주는지 확인). 되면 필요한 기간을 받는다
+- [ ] 네이버 **상품 원가 한 번에 입력**에 상품명과 옵션 이름이 맞게 나온다. 원가 하나를 넣어 그 상품이 팔린 날의 마진이 맞는지 본다. 상품명이 비어 있으면 그 기간을 다시 가져온다
 - [ ] PC를 다시 켜도 트레이 수집기가 한 개만 켜진다
 
 순매출이 다르거나 장부가 열리지 않으면 되돌리고 원인을 찾는다. 7일 동안 WING·광고센터와 매일 비교한다.
@@ -215,7 +249,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\switch-update.ps1
 - 지난 날짜를 골랐을 때 `옵션 목록 (총 N)` 옆에 나오는 글자. 날짜 칸과 같다고 보고 만들었다. 다르면 저장하지 않고 멈춘다.
 - 판매분석 화면에 업체코드(`A`와 숫자 8자리)가 하나만 보이는지. 안 보이면 연결이 되지 않는다.
 - 광고센터 매출 성장 화면이 프로그램이 찾는 모양과 같은지.
-- 오늘 오후에도 어제 화면 일부에 `데이터 처리중`이 보였다. 어느 자료가 처리 중인지, 오전 8시에 받은 금액이 나중에 바뀌는지.
+- 12월 23일 오후에도 어제(22일) 화면 일부에 `데이터 처리중`이 보였다. 어느 자료가 처리 중인지, 오전 8시에 받은 금액이 나중에 바뀌는지.
 
 ## 6. 막혔을 때
 
@@ -253,20 +287,28 @@ py -3.12 -m pip install pytest
 py -3.12 -m pytest -q tests
 ```
 
-## 8. 다른 AI에게 붙여 넣을 글
+## 8. Codex에 붙여 넣을 글
 
 ```text
-쿠팡 판매 장부 저장소에서 작업을 이어서 해줘.
-저장소: https://github.com/Blessing0131/coupang-ledger  브랜치: main
+쿠팡 판매 장부 작업을 이어서 해줘. 폴더는 C:\ledger-work 이고 저장소는
+https://github.com/Blessing0131/coupang-ledger 의 main 이야.
 
-1. 먼저 AGENTS.md, docs/HANDOFF-OFFICE.md, docs/REVIEW-FIXES-20261222.md를 읽어.
-2. git status -sb, git log -5 --oneline을 확인하고 문서의 '지금 상태'와 다른 점을 알려줘.
-3. 사무실 작업은 docs/HANDOFF-OFFICE.md 4장의 순서대로 진행해. 지금은 [ ]단계부터 해줘.
-4. %LOCALAPPDATA%의 CoupangLedgerPC와 CoupangLedger 폴더는 열지 마. 실제 장부를 읽는 명령은 내가 직접 실행할게.
-5. 키, 비밀번호, 실제 금액, 상품명, 업체코드를 코드·문서·커밋·PR에 넣지 마.
-6. PR 합치기, Sync fork, switch-update.ps1 실행, 운영 설정 변경은 매번 나에게 먼저 물어봐.
-7. 코드를 고치면 새 브랜치에서 하고, 가상 자료로 시험을 추가하고, 7장의 시험 명령을 모두 실행해.
-8. 끝나면 확인한 것과 확인하지 못한 것을 나눠 쉬운 한국어로 알려주고 HANDOFF-OFFICE.md의 1장과 9장을 고쳐줘.
+먼저 AGENTS.md와 docs/HANDOFF-OFFICE.md를 끝까지 읽어. 한글이 깨지면 UTF-8로 읽어.
+그다음 코드는 고치지 말고 아래만 확인해서 쉬운 한국어로 알려줘.
+1. git status -sb, git log -5 --oneline, main이 최신인지
+2. 인계 문서 4장 1단계 명령으로 이 PC에 설치된 장부 버전
+3. 문서의 '지금 상태'와 다른 점(열려 있는 PR 포함), 그리고 지금 해야 할 단계
+
+나에게 백업(2단계)과 금액 비교(3단계)를 했는지 물어보고, 답을 들은 뒤 한 단계씩 진행해.
+
+꼭 지킬 것
+- %LOCALAPPDATA%의 CoupangLedgerPC, CoupangLedger 자료 폴더는 열거나 검색하지 마.
+  실제 장부를 읽는 명령은 네가 실행하지 말고 나에게 알려줘. 내가 직접 실행할게.
+- 키, 비밀번호, 실제 금액, 상품명, 업체코드를 코드·문서·커밋·PR에 넣지 마. 저장소는 공개야.
+- 프로그램 전환(switch-update.ps1), 되돌리기, 자료 덮어쓰기, PR 합치기, main에 올리기,
+  Sync fork, Supabase·Cloudflare 설정 변경은 매번 먼저 물어봐.
+- 코드를 고칠 때는 새 브랜치에서 하고, 가상 자료로 시험을 더하고, 문서 7장의 시험을 모두 실행해.
+- 확인하지 못한 것은 못 했다고 말해. 끝나면 HANDOFF-OFFICE.md의 1장과 9장을 고쳐줘.
 ```
 
 ## 9. 작업 기록
@@ -280,3 +322,4 @@ py -3.12 -m pytest -q tests
 | 2026-12-23 | Claude | 실제 WING 화면에 맞춰 어제·지난 날짜 자동 받기 | 가짜 화면 시험만 함. 광고비는 표시된 금액 그대로 쓰기로 결정 |
 | 2026-12-23 | Claude | PC 장부 월별 달력에 쿠팡/네이버/쿠팡+네이버 전환 추가. 네이버 기간 가져오기 366일·429 재시도·이어받기. 네이버 결제일 자료를 쿠팡과 같은 칸으로 표시(`web/pc/public/naver-math.js`) | 가상 자료와 headless Chrome으로만 확인. 사무실 PC에서 네이버 달력 금액이 네이버 일별 비용 화면과 같은지 확인 필요 |
 | 2026-12-23 | Claude | 네이버 상품 원가 한 번에 입력 창, 개당 택배비 기본값, 네이버 상품명 표시 추가 | 가상 자료와 headless Chrome으로만 확인. 실제 응답의 상품명(`productName`) 제공 여부와 옵션 번호 확인 필요 |
+| 2026-12-23 | Claude | 하루 마감. PR #17까지 `main`에 들어간 상태에서 시험을 다시 돌리고 Codex용으로 이 문서를 정리 | 포크 동기화 확인함. 사용자 PC 버전, 백업, 금액 비교, 휴대폰 화면은 확인 필요. 다음은 4장 1단계 |
