@@ -194,7 +194,11 @@
       </section>
     </section>
 
-    <section aria-labelledby="month-title">
+    <section aria-labelledby="month-title" id="month-section" data-channel="cp">
+      <div class="segments" id="channel-switch" role="group" aria-label="달력 판매처" hidden>
+        <button id="view-cp" type="button" aria-pressed="true">쿠팡</button>
+        <button id="view-naver" type="button" aria-pressed="false">네이버</button>
+      </div>
       <header class="calendar-head">
         <h2 id="month-title">월별 손익</h2>
         <div class="month-nav">
@@ -258,6 +262,28 @@
           <div class="table-wrap" id="detail-source-items"></div>
         </details>
       </section>
+      <div id="naver-cal" hidden>
+        <dl class="summary" id="naver-summary">
+          <div><dt>네이버 순매출</dt><dd id="naver-amount">—</dd></div>
+          <div><dt>광고비</dt><dd id="naver-ad">—</dd></div>
+          <div><dt id="naver-margin-label">판매 마진</dt><dd id="naver-margin">—</dd></div>
+          <div><dt>광고 차감 마진</dt><dd id="naver-net">—</dd></div>
+        </dl>
+        <section id="naver-missing" role="status" hidden></section>
+        <p id="naver-coverage" class="muted coverage"></p>
+        <div class="key"><span>결제일 기준 · 날짜를 누르면 상품별 판매와 비용이 열립니다. 판매 마진 = 순매출 − 매입원가 − 수수료 − 택배비 − 기타 비용</span><span>월요일 시작 · 단위 원 · — 자료 없음</span></div>
+        <div id="naver-calendar" class="calendar" aria-label="네이버 월별 판매 달력"></div>
+        <section class="detail panel" id="naver-detail" aria-labelledby="naver-detail-title" hidden>
+          <div class="detail-head">
+            <h3 id="naver-detail-title" tabindex="-1" aria-live="polite"></h3>
+            <button id="naver-detail-close" type="button">상세 닫기</button>
+          </div>
+          <div class="table-wrap" id="naver-products"></div>
+          <p id="naver-detail-costs" class="muted"></p>
+          <p id="naver-detail-warning" class="warnings" hidden></p>
+          <button type="button" id="naver-detail-edit" class="primary">이날 네이버 비용 입력</button>
+        </section>
+      </div>
     </section>
 
     <details class="settings panel" id="ledger-inputs">

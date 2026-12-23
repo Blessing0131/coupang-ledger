@@ -1,5 +1,6 @@
 import {drawChannels} from "/pc-ledger/channels.mjs";
 import {monthTotals as calculateMonth,previousCosts} from "/pc-ledger/math.mjs";
+import {naverDay,naverMonth,naverTotals} from "/naver-math.js";
 
 const byId = (id) => document.getElementById(id);
 const form = byId("import-form");
@@ -411,6 +412,7 @@ function renderCalendar() {
     week.append(total);
     calendar.append(week);
   }
+  renderNaverCalendar();
 }
 
 function estimateMonth(month,days) {
@@ -1827,12 +1829,13 @@ function renderChannels(){
   if(!byId("channel-panel").open)return;
   const cp=ledgerDays().map(d=>({...d,ad:d.manualAd??d.center??d.report??d.archiveAd??null}));
   drawChannels(root,{cp,smart:navData.days.map(d=>({...d,stale:navData.naver?.outstanding?.includes(d.date)})),month:visibleMonth,expenses:state.expenses,today:state.today,
-    confirmed:state.confirmedAds?.[visibleMonth]},date=>{
-    byId("smart").open=true;
-    if(!navDirty){nav("day").value=date;editNaver();}
-    else nav("note").textContent="작성 중인 비용부터 저장하세요.";
-    nav("day").scrollIntoView({block:"center"});
-  });
+    confirmed:state.confirmedAds?.[visibleMonth]},openNaverCosts);
+}
+function openNaverCosts(date){
+  byId("smart").open=true;
+  if(!navDirty){nav("day").value=date;editNaver();}
+  else nav("note").textContent="작성 중인 비용부터 저장하세요.";
+  nav("day").scrollIntoView({block:"center"});
 }
 byId("channel-panel").addEventListener("toggle",()=>{if(state)renderChannels();});
 function showNaver(value){
@@ -1894,6 +1897,7 @@ async function loadNaver(){
     if(!nav("to").value)nav("to").value=state.today;
     editNaver();
     renderChannels();
+    renderNaverCalendar();
   }catch(e){nav("note").textContent=e.message;}
 }
 nav("revert").onclick=()=>{navDirty=false;nav("day").disabled=false;void loadNaver();};
@@ -1937,3 +1941,173 @@ for(const action of ["connect","disconnect","recent","range"])nav(action).onclic
 for(const id of ["yesterday-all","yesterday-retry"])byId(id).addEventListener("click",()=>{
   if(state?.naver?.connected&&!state.naver.busy)void runNaver("recent");
 });
+
+// 네이버 결제일 자료를 쿠팡과 같은 모양의 달력으로 보여 준다. 비용 입력은 위쪽 네이버 일별 비용을 그대로 쓴다.
+let channelView="cp",naverSelected="";
+try{if(localStorage.getItem("calendar-channel")==="naver")channelView="naver";}catch{/* 저장소를 못 써도 쿠팡부터 연다 */}
+function setChannelView(view){
+  channelView=view;
+  try{localStorage.setItem("calendar-channel",view);}catch{/* 다음에 쿠팡부터 열린다 */}
+  renderCalendar();
+  renderDetail();
+  if(view==="naver")byId("month-title").scrollIntoView({block:"nearest"});
+}
+byId("view-cp").addEventListener("click",()=>setChannelView("cp"));
+byId("view-naver").addEventListener("click",()=>setChannelView("naver"));
+function naverOutstanding(){return navData.naver?.outstanding??state?.naver?.outstanding??[];}
+function renderNaverCalendar(){
+  if(!state)return;
+  const available=!state.demo&&(navData.days.length>0||!!state.naver?.connected);
+  byId("channel-switch").hidden=!available;
+  const view=available?channelView:"cp";
+  byId("month-section").dataset.channel=view;
+  byId("naver-cal").hidden=view!=="naver";
+  byId("view-cp").setAttribute("aria-pressed",String(view==="cp"));
+  byId("view-naver").setAttribute("aria-pressed",String(view==="naver"));
+  if(view!=="naver")return;
+  if(naverSelected&&!naverSelected.startsWith(visibleMonth))naverSelected="";
+  const [year,month]=visibleMonth.split("-").map(Number);
+  byId("month-title").textContent=`${year}년 ${month}월 네이버 일별 마진`;
+  const days=naverMonth(navData.days,visibleMonth,state.today,naverOutstanding());
+  const totals=naverTotals(days);
+  const firstDay=calendarDate(`${visibleMonth}-01`);
+  const monthEnd=new Date(firstDay);
+  monthEnd.setUTCMonth(monthEnd.getUTCMonth()+1,0);
+  const daysInMonth=monthEnd.getUTCDate();
+
+  byId("naver-amount").textContent=number(totals.amount,"원");
+  byId("naver-ad").textContent=number(totals.ad,"원");
+  const partial=totals.missingMargin>0&&totals.pricedCount>0;
+  byId("naver-margin-label").textContent=partial?`판매 마진 · 일부 (${totals.pricedCount}/${days.length}일)`:"판매 마진";
+  for(const [id,value] of [["naver-margin",partial?totals.pricedMargin:totals.margin],["naver-net",totals.net]]){
+    byId(id).textContent=signed(value,"원");
+    markSign(byId(id),value);
+  }
+
+  // 같은 안내는 날짜를 모아 한 줄로 보여 준다.
+  const groups=new Map();
+  const add=(text,date)=>{if(!groups.has(text))groups.set(text,[]);groups.get(text).push(Number(date.slice(-2))+"일");};
+  const known=new Set(days.map(d=>d.date));
+  for(let i=1;i<=daysInMonth;i++){
+    const date=`${visibleMonth}-${String(i).padStart(2,"0")}`;
+    // 오늘 자료는 아직 모이는 중이라 빠진 날로 세지 않는다.
+    if(date<state.today&&!known.has(date))add("네이버 자료 없음 · 기간 가져오기로 받으세요",date);
+  }
+  for(const d of days)for(const note of d.notes)add(note,d.date);
+  const box=byId("naver-missing");
+  box.hidden=!groups.size;
+  box.replaceChildren(element("strong","확인할 것 · 입력된 비용만 마진에 반영했습니다."),
+    ...[...groups].map(([text,dates])=>element("div",text+" · "+dates.join(", "))));
+  byId("naver-coverage").textContent=[`순판매량 ${number(totals.quantity,"개")}`,`결제일 ${days.length}/${daysInMonth}일 등록`,
+    `광고비 ${totals.adCount}일 입력`,"결제일 기준 · 정산 전 잠정","쿠팡 월 비용은 더하지 않습니다"].join("  ·  ");
+
+  const index=new Map(days.map(d=>[d.date,d]));
+  const startingColumn=(firstDay.getUTCDay()+6)%7;
+  const dayClasses=["","","","","","saturday","sunday"];
+  const heading=element("div",undefined,"week-head");
+  heading.append(element("span","항목"));
+  weekdays.forEach((day,i)=>heading.append(element("span",day,dayClasses[i])));
+  heading.append(element("span","주간 합계"));
+  const calendar=byId("naver-calendar");
+  calendar.replaceChildren(heading);
+  for(let start=1-startingColumn;start<=daysInMonth;start+=7){
+    const week=element("div",undefined,"week");
+    const rowKey=element("div",undefined,"row-key");
+    rowKey.append(element("span","날짜","day-number"));
+    calendarLabels.forEach((label,i)=>rowKey.append(element("span",label,i===calendarLabels.length-1?"net":"")));
+    week.append(rowKey);
+    const weekDays=[];
+    let daysInWeek=0;
+    for(let column=0;column<weekdays.length;column++){
+      const dayNumber=start+column;
+      if(dayNumber<1||dayNumber>daysInMonth){
+        const blank=element("div",undefined,"blank-day");
+        blank.setAttribute("aria-hidden","true");
+        week.append(blank);
+        continue;
+      }
+      daysInWeek++;
+      const date=`${visibleMonth}-${String(dayNumber).padStart(2,"0")}`;
+      const day=index.get(date);
+      if(day)weekDays.push(day);
+      const cell=naverTotals(day?[day]:[]);
+      const button=element("button",undefined,`day ${dayClasses[column]}`);
+      button.type="button";
+      button.dataset.date=date;
+      button.setAttribute("aria-controls","naver-detail");
+      button.setAttribute("aria-expanded",String(date===naverSelected));
+      const label=element("span",dayNumber,"day-number");
+      const flags=day?.notes.filter(n=>!n.endsWith("미입력"))??[];
+      if(flags.length){
+        const mark=element("span"," ●","warning-mark");
+        mark.setAttribute("aria-hidden","true");
+        mark.title=flags.join(" · ");
+        label.append(mark);
+      }
+      if(day?.notes.length)button.title=day.notes.join("\n");
+      button.setAttribute("aria-label",`${dateText(date)} ${weekdays[column]}요일, `+(day
+        ?`네이버 순판매량 ${number(cell.quantity,"개")}, 순매출 ${number(cell.amount,"원")}, 판매 마진 ${signed(cell.margin,"원")}, 광고비 ${number(cell.ad,"원")}, 광고 차감 마진 ${signed(cell.net,"원")}${day.notes.length?", "+day.notes.join(" · "):""}`
+        :"네이버 자료 없음"));
+      button.append(label);
+      appendCalendarValues(button,cell);
+      button.addEventListener("click",()=>selectNaverDay(date===naverSelected?"":date));
+      week.append(button);
+    }
+    const total=element("div",undefined,"week-total");
+    const sums=naverTotals(weekDays);
+    const weekNumber=Math.floor((start+startingColumn-1)/7)+1;
+    total.append(element("span",`${weekNumber}주차 · 판매 ${sums.salesCount}/${daysInWeek} · 광고 ${sums.adCount}`,"day-number"));
+    appendCalendarValues(total,sums);
+    week.append(total);
+    calendar.append(week);
+  }
+  renderNaverDetail();
+}
+function selectNaverDay(date){
+  naverSelected=date;
+  for(const button of byId("naver-calendar").querySelectorAll("button.day"))
+    button.setAttribute("aria-expanded",String(button.dataset.date===naverSelected));
+  renderNaverDetail();
+  if(date)byId("naver-detail").scrollIntoView({block:"start"});
+}
+function priceCell(p){
+  if(!Number.isFinite(p.price))return "미입력";
+  const cell=element("span",number(p.price,"원"));
+  if(p.from)cell.append(element("small",p.from.slice(5).replace("-","/")+"부터"));
+  return cell;
+}
+function renderNaverDetail(){
+  const section=byId("naver-detail");
+  section.hidden=!naverSelected||channelView!=="naver";
+  if(section.hidden)return;
+  const raw=navData.days.find(d=>d.date===naverSelected);
+  const day=raw&&naverDay(raw,naverOutstanding().includes(raw.date));
+  byId("naver-detail-title").textContent=dateText(naverSelected)+" 네이버 결제일 판매";
+  const target=byId("naver-products");
+  byId("naver-detail-edit").hidden=!day;
+  if(!day){
+    target.replaceChildren(element("p","이 결제일의 네이버 자료가 없습니다. 위쪽 네이버 스마트스토어에서 기간 가져오기로 받으세요.","muted"));
+    byId("naver-detail-costs").textContent="";
+    setMessage("naver-detail-warning");
+    return;
+  }
+  const rows=[...day.list].filter(p=>p.quantity!==0||p.amount!==0).sort((a,b)=>b.amount-a.amount).map(p=>[
+    p.id,number(p.quantity,"개"),number(p.amount,"원"),
+    priceCell(p),
+    Number.isFinite(p.price)?number(p.price*p.quantity,"원"):"—"]);
+  const list=table(["상품번호 / 옵션 번호","순수량","순매출","개당 원가","원가"],rows);
+  const foot=list.createTFoot().insertRow();
+  const caption=element("th","합계");
+  caption.scope="row";
+  foot.append(caption);
+  for(const value of [number(day.quantity,"개"),number(day.amount,"원"),"",number(day.costs.goods,"원")])foot.insertCell().textContent=value;
+  target.replaceChildren(rows.length?list:element("p","판매 합계 0개 · 상품별 내역 없음","muted"));
+  const money=v=>Number.isFinite(v)?number(v,"원"):"미입력";
+  byId("naver-detail-costs").textContent=[`매입원가 ${money(day.costs.goods)}`,`수수료 ${money(day.costs.fee)}`,
+    `택배비 ${money(day.costs.shipping)}`,`기타 ${money(day.costs.extra)}`,`판매 마진 ${Number.isFinite(day.margin)?signed(day.margin,"원"):"마진 대기"}`,
+    `광고비 ${money(day.ad)}`,`광고 차감 마진 ${Number.isFinite(day.net)?signed(day.net,"원"):"미확정"}`].join(" · ")+
+    " · 상품명은 저장하지 않아 네이버 상품번호로 표시합니다.";
+  setMessage("naver-detail-warning",day.notes.join(" · "));
+}
+byId("naver-detail-close").addEventListener("click",()=>selectNaverDay(""));
+byId("naver-detail-edit").addEventListener("click",()=>{if(naverSelected)openNaverCosts(naverSelected);});
