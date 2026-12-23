@@ -4,6 +4,7 @@ import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { previewFile } from './ledger.mjs';
 import { StoreError } from './store.mjs';
 import { InputError } from './wing.mjs';
+import { replace } from './conflicts.mjs';
 import { reportDate } from './lib/daily-reports.ts';
 
 const scanDelay = 500;
@@ -90,7 +91,7 @@ export function reportName(name) {
   return {vendor:parts[1].toUpperCase(),start,end};
 }
 
-export function startInbox({ folder, store, today, downloads=false, onlyFile=null, conflicts=null }) {
+export function startInbox({ folder, store, today, downloads=false, onlyFile=null, conflicts=null, now: clock=Date.now }) {
   const isLocalPath = typeof folder === 'string' && isAbsolute(folder)
     && (process.platform !== 'win32' || /^[a-z]:[\\/]/i.test(folder));
   const path = isLocalPath ? resolve(folder) : folder;
@@ -135,10 +136,27 @@ export function startInbox({ folder, store, today, downloads=false, onlyFile=nul
       }
 
       if (preview.warnings.length) throw new InputError(preview.warnings.join(' '));
+      // 어제 금액은 오전 8시 전까지 잠정이다. 잠정으로 넣은 값만 나중에 받은 값으로 바꾼다.
+      const yesterday = new Date(Date.parse(checkedOn) - 86400_000).toISOString().slice(0, 10);
+      const early = ({ date }) => date === yesterday && new Date(clock() + 9 * 3600_000).getUTCHours() < 8;
+      const rows = preview.rows ?? [];
+      if (conflicts) for (const row of rows) {
+        if (early(row) && settings[source][row.date] === undefined) conflicts.early(source, row.date, row.amount);
+      }
       if (!preview.unchanged) store.configure(settings.revision, preview.config);
+      if (conflicts) for (const row of rows) {
+        if (!early(row) && settings[source][row.date] === row.amount) conflicts.settle(source, row.date);
+      }
+      const different = preview.held.filter((row) => {
+        if (!conflicts?.isEarly(source, row.date, row.stored)) return true;
+        replace(store, { kind: source, date: row.date, seen: row.seen });
+        if (early(row)) conflicts.early(source, row.date, row.seen);
+        else conflicts.settle(source, row.date);
+        return false;
+      });
       // 이미 '기존 금액 유지'를 고른 날짜는 다시 묻지 않는다.
-      const held = preview.held.filter(({ date, stored, seen }) => !conflicts || conflicts.record(source, date, stored, seen));
-      const heldDates = new Set(preview.held.map(({ date }) => date));
+      const held = different.filter(({ date, stored, seen }) => !conflicts || conflicts.record(source, date, stored, seen));
+      const heldDates = new Set(different.map(({ date }) => date));
       if (preview.latestDate && !heldDates.has(preview.latestDate)) {
         lastSuccess = checkedOn;
         if(!lastReportDate || preview.latestDate>lastReportDate) lastReportDate = preview.latestDate;

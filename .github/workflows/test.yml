@@ -51,3 +51,43 @@ jobs:
           npm ci
           node --no-warnings pc/check.mjs
           node --no-warnings --test --test-isolation=none pc/*.test.mjs
+
+  windows:
+    # 사용자는 Windows를 쓴다. 가상 자료만으로 시험, 설치, 버전 전환, 복귀까지 실제로 해 본다.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell   # 사용자 PC에 기본으로 있는 Windows PowerShell 5.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PC 장부 시험
+        working-directory: web
+        run: |
+          $ErrorActionPreference='Stop'
+          npm ci
+          if($LASTEXITCODE){exit 1}
+          node --no-warnings pc/check.mjs
+          if($LASTEXITCODE){exit 1}
+          $tests=(Get-ChildItem pc -Filter *.test.mjs).FullName
+          node --no-warnings --test --test-isolation=none $tests
+          if($LASTEXITCODE){exit 1}
+      - name: 수집기 시험과 실행 파일 만들기
+        working-directory: collector
+        run: |
+          python -m pip install -r requirements-app.txt pyinstaller pytest
+          if($LASTEXITCODE){exit 1}
+          python -m pytest -q tests
+          if($LASTEXITCODE){exit 1}
+          python build_exe.py
+          if($LASTEXITCODE){exit 1}
+      - name: 설치, 새 버전 전환, 복귀
+        run: ./desktop/test-install.ps1

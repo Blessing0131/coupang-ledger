@@ -45,7 +45,7 @@
     </section>
     <section id="conflicts" class="panel" hidden aria-label="금액 대조">
       <strong>금액 대조가 필요한 날</strong>
-      <p class="muted">새로 받은 금액이 저장된 금액과 다릅니다. 원본 화면에서 맞는 금액을 확인한 뒤 고르세요. 고르기 전에는 월 마진을 확정하지 않습니다.</p>
+      <p class="muted">원본 화면에서 맞는 금액을 확인한 뒤 고르세요. 고르기 전에는 월 마진을 확정하지 않습니다. <b>새벽 자료</b>는 하루가 다 집계되기 전에 받은 금액입니다. 그날 파일을 다시 등록하거나, 금액이 같으면 맞다고 눌러 주세요.</p>
       <div id="conflict-list" class="table-wrap"></div>
       <p id="conflict-status" role="status" class="muted"></p>
     </section>
@@ -120,6 +120,8 @@
       </details>
       <p class="message" role="status" id="edit-status" hidden></p>
     </section>
+    <p class="message" id="restored" hidden></p>
+    <p class="message error" id="backup-error" hidden></p>
     <p class="message error" id="history-error" hidden></p>
     <p class="message error" id="confirmed-error" hidden>월 광고비 확정 파일(confirmed-ads.json)을 읽지 못해 일별 광고비 합계로 계산합니다. 백업에서 이 파일을 되돌려 주세요.</p>
     <p class="message error" id="review-error" hidden>금액 대조 기록(data-conflicts.json)을 읽지 못했습니다. 금액이 다른 날이 있는지 확인할 수 없습니다. 백업에서 이 파일을 되돌려 주세요.</p>
@@ -368,6 +370,14 @@
       <button type="button" id="backup">현재 장부 백업하기</button>
       <p class="muted">쿠팡·네이버 장부와 보관 파일, 월 확정 광고비를 한 폴더에 담습니다. 만든 폴더를 USB나 다른 저장장치에도 복사해 두세요.</p>
       <p id="backup-result" class="muted" role="status"></p>
+      <p id="backup-auto" class="muted">하루 한 번 자동으로도 백업합니다. 최근 14일과 매달 첫 백업을 남깁니다.</p>
+      <button type="button" id="backup-list" class="compact">백업에서 되돌리기</button>
+      <div id="restore" hidden>
+        <p id="restore-current"></p>
+        <div id="restore-list" class="table-wrap"></div>
+        <button type="button" id="restore-cancel" class="compact" hidden>되돌리기 취소</button>
+        <p id="restore-status" role="status"></p>
+      </div>
     </section>
     <noscript><p class="error">이 장부를 사용하려면 브라우저에서 자바스크립트를 허용해 주세요.</p></noscript>
   </main>

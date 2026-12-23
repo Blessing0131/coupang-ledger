@@ -60,7 +60,7 @@ export function project(view) {
         (d.margin==null || (d.manualMargin===true && finite(d.margin))) &&
         adKeys.every(k=>d[k]==null || (finite(d[k]) && d[k]>=0)), d.date+' 광고비 또는 직접 입력한 마진을 확인하세요.');
       seen.add(d.date);
-      if(adSource || d.margin!=null) pending.push({date:d.date,adSource,ad:adSource?d[adSource]:null,margin:d.margin??null,...(d.conflict&&{conflict:true})});
+      if(adSource || d.margin!=null) pending.push({date:d.date,adSource,ad:adSource?d[adSource]:null,margin:d.margin??null,...(d.conflict&&{conflict:true}),...(d.early&&{early:true})});
       continue;
     }
     check(reportDate(d.date) && !seen.has(d.date) && finite(d.amount) &&
@@ -82,7 +82,7 @@ export function project(view) {
     }
     rows.push({date:d.date,amount:d.amount,quantity:d.quantity,margin:d.margin,
       manual:d.manualMargin,auto:d.automaticMargin,book:d.workbookMargin,parcel:d.parcel,
-      source:sourceLabel(d.source),adSource,...(d.conflict&&{conflict:true}),...(finite(d.center)&&finite(d.report)?{adDifference:d.center-d.report}:{}),ad:adSource?d[adSource]:null,items});
+      source:sourceLabel(d.source),adSource,...(d.conflict&&{conflict:true}),...(d.early&&{early:true}),...(finite(d.center)&&finite(d.report)?{adDifference:d.center-d.report}:{}),ad:adSource?d[adSource]:null,items});
   }
   check(rows.length,'조회할 판매 자료가 없습니다.');
   const rates = view.rates.map(r=>{

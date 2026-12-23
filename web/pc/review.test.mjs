@@ -18,6 +18,7 @@ import {previewFile,priceDays} from './ledger.mjs';
 import {prepare} from './prepare-online.mjs';
 import {fitSnapshot,maxBytes,startOnlineSync} from './online-sync.mjs';
 import {startLedger} from './server.mjs';
+import {autoBackup} from './ledger-files.mjs';
 
 const folderFor=t=>{
   const folder=mkdtempSync(join(tmpdir(),'ledger-review-'));
@@ -261,7 +262,7 @@ async function open(t,folder,options={}){
     const res=await fetch(app.url+'/api/'+path,{method:'POST',headers:{origin:app.url,'x-ledger-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
     return {status:res.status,...await res.json()};
   };
-  return {state,post,close};
+  return {state,post,close,url:app.url};
 }
 test('읽은 적 있는 보관 파일이 사라지면 알리고, 처음부터 없던 경우는 조용하다',async t=>{
   const folder=folderFor(t);
@@ -417,4 +418,178 @@ test('한도에 가까우면 미리 알리고, 넘으면 오래된 날만 하루
   assert.equal(monthTotals('2026-01',[first],[],'2026-01-02').missingParcel,true);
   await client.retry();
   assert.equal(env.posts,2);
+});
+
+// ---- 2026-12-23 추가: 새벽 자료, 7일치 광고비, 자동 백업과 복원
+function weekFixture(t){
+  const env=yesterdayFixture(t);
+  env.ads={};env.wing=100000;
+  const shift=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+  const browser={connected:async()=>true,finish:async()=>{},close:async()=>{},get:async(kind,day)=>{
+    if(kind==='wing')return {bytes:Buffer.from('x')};
+    const days=Array.from({length:7},(_,i)=>shift(day,i-6));
+    return {start:days[0],yesterday:env.ads[day]??0,total:days.reduce((s,d)=>s+(env.ads[d]??0),0),
+      bytes:Buffer.from('날짜,집행 광고비(원)\n'+days.map(d=>d+','+(env.ads[d]??0)).join('\n'))};
+  }};
+  env.at=async when=>{
+    env.stamp=Date.parse(when);
+    const day=shift(new Date(env.stamp+32400000).toISOString().slice(0,10),-1);
+    const job=startYesterday({folder:env.folder,store:env.store,browser,api:async()=>0,now:()=>env.stamp,
+      decode:async()=>sheet(env.wing).map((r,i)=>i?r.with(0,day):r)});
+    const status=await job.run();
+    await job.close();
+    return status;
+  };
+  env.open=()=>unresolved(env.folder,env.store,null);
+  return env;
+}
+test('새벽에 받고 이틀 뒤에 켜도 광고비는 고쳐지고 판매는 잠정으로 남는다',async t=>{
+  const env=weekFixture(t);
+  env.ads={[date]:3000};env.wing=90000;
+  await env.at('2027-01-02T01:00:00+09:00');
+  assert.equal(env.open().filter(r=>r.early).length,2);
+  env.ads={[date]:10000,'2027-01-02':20000,'2027-01-03':30000};env.wing=100000;
+  await env.at('2027-01-04T10:00:00+09:00');
+  const {center}=env.store.settings();
+  assert.deepEqual([center[date],center['2027-01-02'],center['2027-01-03']],[10000,20000,30000]);
+  assert.deepEqual(env.open(),[{kind:'wing',label:'WING 판매',date,stored:90000,seen:null,early:true}]);
+  const rows=[{date,amount:90000,margin:1000,ad:10000,early:true}];
+  assert.ok(monthTotals('2027-01',rows,cost,'2027-01-02').warnings.includes('새벽 자료 확인 필요 1일'));
+  const full=Array.from({length:31},(_,i)=>({date:'2027-01-'+String(i+1).padStart(2,'0'),amount:1,margin:1,ad:0,...(!i&&{early:true})}));
+  assert.equal(monthTotals('2027-01',full,cost,'2027-02-01').final,null);
+  assert.equal(monthTotals('2027-01',full.map(({early,...d})=>d),cost,'2027-02-01').final,31);
+  const conflicts=openConflicts(env.folder);
+  assert.throws(()=>conflicts.choose(env.store,null,{kind:'wing',date,choice:'new'}),/다시 확인/);
+  conflicts.choose(env.store,null,{kind:'wing',date,choice:'keep'});
+  assert.deepEqual(env.open(),[]);
+  assert.equal(env.store.get(date).amount,90000);
+});
+test('7일치 파일은 다른 금액과 상품광고·보관 광고비를 덮어쓰지 않는다',async t=>{
+  const env=weekFixture(t);
+  env.store.configure(0,{...env.store.settings(),center:{'2027-01-02':5},report:{'2027-01-03':7}});
+  env.ads={'2027-01-02':20000,'2027-01-03':30000,'2027-01-04':40000,'2027-01-05':50000};
+  const status=await env.at('2027-01-06T10:00:00+09:00');
+  assert.match(status.ads,/확인 완료/);
+  const {center}=env.store.settings();
+  assert.equal(center['2027-01-02'],5);
+  assert.equal(center['2027-01-03'],undefined);
+  assert.equal(center['2027-01-04'],40000);
+  assert.deepEqual(env.open().map(r=>[r.date,r.stored,r.seen]),[['2027-01-02',5,20000]]);
+});
+test('새벽에 광고 폴더로 들어온 어제 금액도 잠정이고, 다음 파일로 바뀐다',async t=>{
+  const folder=folderFor(t),store=openStore(join(folder,'daily.sqlite3')),box=join(folder,'광고받기');
+  mkdirSync(box);
+  const conflicts=openConflicts(folder);
+  let day='2027-01-02',stamp=Date.parse('2027-01-02T02:00:00+09:00');
+  const worker=startInbox({folder:box,store,today:()=>day,conflicts,now:()=>stamp});
+  t.after(async()=>{await worker.close();store.close();});
+  const until=async ok=>{for(let i=0;i<80&&!ok();i++)await delay(100);assert.ok(ok());};
+  writeFileSync(join(box,'a.csv'),'날짜,집행 광고비(원)\n2026-12-31,500\n'+date+',3000');
+  await until(()=>store.settings().center[date]===3000);
+  assert.deepEqual(unresolved(folder,store,null).map(r=>[r.date,r.early]),[[date,true]]);
+  day='2027-01-04';stamp=Date.parse('2027-01-04T10:00:00+09:00');
+  writeFileSync(join(box,'b.csv'),'날짜,집행 광고비(원)\n'+date+',10000\n2027-01-02,20000');
+  await until(()=>store.settings().center[date]===10000);
+  await until(()=>!unresolved(folder,store,null).length);
+  assert.equal(worker.status().error,null);
+});
+
+test('자동 백업은 하루 한 번이고 최근 14일과 매달 첫 백업만 남긴다',t=>{
+  const folder=folderFor(t),file=join(folder,'daily.sqlite3'),store=openStore(file),root=join(folder,'백업');
+  t.after(()=>store.close());
+  const save=n=>store.save({date:n,amount:1,quantity:1,items:[]},null);
+  save(date);
+  const run=(today,keep)=>autoBackup({folder,file,store,today,keep});
+  const names=()=>readdirSync(root).sort();
+  mkdirSync(join(root,'내 폴더'),{recursive:true});
+  for(let i=0;i<40;i++)run(new Date(Date.UTC(2027,0,20+i)).toISOString().slice(0,10));
+  assert.equal(run('2027-02-28'),null);
+  const autos=names().filter(n=>n.startsWith('auto-'));
+  assert.deepEqual([autos.length,autos[0],autos[1],autos.at(-1)],[16,'auto-2027-01-20','auto-2027-02-01','auto-2027-02-28']);
+  assert.ok(names().includes('내 폴더'));
+  // 못 읽은 파일이 있거나 판매일이 줄었으면 옛 백업을 지우지 않는다.
+  run('2027-03-01',false);
+  assert.equal(names().filter(n=>n.startsWith('auto-')).length,17);
+});
+test('판매일이 줄어든 장부는 옛 자동 백업을 지우지 않는다',t=>{
+  const folder=folderFor(t),file=join(folder,'daily.sqlite3');
+  let store=openStore(file);
+  for(const d of [date,'2027-01-02'])store.save({date:d,amount:1,quantity:1,items:[]},null);
+  for(let i=1;i<=16;i++)autoBackup({folder,file,store,today:'2027-03-'+String(i).padStart(2,'0')});
+  const before=readdirSync(join(folder,'백업')).length;
+  store.close();rmSync(file);
+  store=openStore(file);
+  t.after(()=>store.close());
+  autoBackup({folder,file,store,today:'2027-03-17'});
+  assert.equal(readdirSync(join(folder,'백업')).length,before+1);
+});
+test('백업에서 되돌리면 다시 열 때 모두 바뀌고, 직전 장부도 남아 다시 돌아갈 수 있다',async t=>{
+  const folder=folderFor(t),file=join(folder,'daily.sqlite3');
+  const sale=(n,amount)=>{const s=openStore(file);try{s.save({date:n,amount,quantity:1,items:[]},s.get(n));}finally{s.close();}};
+  writeFileSync(join(folder,'history.json'),JSON.stringify(history));
+  sale(date,1000);
+  let app=await open(t,folder);
+  smartAction(folder,'save',smartDay('결제일,상품주문번호,상품번호,순수량,순매출\n'+date+',1,11,2,24000',date,false),null);
+  const first=(await app.post('backup',{})).path.split(/[\\/]/).at(-1);
+  await app.close();
+  sale(date,9999);sale('2027-01-02',5000);
+  writeFileSync(join(folder,'confirmed-ads.json'),'{"2027-01":100}');
+  app=await open(t,folder);
+  const list=async()=>{
+    const {url}=app;
+    return (await fetch(url+'/api/backups')).json();
+  };
+  let info=await list();
+  assert.deepEqual(info.current.cp,{days:2,amount:14999,last:'2027-01-02'});
+  assert.deepEqual(info.backups.map(b=>[b.name,b.kind,b.cp.days,b.cp.amount,b.naver.amount]),[[first,'직접',1,1000,24000]]);
+  for(const name of ['../..','없음',first+'/..',7])assert.equal((await app.post('restore',{name})).status,400);
+  await app.post('restore',{name:first});
+  await app.post('restore',{name:null});
+  assert.equal((await list()).pending,null);
+  await app.post('restore',{name:first});
+  assert.equal((await app.state()).ledger.length,2);
+  await app.close();
+  app=await open(t,folder);
+  let state=await app.state();
+  assert.deepEqual(state.ledger.map(d=>d.amount),[1000]);
+  assert.equal(state.restored.ok,true);
+  assert.equal(smartView(folder).days[0].amount,24000);
+  // 백업에 없던 파일은 지우지 않는다.
+  assert.deepEqual(state.confirmedAds,{'2027-01':100});
+  assert.equal(readdirSync(folder).some(n=>/pending/.test(n)),false);
+  await app.post('restore',{name:state.restored.safety});
+  await app.close();
+  app=await open(t,folder);
+  assert.deepEqual((await app.state()).ledger.map(d=>d.amount),[9999,5000]);
+  await app.close();
+  app=await open(t,folder);
+  assert.equal((await app.state()).restored,null);
+});
+test('깨진 백업은 고를 수 없고, 고른 뒤 깨져도 지금 장부를 그대로 연다',async t=>{
+  const folder=folderFor(t),file=join(folder,'daily.sqlite3');
+  const s=openStore(file);s.save({date,amount:1000,quantity:1,items:[]},null);s.close();
+  let app=await open(t,folder);
+  const {path}=await app.post('backup',{}),name=path.split(/[\\/]/).at(-1);
+  await app.post('restore',{name});
+  writeFileSync(join(path,'daily.sqlite3'),'깨짐');
+  assert.equal((await app.post('restore',{name})).status,400);
+  await app.close();
+  app=await open(t,folder);
+  const state=await app.state();
+  assert.deepEqual([state.restored.ok,state.ledger[0].amount],[false,1000]);
+  assert.equal(existsSync(join(folder,'restore-pending.json')),false);
+});
+test('지금 장부가 깨져 열리지 않아도 백업으로 되돌릴 수 있다',async t=>{
+  const folder=folderFor(t),file=join(folder,'daily.sqlite3');
+  const s=openStore(file);s.save({date,amount:1000,quantity:1,items:[]},null);s.close();
+  let app=await open(t,folder);
+  const name=(await app.post('backup',{})).path.split(/[\\/]/).at(-1);
+  await app.close();
+  writeFileSync(file,'깨진 장부');
+  await assert.rejects(open(t,folder));
+  writeFileSync(join(folder,'restore-pending.json'),JSON.stringify({name}));
+  app=await open(t,folder);
+  const state=await app.state();
+  assert.equal(state.ledger[0].amount,1000);
+  assert.equal(readFileSync(join(folder,'백업',state.restored.safety,'daily.sqlite3'),'utf8'),'깨진 장부');
 });

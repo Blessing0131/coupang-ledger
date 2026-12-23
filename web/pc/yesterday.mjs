@@ -42,6 +42,24 @@ function compare(kind,day,prior,seen,equal,store,ledger,ready){
   if(ledger&&!ledger.record(field,day,prior,seen))return false;
   throw Error('conflict');
 }
+// 광고센터 파일에 함께 들어 있는 지난 날짜도 쓴다. 화면의 기간 합계와 맞은 파일만 여기로 온다.
+// 광고비가 전혀 없던 날은 채우고, 새벽 잠정값은 바꾸고, 그 밖에 다른 금액은 대조 목록에 남긴다.
+function reviewWeek(days,store,history,ledger){
+  const settings=store.settings(),center={...settings.center},settled=[];
+  let changed=false;
+  for(const {date,amount} of days){
+    const prior=center[date]??history?.center?.[date];
+    if(prior==null){
+      if(settings.report[date]!=null||history?.archiveAds?.[date]!=null)continue;
+      center[date]=amount;changed=true;
+    }else if(prior===amount)settled.push(date);
+    else if(ledger?.isEarly('center',date,prior)){center[date]=amount;settled.push(date);changed=true;}
+    else if(ledger?.record('center',date,prior,amount))changed=true;
+  }
+  store.configure(settings.revision,{...settings,center});
+  for(const date of settled)ledger?.settle('center',date);
+  return changed;
+}
 export async function acceptReport(kind,report,day,now,store,history,decode=decodeWing,ledger=null){
   const ready=new Date(now+32400000).getUTCHours()>=8;
   if(kind==='wing'){
@@ -55,18 +73,18 @@ export async function acceptReport(kind,report,day,now,store,history,decode=deco
     // 보관 파일의 판매일은 열이 달라 합계로만 비교한다.
     const equal=prior&&(sameDay(prior,data)||(!store.get(day)&&prior.amount===data.amount&&prior.quantity===data.quantity));
     if(prior)return compare(kind,day,prior,data,equal,store,ledger,ready);
-    const added=store.save(data,null);
+    // 저장하다 멈춰도 잠정 표시가 빠지지 않게 표시를 먼저 남긴다.
     if(!ready)ledger?.early('wing',day,data);
-    return added;
+    return store.save(data,null);
   }
   const check=await verifyChart(report.bytes,{now,start:report.start,total:report.total,yesterday:report.yesterday});
   if(check.date!==day)throw Error('date');
+  const older=reviewWeek(check.days.filter(d=>d.date<day),store,history,ledger);
   const settings=store.settings();
   const prior=settings.center[day]??history?.center?.[day];
-  if(prior!=null)return compare(kind,day,prior,check.amount,prior===check.amount,store,ledger,ready);
-  const added=store.configure(settings.revision,{...settings,center:{...settings.center,[day]:check.amount}});
+  if(prior!=null)return compare(kind,day,prior,check.amount,prior===check.amount,store,ledger,ready)||older;
   if(!ready)ledger?.early('center',day,check.amount);
-  return added;
+  return store.configure(settings.revision,{...settings,center:{...settings.center,[day]:check.amount}});
 }
 
 export function startYesterday({folder,vendor,store,history,now=Date.now,api=apiRefresh,

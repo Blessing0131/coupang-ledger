@@ -26,6 +26,7 @@ export function channelReport({month,today,cp,smart=[],expenses=[],confirmed}){
     else if(!finite(c.margin))cw.push('판매 마진 누락');
     if(c&&!finite(c.ad))cw.push('광고비 누락');
     if(c?.conflict)cw.push('금액 대조 필요');
+    if(c?.early)cw.push('새벽 자료 확인 필요');
     if(!n){
       nw.push('판매 자료 없음');
       if(date<today)gaps.push(i);

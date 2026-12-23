@@ -633,6 +633,7 @@ function renderDetail() {
   target.replaceChildren();
   const warnings = [...dayWarnings(day)];
   if (day?.conflict) warnings.push("새로 받은 금액이 저장된 금액과 다릅니다. 위쪽 금액 대조에서 확인하세요.");
+  if (day?.early) warnings.push("새벽에 받은 잠정 금액입니다. 다시 확인하기 전에는 확정하지 않습니다.");
   if (day?.oneChannel) warnings.push(({seller:"판매자배송",growth:"로켓그로스"}[day.oneChannel] ?? "한 가지 판매방식") + " 자료만 등록된 날입니다. 다른 판매방식이 빠지지 않았는지 확인하세요.");
   if (day?.workbookMargin) warnings.push("WING 매출과 일치하는 엑셀 마진을 표시합니다.");
   if (day?.items.length) {
@@ -831,7 +832,7 @@ function showConflicts(list) {
   byId("conflict-list").replaceChildren(table(["날짜","자료","저장된 금액","새로 받은 금액","고르기"],(list??[]).map(r=>{
     const actions=element("div");
     actions.className="edit-actions";
-    for(const [choice,label] of [["new","새 금액으로 바꾸기"],["keep","저장된 금액 유지"]]){
+    for(const [choice,label] of r.early?[["keep","이 금액이 맞음"]]:[["new","새 금액으로 바꾸기"],["keep","저장된 금액 유지"]]){
       const button=element("button",label);
       button.type="button";button.className="compact";
       button.addEventListener("click",async()=>{
@@ -850,7 +851,7 @@ function showConflicts(list) {
       });
       actions.append(button);
     }
-    return [r.date,r.label,number(r.stored,"원"),number(r.seen,"원"),actions];
+    return [r.date,r.label,number(r.stored,"원"),r.early?"새벽 자료 · 다시 확인 필요":number(r.seen,"원"),actions];
   })));
 }
 byId("online-retry").addEventListener("click", async () => {
@@ -909,6 +910,12 @@ function renderStateNotices() {
   byId("confirmed-error").hidden = !state.confirmedError;
   byId("review-error").hidden = !state.reviewError;
   showConflicts(state.review);
+  byId("backup-error").hidden = !state.backup?.error;
+  byId("backup-error").textContent = state.backup?.error ? "오늘 자동 백업을 하지 못했습니다. " + state.backup.error : "";
+  byId("restored").hidden = !state.restored;
+  byId("restored").textContent = !state.restored ? "" : state.restored.ok
+    ? "백업 " + state.restored.name + "(으)로 되돌렸습니다. 되돌리기 전 장부는 백업 폴더의 " + state.restored.safety + "에 있습니다. 네이버는 그 뒤 날짜를 기간으로 다시 가져오세요."
+    : "백업으로 되돌리지 못해 지금 장부를 그대로 열었습니다. 다른 백업을 골라 주세요.";
   byId("first-use").hidden = !state.initialRates;
   byId("backups").hidden = !!state.demo;
   byId("storage-path").textContent = state.path;
@@ -1561,6 +1568,49 @@ byId("backup").addEventListener("click", async () => {
   }
 });
 
+const setText = value => value ? `${number(value.days, "일")} · 순매출 ${number(value.amount, "원")} · 최근 ${value.last ?? "없음"}` : "없음";
+function showRestore({current, backups, pending}) {
+  byId("restore").hidden = false;
+  byId("restore-current").textContent = "지금 장부 · 쿠팡 " + setText(current?.cp) + " · 네이버 " + setText(current?.naver);
+  byId("restore-cancel").hidden = !pending;
+  byId("restore-status").textContent = pending
+    ? pending + "(으)로 되돌릴 준비가 됐습니다. PC 장부 창을 닫았다가 다시 열면 바뀝니다. 지금부터 입력하는 내용은 되돌린 장부에 남지 않습니다."
+    : backups.length ? "" : "아직 백업이 없습니다.";
+  byId("restore-list").replaceChildren(table(["백업한 때", "종류", "쿠팡", "네이버", "보관 자료", "고르기"], backups.map(b => {
+    const when = new Date(b.savedAt).toLocaleString("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"});
+    if (b.broken) return [when, b.kind, "읽을 수 없음", "", "", ""];
+    const button = element("button", b.name === pending ? "선택함" : "이 백업으로");
+    button.type = "button"; button.className = "compact"; button.disabled = b.name === pending;
+    button.addEventListener("click", async () => {
+      if (!button.dataset.armed) {
+        button.dataset.armed = "1";
+        button.textContent = "이 뒤에 입력한 내용은 빠집니다. 한 번 더 누르세요";
+        return;
+      }
+      await restoreAction(b.name);
+    });
+    return [when, b.kind, setText(b.cp), setText(b.naver), b.archived ? number(b.archived, "일") : "없음", button];
+  })));
+}
+async function loadBackups() {
+  const response = await fetch("/api/backups", {cache:"no-store"});
+  if (!response.ok) throw new Error("백업 목록을 읽지 못했습니다.");
+  showRestore(await response.json());
+}
+async function restoreAction(name) {
+  try {
+    await postJson("/api/restore", {name}, "백업을 준비하지 못했습니다.");
+    await loadBackups();
+  } catch (error) { byId("restore").hidden = false; byId("restore-status").textContent = error.message; }
+}
+byId("restore-cancel").addEventListener("click", () => restoreAction(null));
+byId("backup-list").addEventListener("click", async () => {
+  byId("backup-list").disabled = true;
+  try { await loadBackups(); }
+  catch (error) { byId("restore").hidden = false; byId("restore-status").textContent = error.message; }
+  finally { byId("backup-list").disabled = false; }
+});
+
 const dirtySettings = new Set();
 for (const kind of ["rate", "expense"]) {
   byId(kind + "-form").addEventListener("input", (event) => {
@@ -1643,7 +1693,7 @@ async function refreshInbox() {
       renderRates();
     } else if (next.today !== original.today || next.revision !== original.revision || next.token !== original.token ||
         JSON.stringify(next.days) !== JSON.stringify(original.days)) refreshLedger(next);
-    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver","review","reviewError"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
+    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver","review","reviewError","backup"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
       applyStateNotices(next);
     }
     setMessage("receipt-refresh-error");

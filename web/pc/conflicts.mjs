@@ -61,27 +61,35 @@ export function openConflicts(folder){
         write(folder,{...data,open:drop(data.open,row),early:drop(data.early,row)});
     },
     choose(store,history,{kind,date,choice}){
-      const data=read(folder),row=data.open.find(r=>r.kind===kind&&r.date===date);
-      if(!row||!['new','keep'].includes(choice))throw new InputError('대조할 금액을 다시 확인해 주세요.');
+      const data=read(folder),mine=r=>r.kind===kind&&r.date===date;
+      const early=!data.open.some(mine)&&data.early.find(mine);
+      const row=early?{kind,date,stored:early.value}:data.open.find(mine);
+      if(!row||!(early?['keep']:['new','keep']).includes(choice))throw new InputError('대조할 금액을 다시 확인해 주세요.');
       if(!same(kind,current(store,history,row),row.stored))
         throw new InputError('그사이 저장된 금액이 바뀌었습니다. 다시 확인해 주세요.');
       if(choice==='new')replace(store,row);
       write(folder,{...data,open:drop(data.open,row),early:drop(data.early,row),
-        kept:choice==='keep'?put(data.kept,row):drop(data.kept,row)});
+        kept:early?data.kept:choice==='keep'?put(data.kept,row):drop(data.kept,row)});
     }
   };
 }
 
 const amountOf=(kind,value)=>kind==='wing'?value?.amount??null:value;
 // 저장값이 그대로인 것만 미해결이다. 파일을 다시 등록했거나 광고비를 직접 넣은 날은 풀린 것으로 본다.
+// early: 새벽에 받은 뒤 다시 확인하지 못한 잠정값. PC를 끄고 며칠 지나도 확정하지 않는다.
 export function unresolved(folder,store,history,manual=store.settings().manual){
-  return read(folder).open.filter(r=>same(r.kind,current(store,history,r),r.stored)&&
+  const data=read(folder),open=new Set(data.open.map(key));
+  const early=data.early.filter(r=>!open.has(key(r))).map(r=>({kind:r.kind,date:r.date,stored:r.value,seen:null,early:true}));
+  return [...data.open,...early].filter(r=>same(r.kind,current(store,history,r),r.stored)&&
     (r.kind==='wing'||manual?.[r.date]?.ad==null))
-    .map(r=>({kind:r.kind,label:kinds[r.kind],date:r.date,stored:amountOf(r.kind,r.stored),seen:amountOf(r.kind,r.seen)}))
+    .map(r=>({kind:r.kind,label:kinds[r.kind],date:r.date,stored:amountOf(r.kind,r.stored),seen:amountOf(r.kind,r.seen),
+      ...(r.early&&{early:true})}))
     .sort((a,b)=>a.date.localeCompare(b.date)||a.kind.localeCompare(b.kind));
 }
 export function markConflicts(ledger,list){
   if(!list.length)return ledger;
-  const dates=new Set(list.map(r=>r.date));
-  return ledger.map(d=>dates.has(d.date)?{...d,conflict:true}:d);
+  const pick=early=>new Set(list.filter(r=>!!r.early===early).map(r=>r.date));
+  const open=pick(false),early=pick(true);
+  return ledger.map(d=>open.has(d.date)||early.has(d.date)?
+    {...d,...(open.has(d.date)&&{conflict:true}),...(early.has(d.date)&&{early:true})}:d);
 }

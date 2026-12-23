@@ -18,7 +18,8 @@ import {startNaver} from './naver.mjs';
 import { startYesterday } from './yesterday.mjs';
 import { startOnlineSync } from './online-sync.mjs';
 import { markConflicts, openConflicts, unresolved } from './conflicts.mjs';
-import { backupAll, historySeen, readConfirmed, rememberHistory } from './ledger-files.mjs';
+import { applyRestore, autoBackup, backupAll, historySeen, inspectSet, listBackups, pendingRestore, readConfirmed,
+  rememberHistory, requestRestore } from './ledger-files.mjs';
 
 const host='127.0.0.1';
 const assets=new Map([['/','text/html'],['/app.js','text/javascript'],['/style.css','text/css']].map(([path,type])=>
@@ -60,7 +61,10 @@ export function defaultPath() {
 }
 
 export async function startLedger({file=defaultPath(),decode=decodeWing,demo=false,initialRates=null,historyFile=null,port=0,
-  downloadsFolder=join(homedir(),'Downloads'), now=Date.now, naverFactory=null}={}) {
+  downloadsFolder=join(homedir(),'Downloads'), now=Date.now, naverFactory=null, autoBackups=!demo&&resolve(file)===resolve(defaultPath())}={}) {
+  // 어떤 파일도 열기 전에 한다.
+  const restored=demo?null:applyRestore(dirname(file),file);
+  if(restored?.partial) throw new StoreError('백업을 되돌리다가 멈췄습니다. PC 장부 창을 모두 닫고 다시 열어 주세요.');
   const today=()=>new Date(now()+9*3600_000).toISOString().slice(0,10);
   let history=null, historyError=false;
   if(!demo && historyFile) {
@@ -82,20 +86,37 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
   const inbox=demo?null:startInbox({folder:join(dirname(file),'광고받기'),store,today,conflicts});
   const downloads=demo?null:startInbox({folder:downloadsFolder,store,today,downloads:true,conflicts});
   const token=randomUUID();
-  let online=null, yesterday=null, naver=null, naverTimer=null;
+  let online=null, yesterday=null, naver=null, naverTimer=null, backupTimer=null;
+  let backupState=null;
+  function dailyBackup() {
+    try {
+      autoBackup({folder:dirname(file),file,store,historyFile,today:today(),keep:!historyError&&!confirmedError});
+      backupState={last:today(),error:null};
+    } catch(e) {
+      backupState={last:backupState?.last??null,error:e instanceof StoreError?e.message:'자동 백업을 만들지 못했습니다.'};
+    }
+  }
+  if(autoBackups) {
+    dailyBackup();
+    backupTimer=setInterval(dailyBackup,3600_000).unref();
+  }
   const state=()=>{
     const days=store.list(), config=store.settings();
     const rule=!demo && config.downloads;
     const view=history?historyView(history,days,config):{ledger:priceDays(days,config),expenses:config.expenses,rates:config.rates};
     let review=[], reviewError=false;
     if(!demo) try { review=unresolved(dirname(file),store,history,config.manual); } catch { reviewError=true; }
+    // 오늘 아침 다시 확인할 어제 자료는 아직 사람이 할 일이 아니다.
+    const yesterdayDate=new Date(now()-15*3600_000).toISOString().slice(0,10);
+    const waiting=new Date(now()+9*3600_000).getUTCHours()<8;
     view.ledger=markOneChannel(markConflicts(applyManual(view.ledger,config.manual),review));
     view.rates=view.rates.map(r=>({...r,sellerUnitMargin:sellerUnitMargin(r.unitMargin,r.parcel)}));
     view.expenses=view.expenses.map(entry=>{
       const match=e=>e.month===entry.month && e.category===entry.category;
       return config.expenses.some(match)?{...entry,edited:true,original:history?.expenses.find(match)?.amount}:entry;
     });
-    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedError,review,reviewError,confirmedAds,online:online?.status()??null,
+    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedError,review:review.filter(r=>!r.early||!waiting||r.date<yesterdayDate),reviewError,
+      backup:backupState,restored,confirmedAds,online:online?.status()??null,
       receipt:demo?null:receiptStatus(days,config,now()),
       downloads:{enabled:!!rule,masked:rule?mask(rule.vendor):null,since:rule?.since??null,
         error:rule?downloads.status().error:null},
@@ -125,6 +146,12 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       const asset=assets.get(req.url.startsWith('/pc-ledger/')?req.url.split('?',1)[0]:req.url);
       if (req.method==='GET' && asset) return send(200,asset.body,asset.type);
       if (req.method==='GET' && req.url==='/api/state') return send(200,state());
+      if (!demo && req.method==='GET' && req.url==='/api/backups') {
+        const folder=dirname(file);
+        let current=null;
+        try { current=inspectSet(folder,file,historyFile??undefined); } catch { /* 지금 장부 일부를 못 읽어도 백업은 보여 준다 */ }
+        return send(200,{current,backups:listBackups(folder,file),pending:pendingRestore(folder)});
+      }
       if (online && req.method==='GET' && req.url==='/api/pc-ledger') {
         try { return send(200,await online.readRemote()); }
         catch { return send(503,{error:'온라인 반영 상태를 확인해 주세요.'}); }
@@ -158,6 +185,10 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       }
       if (online && req.url==='/api/online-overwrite' && mime==='application/json') {
         return send(200,await online.overwrite(JSON.parse(await readBody(req,1024)).confirm));
+      }
+      if (!demo && req.url==='/api/restore' && mime==='application/json') {
+        requestRestore(dirname(file),file,JSON.parse(await readBody(req,1024)).name);
+        return send(200,{pending:pendingRestore(dirname(file))});
       }
       if (!demo && req.url==='/api/conflict' && mime==='application/json') {
         conflicts.choose(store,history,JSON.parse(await readBody(req,1024)));
@@ -315,7 +346,7 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
     yesterday=startYesterday({folder,vendor,store,history,now,changed:()=>online?.changed(),onCheck:()=>online?.changed()});
   }
   return {url,close:async()=>{
-    clearInterval(naverTimer);
+    clearInterval(naverTimer);clearInterval(backupTimer);
     await naver?.close();
     await yesterday?.close();
     await online?.close();

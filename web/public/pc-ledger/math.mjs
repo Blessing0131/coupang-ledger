@@ -30,7 +30,7 @@ export function monthTotals(month,days,expenses,today=new Date(Date.now()+324000
   expected=[],confirmation=confirmedAds.get(month)){
   const count=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate();
   const byDate=new Map(days.map(d=>[d.date,d]));
-  const missing=[],ads=[],unpriced=[],conflicts=[];
+  const missing=[],ads=[],unpriced=[],conflicts=[],early=[];
   let complete=true;
   for(let n=1;n<=count;n++){
     const date=month+'-'+String(n).padStart(2,'0');
@@ -40,6 +40,7 @@ export function monthTotals(month,days,expenses,today=new Date(Date.now()+324000
       if(date<today)missing.push(n);
     }
     if(d?.conflict)conflicts.push(n);
+    if(d?.early)early.push(n);
     if(d && (Number.isFinite(d.amount)||Number.isFinite(d.margin))){
       if(!Number.isFinite(d.ad))ads.push(n);
       if(!Number.isFinite(d.margin))unpriced.push(n);
@@ -51,6 +52,7 @@ export function monthTotals(month,days,expenses,today=new Date(Date.now()+324000
   if(ads.length&&!result.confirmed)warnings.push('광고비 '+dateList(ads)+' 입력 누락');
   if(unpriced.length)warnings.push('판매 마진 '+dateList(unpriced)+' 입력 누락');
   if(conflicts.length)warnings.push('금액 대조 필요 '+dateList(conflicts));
+  if(early.length)warnings.push('새벽 자료 확인 필요 '+dateList(early));
   const required=new Set(expected);
   if(result.missingParcel)required.add('택배비');
   if(days.length||missing.length){
