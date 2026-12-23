@@ -6,7 +6,7 @@
 $ErrorActionPreference='Stop'
 $hash='CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'
 if ((Get-FileHash -LiteralPath $SdkZip).Hash -ne $hash){ throw 'WebView2 SDK 버전을 확인하세요.' }
-if ((& $NodeExe -p 'process.platform+"-"+process.arch+"-"+process.versions.node.split(".")[0]') -ne 'win32-x64-24'){ throw 'Windows x64 Node.js 24가 필요합니다.' }
+if ((& $NodeExe -p "process.platform+'-'+process.arch+'-'+process.versions.node.split('.')[0]") -ne 'win32-x64-24'){ throw 'Windows x64 Node.js 24가 필요합니다.' }
 $stage=Join-Path $PSScriptRoot 'build'
 $sdk=Join-Path $stage 'sdk-1.0.4402.50'
 if ((Test-Path -LiteralPath $OutDir) -and (Get-ChildItem -LiteralPath $OutDir -Force)){ throw '새 출력 폴더를 선택하세요.' }
