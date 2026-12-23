@@ -21,14 +21,22 @@ const limited='네이버 호출 한도에 도달했습니다. 잠시 후 다시 
 const refused='주문 조회가 거절됐습니다. 조회 가능 기간과 권한을 확인하세요.';
 const auth='네이버 인증에 실패했습니다. 발급 정보, 주문 조회 권한, 허용 IP와 PC 시각을 확인하세요.';
 
-export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay}={}){
+// 호출 한도(429)는 잠깐 쉬고 몇 번 다시 묻는다. 그래도 막히면 멈추고 남은 날짜를 알려 준다.
+export const RATE_WAITS=[5000,15000,30000];
+export const RANGE_DAYS=366;
+export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay,waits=RATE_WAITS}={}){
   ensure(typeof id==='string'&&id.length>0&&id.length<=128&&typeof secret==='string'&&
     /^\$2[aby]\$(0[4-9]|1[0-4])\$[./A-Za-z0-9]{22}$/.test(secret),auth);
   let token='',until=0;
   async function send(path,options){
-    const res=await request(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(20000)});
-    ensure(res.status!==429,limited);
-    return res;
+    for(let attempt=0;;attempt++){
+      const res=await request(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(20000)});
+      if(res.status!==429)return res;
+      ensure(attempt<waits.length,limited);
+      // 네이버가 기다릴 시간을 알려 주면 따르되 1분을 넘기지 않는다.
+      const after=Number(res.headers?.get?.('retry-after'));
+      await pause(after>0?Math.min(after*1000,60000):waits[attempt]);
+    }
   }
   async function login(){
     const timestamp=String(now());
@@ -112,6 +120,12 @@ export function openDates(days,today){
     .map(d=>d.date).sort().reverse();
 }
 
+// 멈춘 뒤 남은 날짜를 사용자에게 알려 주는 문구.
+function leftText(left){
+  const sorted=[...left].sort();
+  return '남은 날짜 '+left.length+'일('+(sorted.length>1?sorted[0]+'~'+sorted.at(-1):sorted[0])+') · 같은 기간으로 다시 누르면 남은 날짜부터 이어서 받습니다.';
+}
+
 export async function collectDay(folder,read,date,share){
   const day=normalize(await read(date),date,share);
   const old=smartAction(folder,'preview',day);
@@ -164,11 +178,20 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
     if(action==='auto'&&status.autoDate===today&&now()-status.autoAt<21600000&&now()>=status.autoAt)return;
     let dates=[yesterday,today];
     const outstanding=new Set(status.outstanding??[]);
-    if(action==='range'){
-      ensure(reportDate(from)&&reportDate(to)&&from<=to&&to<=today&&Date.parse(to)-Date.parse(from)<=30*86400000,
-        '오늘까지 1~31일 범위를 선택하세요.');
-      dates=[];
-      for(let d=to;d>=from;d=shift(d,-1))dates.push(d);
+    const range=action==='range';
+    let resumed=false;
+    if(range){
+      ensure(reportDate(from)&&reportDate(to)&&from<=to&&to<=today&&Date.parse(to)-Date.parse(from)<=(RANGE_DAYS-1)*86400000,
+        '오늘까지 1~'+RANGE_DAYS+'일 범위를 선택하세요.');
+      // 같은 기간을 다시 누르면 멈췄던 곳부터 이어서 받는다.
+      const left=status.resume;
+      if(left?.from===from&&left?.to===to&&Array.isArray(left.dates)&&left.dates.length&&
+        left.dates.every(d=>reportDate(d)&&d>=from&&d<=to)){
+        dates=[...left.dates];resumed=true;
+      }else{
+        dates=[];
+        for(let d=to;d>=from;d=shift(d,-1))dates.push(d);
+      }
     }else if(action==='auto'||setup){
       for(let i=2;i<=7;i++)dates.push(shift(today,-i));
       const days=smartDays(folder);
@@ -177,7 +200,11 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       dates=[...new Set([...dates,...missed,...openDates(days,today)])];
       status.autoDate=today;status.autoAt=now();
     }
-    status={...status,message:'네이버 주문을 확인하고 있습니다.',failed:[],checked:[],attempt:now()};
+    const previousResume=status.resume;
+    if(range)delete status.resume;
+    status={...status,message:resumed?'멈췄던 날짜부터 이어서 받습니다.':'네이버 주문을 확인하고 있습니다.',
+      failed:[],checked:[],attempt:now(),progress:{done:0,total:dates.length}};
+    const skipped=new Set();
     try{
       const config=setup?{id,secret,share:share===true}:await vault.read();
       const load=setup?client(config):(read??=client(config));
@@ -185,6 +212,7 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       for(const date of dates){
         if(closing)break;
         status.current=date;
+        status.progress={done:status.checked.length+skipped.size,total:dates.length};
         try{
           const updated=await collectDay(folder,load,date,config.share);
           if(updated)status.lastChange=now();
@@ -204,15 +232,31 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
             // 형식 오류는 날짜마다 다를 수 있어 계속 본다. 인터넷·서버 거절이 세 번 이어지면 그만둔다.
             if((!(e instanceof InputError)||e.message===refused)&&++streak===3)throw e;
           }
+          skipped.add(date);
         }
         if(date!==dates.at(-1))await pause(550);
       }
       status.message=reason?'일부 날짜를 확인하지 못했습니다. '+reason:
         status.failed.length?'수기 자료는 보존했습니다.':'네이버 결제일 조회 완료';
+      if(range&&closing){
+        const left=dates.filter(d=>!status.checked.includes(d)&&!skipped.has(d));
+        if(left.length){status.resume={from,to,dates:left};status.message='창을 닫아 멈췄습니다. '+leftText(left);}
+      }
     }catch(e){
-      status.message=e instanceof InputError?e.message:'네이버 조회 또는 PC 저장 실패 · 인터넷과 Windows 계정을 확인하세요.';
-      status.failed=dates.filter(d=>!status.checked.includes(d));
+      const message=e instanceof InputError||[auth,limited].includes(e.message)?e.message:'네이버 조회 또는 PC 저장 실패 · 인터넷과 Windows 계정을 확인하세요.';
+      const left=dates.filter(d=>!status.checked.includes(d)&&!skipped.has(d));
+      if(range){
+        // 긴 기간은 아직 묻지 않은 날짜까지 실패 목록에 넣지 않는다. 같은 기간을 다시 누르면 이어서 받는다.
+        status.failed=[...skipped];
+        if(left.length)status.resume={from,to,dates:left};
+        status.message=message+(left.length?' · '+leftText(left):'');
+      }else{
+        status.message=message;
+        status.failed=dates.filter(d=>!status.checked.includes(d));
+      }
     }finally{
+      if(range&&!status.resume&&previousResume&&(previousResume.from!==from||previousResume.to!==to))status.resume=previousResume;
+      delete status.progress;
       for(const d of status.failed)outstanding.add(d);
       status.outstanding=[...outstanding].sort();
       delete status.current;

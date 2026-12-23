@@ -1852,13 +1852,25 @@ function showNaver(value){
   if(!value){nav("status").textContent="API 연결은 Windows 설치판에서 가능합니다.";return;}
   const failed=value.outstanding?.length;
   nav("badge").textContent=value.busy?" · 가져오는 중":failed?" · 확인 필요":value.connected?" · 연결됨":" · 미연결";
-  nav("status").textContent=[value.message||"발급 정보를 입력하면 어제부터 확인합니다.",value.current,
+  const progress=value.busy&&value.progress?.total?value.current+" 확인 중 · "+value.progress.done+"일 / 전체 "+value.progress.total+"일":value.current;
+  const resume=!value.busy&&value.resume?.dates?.length&&!value.message?.includes("남은 날짜")
+    ?"기간 "+value.resume.from+"~"+value.resume.to+" 남은 날짜 "+value.resume.dates.length+"일 · 같은 기간으로 다시 누르면 이어서 받습니다.":"";
+  nav("status").textContent=[value.message||"발급 정보를 입력하면 어제부터 확인합니다.",progress,resume,
     value.lastSuccess?"최근 성공 "+new Date(value.lastSuccess).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"",
     value.checked?.length?"확인 "+value.checked.join(", "):"",failed?"실패·미확인 "+value.outstanding.join(", "):""].filter(Boolean).join(" · ");
   for(const id of ["recent","connect","range","disconnect"])nav(id).disabled=navWorking||value.busy||(id!=="connect"&&!value.connected);
   if(!value.connected)nav("setup").open=true;
   if(value.busy)navPending=true;
   else if(navPending&&!navWorking){navPending=false;void loadNaver();}
+  // 받는 중에는 몇 초마다 진행 상황만 다시 읽는다.
+  if(value.busy||navWorking)pollNaverSoon();
+}
+let navPoll=0;
+function pollNaverSoon(){
+  clearTimeout(navPoll);
+  navPoll=setTimeout(async()=>{
+    try{showNaver((await postJson("/api/smart-view",{},"네이버 장부를 확인하세요.")).naver);}catch{/* 다음 상태 확인 때 다시 본다 */}
+  },3000);
 }
 function moneyInput(label,value,placeholder){
   const field=element("label",label+" ");
@@ -1936,6 +1948,7 @@ async function runNaver(action){
   if(action==="range"){body.from=nav("from").value;body.to=nav("to").value;}
   navWorking=true;
   nav("status").textContent="네이버 자료 확인 중…";
+  pollNaverSoon();
   try{
     const result=await postJson("/api/naver",body,"네이버 연결 상태를 확인하세요.");
     if(result.connected)nav("setup").open=false;

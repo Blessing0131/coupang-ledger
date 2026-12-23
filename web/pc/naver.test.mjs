@@ -134,7 +134,7 @@ test('자동 실행은 어제 우선, 중복 요청 억제, 기간 재시도와 
  await runner.run({action:'range',from:date,to:date});
  assert.equal(updates,2);
  assert.equal(dates.length,9);
- await assert.rejects(runner.run({action:'range',from:'2026-10-01',to:date}),/31일/);
+ await assert.rejects(runner.run({action:'range',from:'2025-12-31',to:date}),/366일/);
  await runner.run({action:'disconnect'});
  assert.equal(runner.status().connected,false);
  assert.equal(smartView(folder,true).days.length,8);
@@ -195,4 +195,85 @@ test('오프라인 후 지정일만 재조회해도 다른 실패일은 남고 �
  assert.equal(smartView(folder).days[0].amount,8000);
  assert.equal(smartView(folder).days[1].amount,0);
  assert.match(runner.status().message,/수기/);
+});
+
+const limitedMessage='네이버 호출 한도에 도달했습니다. 잠시 후 다시 시도하세요.';
+const shiftDay=(d,n)=>new Date(Date.parse(d)+86400000*n).toISOString().slice(0,10);
+const rangeRunner=(t,read)=>{
+ const folder=folderFor(t);
+ return {folder,runner:startNaver({folder,changed:()=>{},now:()=>Date.parse('2027-01-02T12:00:00+09:00'),
+   vault:{exists:()=>true,read:async()=>({share:false})},pause:async()=>{},client:()=>read})};
+};
+
+test('기간 가져오기는 366일까지 받고 367일은 거절한다. 쿠팡 기간 제한과는 따로다',async t=>{
+ const asked=[];
+ const {runner,folder}=rangeRunner(t,async d=>{asked.push(d);return [];});
+ const to='2027-01-02',from=shiftDay(to,-365);
+ await runner.run({action:'range',from,to});
+ assert.equal(asked.length,366);
+ assert.equal(asked[0],to);
+ assert.equal(asked.at(-1),from);
+ assert.equal(smartView(folder).days.length,366);
+ assert.equal(runner.status().progress,undefined);
+ assert.equal(runner.status().resume,undefined);
+ await assert.rejects(runner.run({action:'range',from:shiftDay(from,-1),to}),/1~366일/);
+ assert.equal(asked.length,366);
+});
+
+test('호출 한도로 멈추면 남은 날짜를 알려 주고, 같은 기간을 다시 누르면 남은 날짜만 이어서 받는다',async t=>{
+ const asked=[];
+ let blocked=true;
+ const {runner}=rangeRunner(t,async d=>{
+   asked.push(d);
+   if(blocked&&d==='2026-12-29')throw new Error(limitedMessage);
+   return [];
+ });
+ const progress=[];
+ const work=runner.run({action:'range',from:'2026-12-20',to:'2027-01-02'});
+ progress.push(runner.status().progress);
+ await work;
+ const stopped=runner.status();
+ assert.deepEqual(asked,['2027-01-02','2027-01-01','2026-12-31','2026-12-30','2026-12-29']);
+ assert.match(stopped.message,/호출 한도/);
+ assert.match(stopped.message,/남은 날짜 10일\(2026-12-20~2026-12-29\)/);
+ assert.equal(stopped.resume.dates.length,10);
+ // 아직 묻지 않은 날짜는 실패 목록(자동 재조회 대상)에 넣지 않는다.
+ assert.deepEqual(stopped.outstanding??[],[]);
+ assert.equal(stopped.progress,undefined);
+ assert.deepEqual(progress[0],{done:0,total:14});
+ blocked=false;asked.length=0;
+ await runner.run({action:'range',from:'2026-12-20',to:'2027-01-02'});
+ assert.equal(asked[0],'2026-12-29');
+ assert.equal(asked.length,10);
+ assert.equal(runner.status().resume,undefined);
+ assert.match(runner.status().message,/조회 완료/);
+ // 다 받은 뒤 같은 기간을 다시 누르면 처음부터 다시 본다.
+ asked.length=0;
+ await runner.run({action:'range',from:'2026-12-20',to:'2027-01-02'});
+ assert.equal(asked.length,14);
+});
+
+test('네이버가 429를 주면 잠깐 쉬고 다시 묻고, 계속 막히면 호출 한도로 멈춘다',async t=>{
+ const folder=folderFor(t),id=randomUUID(),secret=await genSalt(4);
+ const run=async(blocks,retryAfter)=>{
+   let left=blocks,calls=0;
+   const waits=[];
+   const load=naverClient({id,secret},{pause:async ms=>{waits.push(ms);},request:async url=>{
+     if(url.endsWith('token'))return Response.json({access_token:randomUUID(),expires_in:3600});
+     calls++;
+     if(left-->0)return new Response('{}',{status:429,headers:retryAfter?{'retry-after':String(retryAfter)}:{}});
+     return page([order()],1,false);
+   }});
+   return {result:collectDay(folder,load,date,false),waits,calls:()=>calls};
+ };
+ const ok=await run(2);
+ assert.equal(await ok.result,true);
+ assert.deepEqual(ok.waits,[5000,15000]);
+ const header=await run(1,2);
+ await header.result;
+ assert.deepEqual(header.waits,[2000]);
+ const stuck=await run(99);
+ await assert.rejects(stuck.result,/호출 한도/);
+ assert.equal(stuck.calls(),4);
+ assert.equal(smartView(folder).days[0].amount,20000);
 });
