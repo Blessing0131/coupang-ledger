@@ -20,7 +20,7 @@
 2. PC 장부 창과 트레이 수집기를 모두 끈다.
 3. 탐색기 주소창에 `%LOCALAPPDATA%`를 넣고 `CoupangLedgerPC`, `CoupangLedger` 폴더를 USB 같은 다른 저장장치에 통째로 복사한다. 키와 로그인 정보가 들어 있으니 **아무에게도 보내지 않는다.**
 
-### 2. PR 합치기 (개발자)
+### 2. PR 합치기 (개발자, 12월 23일에 끝냄)
 
 1. PR #13을 `codex/naver-connect-public`에 합친다. **이것만으로는 사이트와 프로그램이 바뀌지 않는다.**
 2. `codex/naver-connect-public` → `main` PR을 만들어 합친다.

@@ -9,9 +9,9 @@
 
 | 항목 | 상태 |
 | --- | --- |
-| 최신 코드 | `Blessing0131/coupang-ledger`의 `fix-ledger-review` 브랜치 |
-| PR | [#13](https://github.com/Blessing0131/coupang-ledger/pull/13) `fix-ledger-review` → `codex/naver-connect-public`. **아직 합치지 않음** |
-| `main` | 12월 14일 버전(`a628297`). 사용자 포크의 `main`도 같음 |
+| 최신 코드 | `Blessing0131/coupang-ledger`의 `main` 브랜치 |
+| PR | [#13](https://github.com/Blessing0131/coupang-ledger/pull/13) 12월 23일에 `codex/naver-connect-public`을 거쳐 `main`까지 합침 |
+| 사용자 포크의 `main` | 12월 14일 버전(`a628297`). **Sync fork 전이라 휴대폰 화면은 아직 예전 버전** |
 | 사용자 포크의 `my-changes` | 11월 30일 작업. 이미 `main`에 들어 있어 따로 합칠 것 없음 |
 | 사용자 PC의 장부 | 12월 18일 설치본으로 알고 있음. 실제 버전은 4장 1단계에서 확인 |
 | 자동 시험 | 수집기·웹·PC·Windows(설치, 전환, 되돌리기). 최신 결과는 PR의 Checks에서 확인 |
@@ -53,13 +53,13 @@ git --version; node --version; py -3.12 --version
 소스는 **새 폴더**에 받는다. 사용자가 쓰던 개발 폴더나 장부 자료 폴더에 덮어쓰지 않는다.
 
 ```powershell
-git clone -b fix-ledger-review https://github.com/Blessing0131/coupang-ledger.git C:\ledger-work
+git clone https://github.com/Blessing0131/coupang-ledger.git C:\ledger-work
 cd C:\ledger-work\web
 npm ci
 node --no-warnings pc/check.mjs
 ```
 
-PR #13과 `main`까지 이미 합쳤다면 `-b fix-ledger-review` 대신 `-b main`을 쓴다.
+GitHub의 Releases에 있는 `CoupangLedger.exe`는 따로 받지 않는다. 6단계에서 PC 장부와 수집기를 함께 만든다.
 
 ## 4. 작업 순서
 
@@ -71,7 +71,7 @@ PR #13과 `main`까지 이미 합쳤다면 `-b fix-ledger-review` 대신 `-b mai
 | 2 | 숫자 적기와 백업 | 사용자 |
 | 3 | 새 코드로 장부 복사본 확인 | 사람 |
 | 4 | WING·광고센터 화면 자료 모으기 | 사용자 |
-| 5 | PR 합치기와 휴대폰 화면 | 개발자 → 사용자 |
+| 5 | 휴대폰 화면 바꾸기 | 사용자 |
 | 6 | PC 프로그램 전환 | 함께 |
 | 7 | 전환 뒤 확인 | 함께 |
 | 8 | 지난 날짜 자동 다운로드 개발 | AI |
@@ -134,12 +134,12 @@ node --no-warnings pc/check-copy.mjs
 
 금액이 필요한 ⑥은 사용자 PC에만 두고 달라졌는지 여부만 적는다.
 
-### 5단계. PR 합치기와 휴대폰 화면
+### 5단계. 휴대폰 화면 바꾸기 (사용자)
 
-1. 개발자: PR #13의 Checks가 모두 초록인지 보고 합친다.
-2. 개발자: `codex/naver-connect-public` → `main` PR을 만들고, Checks 확인 뒤 합친다.
-3. Actions의 **시험**과 **exe 만들기**가 초록인지 본다.
-4. 사용자: 내 포크에서 **Sync fork → Update branch**. 몇 분 뒤 휴대폰에서 장부가 열리는지 본다.
+개발자 저장소의 `main`에는 이미 합쳐져 있다. **3단계를 통과한 뒤에** 진행한다.
+
+1. 개발자 저장소 Actions의 **시험**과 **exe 만들기**가 초록인지 본다.
+2. 사용자: 내 포크에서 **Sync fork → Update branch**. 몇 분 뒤 휴대폰에서 장부가 열리는지 본다.
 
 웹을 먼저 바꾸는 이유는 새 PC 장부가 보내는 표시를 예전 웹이 보여 주지 못하기 때문이다.
 
@@ -250,10 +250,10 @@ py -3.12 -m pytest -q tests
 
 ```text
 쿠팡 판매 장부 저장소에서 작업을 이어서 해줘.
-저장소: https://github.com/Blessing0131/coupang-ledger  브랜치: fix-ledger-review (이미 합쳐졌으면 main)
+저장소: https://github.com/Blessing0131/coupang-ledger  브랜치: main
 
 1. 먼저 AGENTS.md, docs/HANDOFF-OFFICE.md, docs/REVIEW-FIXES-20261222.md를 읽어.
-2. git status -sb, git log -5 --oneline, PR #13 상태를 확인하고 문서의 '지금 상태'와 다른 점을 알려줘.
+2. git status -sb, git log -5 --oneline을 확인하고 문서의 '지금 상태'와 다른 점을 알려줘.
 3. 사무실 작업은 docs/HANDOFF-OFFICE.md 4장의 순서대로 진행해. 지금은 [ ]단계부터 해줘.
 4. %LOCALAPPDATA%의 CoupangLedgerPC와 CoupangLedger 폴더는 열지 마. 실제 장부를 읽는 명령은 내가 직접 실행할게.
 5. 키, 비밀번호, 실제 금액, 상품명, 업체코드를 코드·문서·커밋·PR에 넣지 마.
@@ -269,3 +269,4 @@ py -3.12 -m pytest -q tests
 | 날짜 | 작업한 사람·AI | 한 일 | 결과와 남은 것 |
 | --- | --- | --- | --- |
 | 2026-12-23 | Claude | 검증 문제 수정, 빠진 날·주문 잠정, 복사본 확인 도구, 이 문서 | 가상 자료 시험만 함. 사무실 PC 확인은 4장 1단계부터 |
+| 2026-12-23 | Claude (개발자 요청) | PR #13을 `main`까지 합침 | 사용자 포크와 PC는 아직 예전 버전. Sync fork는 3단계 뒤에 |
