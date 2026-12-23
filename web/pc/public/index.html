@@ -86,6 +86,7 @@
           <button id="nav-range" type="button">기간 가져오기 · 최대 366일</button>
         </div>
       </div>
+      <p><button id="units-open" type="button" class="primary">상품 원가 한 번에 입력</button></p>
       <h3>네이버 일별 비용</h3>
       <label>결제일 <select id="nav-day"></select></label>
       <form id="nav-costs" hidden>
@@ -195,6 +196,34 @@
       </section>
     </section>
 
+    <dialog id="units" aria-labelledby="units-title">
+      <form id="units-form" novalidate>
+        <div class="detail-head">
+          <h2 id="units-title">네이버 상품 원가 한 번에 입력</h2>
+          <button type="button" id="units-close">닫기</button>
+        </div>
+        <p class="muted">원가는 적용 시작일부터 다음에 바꿀 때까지 계속 적용합니다. 단가가 바뀌면 시작일을 바뀐 날로 고치고 새 원가를 넣으세요. 예전 원가는 그대로 남습니다. 원가를 지우고 저장하면 그 시작일의 원가만 지웁니다.</p>
+        <fieldset class="edit-actions">
+          <legend>개당 택배비 기본값</legend>
+          <label>개당 택배비 <input id="units-parcel" type="number" min="0" max="9999999999999" step="1" placeholder="미입력"></label>
+          <label>적용 시작일 <input id="units-parcel-from" type="date"></label>
+          <span class="muted">판매 수량 × 금액으로 계산합니다. 날짜별로 직접 넣은 택배비가 우선합니다.</span>
+        </fieldset>
+        <details><summary>엑셀에서 붙여 넣기</summary>
+          <p class="muted">상품번호, 옵션 번호, 원가 순서로 복사해 붙여 넣으세요. 옵션이 없으면 가운데 칸을 비웁니다. 네 번째 칸에 적용 시작일을 넣어도 됩니다.</p>
+          <textarea id="units-paste" rows="4" spellcheck="false" aria-label="원가 표 붙여 넣기"></textarea>
+          <button type="button" id="units-fill">표에 채우기</button>
+        </details>
+        <div class="edit-actions">
+          <label><input type="checkbox" id="units-missing-only"> 원가 없는 상품만 보기</label>
+          <span id="units-count" class="muted"></span>
+        </div>
+        <div class="table-wrap" id="units-rows"></div>
+        <p id="units-status" role="status"></p>
+        <button type="submit" id="units-save" class="primary">한 번에 저장</button>
+      </form>
+    </dialog>
+
     <section aria-labelledby="month-title" id="month-section" data-channel="cp">
       <div class="segments" id="channel-switch" role="group" aria-label="달력 판매처" hidden>
         <button id="view-cp" type="button" aria-pressed="true">쿠팡</button>
@@ -272,6 +301,7 @@
           <div><dt>광고 차감 마진</dt><dd id="naver-net">—</dd></div>
           <div id="naver-final-box" hidden><dt>월 예상 마진 · 월 비용 차감</dt><dd id="naver-final">—</dd></div>
         </dl>
+        <p id="units-line" hidden><button type="button" id="units-open-calendar" class="primary">상품 원가 한 번에 입력</button></p>
         <section id="naver-missing" role="status" hidden></section>
         <p id="naver-coverage" class="muted coverage"></p>
         <div class="key"><span id="naver-key">결제일 기준 · 날짜를 누르면 상품별 판매와 비용이 열립니다. 판매 마진 = 순매출 − 매입원가 − 수수료 − 택배비 − 기타 비용</span><span>월요일 시작 · 단위 원 · — 자료 없음</span></div>

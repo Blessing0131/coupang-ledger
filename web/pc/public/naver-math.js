@@ -91,3 +91,26 @@ export function combinedDay(date, cp, nv) {
     notes, cp: hasCp ? parts[0] : null, nv: nv ?? null,
   };
 }
+
+// 엑셀에서 복사한 표를 읽는다. 한 줄은 상품번호·옵션번호·원가(·적용일) 또는 상품번호/옵션번호·원가(·적용일).
+export function parseUnitCosts(text, products) {
+  const known = new Map(products.map((p) => [p.id, p]));
+  const rows = [], errors = [];
+  for (const [index, line] of text.replace(/^\uFEFF/, "").split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const cells = line.split(line.includes("\t") ? "\t" : ",").map((v) => v.trim());
+    if (!/^\d/.test(cells[0])) {
+      if (index > 0) errors.push(`${index + 1}행 · 상품번호를 확인하세요`);
+      continue; // 첫 줄 제목
+    }
+    const joined = cells[0].includes("/");
+    const id = joined ? cells.shift().replace(/\s/g, "") : [cells.shift(), cells.shift()].filter(Boolean).join("/");
+    const [cost = "", from = "", ...rest] = cells;
+    const price = cost.replace(/[,\s원]/g, "");
+    if (!known.has(id)) errors.push(`${index + 1}행 · 판매 자료에 없는 번호 ${id}`);
+    else if (!/^\d{1,12}$/.test(price) || rest.some(Boolean)) errors.push(`${index + 1}행 · 원가를 확인하세요`);
+    else if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) errors.push(`${index + 1}행 · 적용일은 2026-12-01처럼 넣으세요`);
+    else rows.push({ id, price: Number(price), from: from || null });
+  }
+  return { rows, errors };
+}

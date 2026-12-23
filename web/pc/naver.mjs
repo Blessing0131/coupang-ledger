@@ -78,6 +78,9 @@ export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay,
 const unfinished=p=>!['PURCHASE_DECIDED','CANCELED','RETURNED','EXCHANGED'].includes(p.productOrderStatus)||
   (!!p.claimStatus&&(p.claimStatus==='COLLECT_DONE'||!/_(DONE|REJECT)$/.test(p.claimStatus)));
 
+// 상품명만 PC에 남긴다. 옵션 글자에는 구매자가 직접 쓴 문구가 섞일 수 있어 저장하지 않는다.
+const productName=v=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,200):'';
+
 function normalize(rows,date,share){
   const seen=new Set(),items=[];
   let amount=0,quantity=0,channel=null;
@@ -104,7 +107,8 @@ function normalize(rows,date,share){
     const fee=reconciled?sum:!q&&fields.every(v=>v===0||v==null)?0:null;
     const option=p.itemNo||null;
     ensure(!option||typeof option==='string'&&/^[\w.-]{1,100}$/.test(option));
-    items.push({line,product:p.productId,option,quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option,open:unfinished(p)});
+    const name=productName(p.productName);
+    items.push({line,product:p.productId,option,...(name&&{name}),quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option,open:unfinished(p)});
     quantity+=q;amount+=a;
     ensure(validWon(quantity)&&validWon(amount));
   }
