@@ -7,6 +7,13 @@
 
 **지금 이어서 할 일과 순서는 [docs/HANDOFF-OFFICE.md](docs/HANDOFF-OFFICE.md)에 있다(2026-12-23).** 상태가 바뀌면 그 문서의 1장과 9장을 고친다.
 
+**사용자 PC에서 작업할 때**
+
+- 실제 장부가 있는 `%LOCALAPPDATA%\CoupangLedgerPC`와 `%LOCALAPPDATA%\CoupangLedger`를 열거나 검색하지 않는다. 그 안의 자료를 읽는 명령(`pc/check-copy.mjs`, `python -m ledger ...`)은 사람이 직접 실행하게 알려 준다.
+- `node pc/server.mjs`와 `PC-Ledger.cmd`는 실제 장부를 연다. 화면 시험은 `--demo`를 붙인다.
+- 이 저장소는 공개다. 실제 금액, 상품명, 업체코드, 키, 화면 캡처, 엑셀을 커밋·이슈·PR에 넣지 않는다.
+- 프로그램 전환과 되돌리기(`desktop/switch-update.ps1`), 자료 덮어쓰기, PR 합치기, `main`에 올리기, 포크의 Sync fork, Supabase·Cloudflare 설정 변경은 매번 먼저 묻는다. 포크의 `main`은 휴대폰 화면에 자동 배포된다.
+
 작업 전에 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)(무엇을 왜)와 [docs/ROADMAP.md](docs/ROADMAP.md)(어떤 순서로 어떻게)를 읽는다. 이미 쓰던 장부를 새 버전으로 바꾸는 순서(PR 합치는 순서, Supabase SQL 실행 순서, 새 exe, .env)는 [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)에 있다. 새 기능은 ROADMAP의 단계 순서를 따르고, 끝낸 단계는 상태를 `완료`로 고친다. 월 마감 대조·기간 재수집·환불 원가 작업의 인계와 남은 확인은 [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md)에 있다.
 핵심만 옮기면:
 
