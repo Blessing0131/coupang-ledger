@@ -64,3 +64,30 @@ test("월 마감 시 일부 재수집으로 실패 구간을 숨기지 않는다
   sections.orders.failed=[];
   assert.ok(!missingCoverage(sections,day,"2026-11-30").includes("판매자배송 주문"));
 });
+
+import {pcClosingMonth} from "../lib/pc-closing.ts";
+test("PC 수기 0원, 월 확정액 한 번 차감, 하루 누락 시 확정 보류",()=>{
+  const rows=sample().days.map(d=>({date:d.date,amount:d.wingSales!,quantity:0,ad:0,adSource:"manualAd" as const,items:[]}));
+  const apply=()=>run({...sample(),...pcClosingMonth("2026-11",{updatedAt:"2026-12-01",data:{rows},confirmations:[["2026-11",1200]]})});
+  assert.equal(apply().daily[0].ads,0);
+  assert.equal(apply().afterAds,16800);
+  rows.pop();
+  assert.equal(apply().afterAds,null);
+  rows.push(rows[0]);
+  assert.throws(apply);
+});
+
+test("통화 서식과 상쇄 차이, 미확인 환불 묶음은 금액을 임의 연결하지 않는다",()=>{
+ const row={day,channel:"판매자배송",order:"110",option:"2",amount:10000};
+ const line=(id:string,a:string)=>[day,"판매자배송",id,"2",a].join("\t");
+ const result=compareEntries([row,{...row,order:"111",amount:5000}],line("110","9,800")+"\n"+line("111","5,200"),"2026-11");
+ assert.equal(result.delta,0);
+ assert.equal(result.outstanding,400);
+ assert.equal(result.issues.length,2);
+ assert.equal(result.issues[0].delta,-200);
+ const ambiguous=compareEntries([{...row,amount:-4000},{...row,amount:-6500}],line("110","-6000")+"\n"+line("110","-4500"),"2026-11");
+ assert.equal(ambiguous.issues.length,1);
+ assert.equal(ambiguous.issues[0].reason,"복수 거래 · 원본 식별 필요");
+ assert.equal(ambiguous.outstanding,21000);
+ assert.throws(()=>compareEntries([row],line("110","02,20"),"2026-11"));
+});

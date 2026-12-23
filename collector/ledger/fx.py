@@ -84,7 +84,7 @@ def mock_rates(start: date, end: date) -> dict[str, float]:
 
 def collect_fx(store: Store, today: date, mode: str, opener: Opener | None = None) -> tuple[int, str | None]:
     """환율을 가져와 이 PC 장부에 저장한다. (저장한 날 수, 오류 문장)을 돌려주고 예외는 올리지 않는다.
-    수집은 30분마다 돌지만 환율 사이트에는 하루 한 번만 묻는다(그날 이미 받았으면 건너뜀, 실패했으면 다음 수집 때 다시)."""
+    여러 번 수집해도 환율 사이트에는 하루 한 번만 묻는다(그날 이미 받았으면 건너뜀, 실패했으면 다음 수집 때 다시)."""
     if store.get_state(f"fx_fetched_on:{mode}") == today.isoformat():
         return 0, None
     latest = store.conn.execute(

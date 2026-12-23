@@ -4,7 +4,7 @@ import { sellingCostOn, sellingCostWon, type CostRule, type FeeRate } from "./se
 import type { SyncRun } from "./data";
 import type { OrderChannel } from "./daily-reports";
 
-export type ClosingInput = { raw: RawLedger; days: SalesDay[]; rules: CostRule[]; rates: FeeRate[] };
+export type ClosingInput = { pcUpdated?:string; confirmedAd?:number; raw: RawLedger; days: SalesDay[]; rules: CostRule[]; rates: FeeRate[] };
 const channels = ["seller","growth"] as const;
 const sum = <T>(items:T[], value:(item:T)=>number) => items.reduce((total,item)=>total+value(item),0);
 const complete = (values:(number|null)[]) =>
@@ -109,7 +109,9 @@ export function closeMonth(month:string, today:string, input:ClosingInput) {
         absolute:have ? sum(lines,l=>Math.abs(l.diff!)) : null,
         margin:!have ? null : lines.length ? complete(lines.map(l=>l.margin)) : 0};
     });
-    return {date:day.date,parts,ads:wing.advertising,revenue:wing.revenue,
+    return {date:day.date,parts,ads:wing.advertising,
+      adSource:day.pcAdLabel ?? ({ads_growth:"광고센터",ads_archive:"보관",ads_detail:"상세 보고서"}[day.advertisingSource!] ?? "자료 없음"),
+      adDifference:day.adDetailDifference,revenue:wing.revenue,
       margin:complete(parts.map(p=>p.margin)),afterAds:wing.waiting.length || wing.needsNewFullReport ? null : wing.afterAdvertising};
   });
   const totals = channels.map((channel,index)=>{
@@ -120,13 +122,16 @@ export function closeMonth(month:string, today:string, input:ClosingInput) {
       settlement:recognized.length ? sum(recognized,s=>Number(s.settlement_amount)) : null,
       margin:complete(parts.map(p=>p.margin)),missing:parts.filter(p=>p.revenue===null).length};
   });
-  const ads = complete(daily.map(d=>d.ads));
+  const dailyAds = complete(daily.map(d=>d.ads));
+  const confirmed = input.confirmedAd != null && days.every(d=>d.wingSales!=null);
+  const ads = confirmed ? input.confirmedAd! : dailyAds;
+  const revenue = complete(daily.map(d=>d.revenue));
   const margin = complete(daily.map(d=>d.margin));
   const manualAds = raw.expenses.some(e=>e.expense_date.startsWith(month) && e.category==="광고비");
   const review = settlements.filter(s=>s.reason).length;
   const unclassified = settlements.filter(s=>!s.channel);
   const settlementTotal = settlements.length ? sum(settlements,s=>Number(s.settlement_amount)) : null;
   const unclassifiedAmount = sum(unclassified,s=>Number(s.settlement_amount));
-  return {daily,totals,settlements,unmatched,ads,manualAds,margin,review,unclassifiedAmount,settlementTotal,afterAds:complete(daily.map(d=>d.afterAds)),
+  return {daily,dailyAds,confirmed,totals,settlements,unmatched,ads,manualAds,margin,review,unclassifiedAmount,settlementTotal,afterAds:confirmed && revenue!==null ? revenue-ads! : complete(daily.map(d=>d.afterAds)),
     afterMargin:margin===null || ads===null ? null : margin-ads};
 }

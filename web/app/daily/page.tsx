@@ -85,7 +85,7 @@ export default async function DailyPage({ searchParams }: Props) {
   const shown = (value: number | null) => (value === null ? null : vatAmount(value, vat));
   const query = (patch: { vat?: string; sort?: string } = {}) => {
     const next = { vat: patch.vat ?? vat, sort: patch.sort ?? sort };
-    return (next.vat === "ex" ? "&vat=ex" : "") + (next.sort === "revenue" ? "&sort=revenue" : "");
+    return (params.view === "orders" ? "&view=orders" : "") + (next.vat === "ex" ? "&vat=ex" : "") + (next.sort === "revenue" ? "&sort=revenue" : "");
   };
   const dayHref = (patch: { vat?: string; sort?: string }, hash = "") =>
     `/daily?month=${month}${selectedDay ? `&day=${selectedDay.date}` : ""}${query(patch)}${hash}`;
@@ -109,7 +109,7 @@ export default async function DailyPage({ searchParams }: Props) {
 
   return (
     <main className="daily-ledger-page">
-      <PageHeader snapshot={snapshot} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath={vat === "ex" ? "/daily?vat=ex" : "/daily"} />
+      <PageHeader snapshot={snapshot} title={`${monthLabel(month)} 일별 판매·광고 장부`} month={month} basePath={params.view === "orders" ? "/daily?view=orders" + (vat === "ex" ? "&vat=ex" : "") : vat === "ex" ? "/daily?vat=ex" : "/daily"} />
       {today && <section className="panel today-card" aria-labelledby="today-title">
         <h2 id="today-title">오늘 · {dayLabel(today.date)}</h2>
         <dl>
@@ -193,7 +193,7 @@ export default async function DailyPage({ searchParams }: Props) {
             {adOnlyOptions.length > 0 && <> 판매 없이 광고한 옵션: {adOnlyOptions.map((o) => `${displayName(o.name) || `옵션 ${o.vendorItemId}`} ${won(o.amount)}`).join(", ")}.</>}</p>}
           {selectedAds?.status === "over" && <p className="alert alert-danger">상품별 광고비 합이 그날 광고비보다 {won(selectedAds.excess)} 많아요. 그날 광고 보고서를 다시 올려 주세요.</p>}
           {selectedAds?.status === "no_total" && <p className="alert alert-danger">상품별 광고비는 있는데 그날 광고비 합계가 없어요. 그날 광고 보고서를 다시 올려 주세요.</p>}
-          {selectedDay.advertisingCsvIgnored && <p className="panel-note">이 날은 광고센터 일별 광고 보고서 값을 썼어요. 같은 날 올린 화면 CSV 광고비는 더하지 않았어요.</p>}
+          {selectedDay.adDetailDifference != null && <p className="panel-note">광고센터 CSV를 적용했습니다. CSV − 상세 보고서 합계 {selectedDay.adDetailDifference.toLocaleString("ko-KR")}원</p>}
           {selectedSales.tentative && <p className="panel-note">‘주문 기준 잠정’은 수집된 주문입니다. Wing 파일을 올리면 해당 판매방식의 금액과 수량이 Wing 기준으로 바뀝니다.</p>}
           {selectedSales.waiting.length > 0 && <p className="panel-note">{selectedSales.waiting.map((channel) => channelNames[channel]).join(" · ")} 자료 대기.
             {selectedSales.waiting.includes("growth") && " 로켓그로스 주문은 출고 뒤에 조회됩니다."}</p>}

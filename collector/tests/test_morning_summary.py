@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -227,10 +228,9 @@ class RunCollectionTest(unittest.TestCase):
                 patch("ledger.summary.build_summary", side_effect=RuntimeError("뜻밖의 오류")):
             result = self.run_it(folder)
             self.assertEqual(result.status, "success")
-            store = Store(str(Path(folder) / "ledger.sqlite3"))
-            self.addCleanup(store.close)
-            self.assertEqual(store.get_state("last_summary_error"), "뜻밖의 오류")
-            self.assertIsNone(store.get_state("last_summary_on"))
+            with closing(Store(str(Path(folder) / "ledger.sqlite3"))) as store:
+                self.assertEqual(store.get_state("last_summary_error"), "뜻밖의 오류")
+                self.assertIsNone(store.get_state("last_summary_on"))
 
     def test_tray_style_quiet_notifier_still_delivers_the_summary(self):
         class AppNotifier(Notifier):   # app.py 의 AppNotifier 와 같다: 실패 알림은 로그에만 남긴다

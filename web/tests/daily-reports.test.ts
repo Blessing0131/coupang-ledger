@@ -299,7 +299,7 @@ test("daily_reports_ads_products.sql: 다시 실행해도 안전하고, 상품�
 
 const NCA_HEADERS = ["캠페인 ID", "광고집행 옵션 ID", "노출수", "클릭수", "집행 광고비", "날짜"];
 
-test("같은 날 매출성장(PA)과 신규 구매 고객 확보(NCA) 보고서를 둘 다 올리면 광고비를 더하고, 화면 CSV는 더하지 않는다", async (t) => {
+test("화면 CSV 우선, 없을 때만 상세 보고서 합산", async (t) => {
   const pa = parseDailyReport([AD_HEADERS, adRow(20261201, 1, 93000000001, 1, 10, 1, 1000, 0, 0)], "ads_growth", "");
   const nca = parseDailyReport([NCA_HEADERS, [2, 93000000001, 10, 1, 500, 20261201]], "ads_growth", "");
   const csv = parseDailyReport([["날짜", "집행 광고비 (원)"], ["2026-12-01", 9999], ["2026-12-02", 300]], "ads_growth", "");
@@ -323,11 +323,12 @@ test("같은 날 매출성장(PA)과 신규 구매 고객 확보(NCA) 보고서�
   }
   const { rows } = await db.query<RawDailyReport>("select report_date::text, source, amount, quantity, sales_items from daily_reports");
   const days = salesMonthDays("2026-12", rows);
-  assert.equal(days[0].advertisingSpend, 1500);
-  assert.equal(days[0].advertisingSource, "ads_detail");
-  assert.equal(days[0].advertisingCsvIgnored, true);
+  assert.equal(salesMonthDays("2026-12", [...pa,...nca])[0].advertisingSpend,1500);
+  assert.equal(days[0].advertisingSpend, 9999);
+  assert.equal(days[0].advertisingSource, "ads_growth");
+  assert.equal(days[0].adDetailDifference, 8499);
   // 상세 보고서가 없는 날은 화면 CSV 값을 쓴다.
-  assert.deepEqual([days[1].advertisingSpend, days[1].advertisingSource, days[1].advertisingCsvIgnored], [300, "ads_growth", undefined]);
+  assert.deepEqual([days[1].advertisingSpend, days[1].advertisingSource, days[1].adDetailDifference], [300, "ads_growth", undefined]);
 });
 
 test("daily_reports SQL 세 파일은 어떤 순서로 다시 실행해도 같은 규칙을 남기고, 저장된 줄이 있어도 깨지지 않는다", async (t) => {

@@ -2,7 +2,7 @@
  * 상품별 광고비 나누기(ROADMAP 단계 5, D3).
  *
  * - 그날 광고비 합계는 dailySales(daily-sales.ts)의 advertising 을 그대로 받는다
- *   (상세 보고서 ads_pa + ads_nca, 없으면 예전 화면 CSV ads_growth). 이 파일은 합계를 새로 만들지 않는다.
+ *   (광고센터 CSV ads_growth, 없으면 상세 보고서 ads_pa + ads_nca). 이 파일은 합계를 새로 만들지 않는다.
  * - 상품별 광고비는 광고센터 상세 보고서가 함께 저장한 ads_products_pa · ads_products_nca 줄(광고집행 옵션ID별)이다.
  *   광고비는 광고를 집행한 옵션에 붙인다(전환이 난 옵션이 아님, 저장된 그대로). 같은 날 같은 옵션의 PA·NCA는 더한다.
  * - 상품 미배분 광고비 = 그날 광고비 합계 − 상품별 광고비 합. 간단 CSV만 있는 날은 그날 합계 전부가 미배분이다.

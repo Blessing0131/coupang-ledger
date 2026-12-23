@@ -72,7 +72,7 @@ class EnvFileTest(unittest.TestCase):
     def test_new_file_starts_from_template(self):
         path = Path(tempfile.mkdtemp()) / ".env"
         update_env(path, {"HELPER_NAME": "민수"})
-        self.assertIn("COLLECT_EVERY_MINUTES=30", path.read_text(encoding="utf-8"))
+        self.assertIn("COLLECT_EVERY_MINUTES=720", path.read_text(encoding="utf-8"))
         self.assertTrue(TEMPLATE.startswith("#"))
 
 
@@ -114,7 +114,7 @@ class StatusTest(unittest.TestCase):
     def test_yellow_when_no_success_for_hours(self):
         store = fresh_store()
         run_sync(Config(), MockCoupangClient(anchor=TODAY), store, MemoryNotifier(), today=TODAY, mode="mock")
-        later = datetime.now(KST) + timedelta(hours=5)
+        later = datetime.now(KST) + timedelta(hours=16)
         self.assertEqual(evaluate(store, Config(), later, today=TODAY).level, "yellow")
 
 

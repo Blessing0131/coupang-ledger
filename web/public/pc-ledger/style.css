@@ -1,0 +1,50 @@
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#172940;font:1rem/1.5 "Pretendard","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.wrap{max-width:1440px;width:94%;margin:auto}header{background:white;border-bottom:1px solid #d7dfe7}.top,.top strong,nav,.heading,.legend,.months{display:flex;align-items:center}.top{gap:5vw}.top strong{font-size:1.2rem;gap:10px}.top small{margin-left:auto}nav{gap:26px}button,input{font:inherit;letter-spacing:inherit;color:inherit}button{cursor:pointer;border:0;background:transparent;padding:0}button:focus-visible{outline:3px solid #187edd;outline-offset:-3px}nav button{font-weight:bold;color:#59697c;border-bottom:3px solid transparent;padding:23px 0 20px}nav button[aria-pressed=true],nav button:hover{color:#096956;border-color:#107765}
+main{padding:30px 0 48px}h1,h2{letter-spacing:-.05em;margin:0;color:#132640}h1{font-size:1.8rem}.heading,.legend{justify-content:space-between;color:#526275;font-size:.92rem;gap:8px;flex-wrap:wrap}.heading{margin-bottom:20px}.months{gap:5px;margin-bottom:20px}.months button{flex:1;background:white;border:1px solid #d7dfe7;border-radius:8px;font-weight:600;padding:8px 0}.months button:hover,.outline:hover{background:#e6f5f1}.months button[aria-pressed=true]{background:#162e48;border-color:#162e48;color:white}
+.cards,.cal,.scroll{border:1px solid #d7dfe7;border-radius:13px;overflow:hidden;background:white}.cards{display:grid;grid-template-columns:repeat(5,1fr)}.cards div{padding:18px min(1.45vw,24px);border-right:1px solid #dfe6ed}.cards div:last-child{border:0}.cards div:nth-child(4){background:#e1f4ed}.cards span{font-size:.95rem;color:#354961;font-weight:bold}.cards strong,small{display:block}.cards strong{font-size:clamp(1.15rem,1.85vw,1.65rem);letter-spacing:-.04em;margin:5px 0}small,.note{font-size:.875rem;color:#57687b;font-weight:400}.pos,.link{color:#006952}.neg{color:#bf3438}.notice{padding:10px 14px;background:#fff4d7;color:#744614;font-size:.92rem;border-radius:8px}.legend{margin:24px 0 10px}.cal{display:grid;grid-template-columns:1.2fr repeat(7,1fr) 1.16fr;font-size:clamp(.875rem,1.12vw,1rem);text-align:right}
+.cal>*{border-right:1px solid #dfe5ec;border-bottom:1px solid #dfe5ec;min-width:0}.cal>:nth-child(9n){border-right:0}.cal>:nth-last-child(-n+9){border-bottom:0}.cal b,.cal span{display:block;padding:0 10%;line-height:1.6rem;height:1.6rem}.cal b{height:2.25rem;line-height:2.25rem;margin-bottom:2px;text-align:left}.cal b small{display:inline;color:#665022;font-size:.8125rem}.cal span:last-child{background:#edf8f4;font-weight:bold;line-height:2rem;height:2rem}.cal .dow{text-align:center;background:#e8eef5;padding:10px 0;font-weight:700}.cal>:nth-child(9n+7) b,.cal>:nth-child(7){color:#1c58bb}.cal>:nth-child(9n+8) b,.cal>:nth-child(8){color:#c13740}.labels,.week{background:#f6f9fc;font-weight:bold}.labels{text-align:left;color:#44576f}.labels span{font-size:.875rem}.week b{text-align:right;font-size:.875rem}.empty{background:#fafbfd;color:#6b7b8e}.day:hover,.day:focus-visible{box-shadow:inset 0 0 0 2px #0d7963;background:#f0faf7}.day{text-align:right}.day:hover span:last-child{background:transparent}
+.scroll{overflow:auto}table{min-width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:.94rem}th,td{padding:13px 15px;border-bottom:1px solid #e1e7ed}th{background:#eaf0f6;color:#425471}td:first-child,th:first-child{text-align:left}tr:last-child td{border:0}td small{margin-top:4px}tr:hover td{background:#f4faf9}.link{font-weight:bold;text-decoration:underline;text-underline-offset:3px}input,.outline{background:white;padding:10px 16px;border:1px solid #c4ced9;border-radius:8px}input{width:min(420px,100%);margin-bottom:18px}dialog{width:min(900px,96%);border:none;border-radius:16px;padding:28px;color:#172940;max-height:90dvh}dialog::backdrop{background:#10253788}#close{position:absolute;top:14px;right:15px;width:44px;height:44px;font-size:1.75rem}
+@media(max-width:1120px){.cal b,.cal span{padding:0 5%}.labels span{font-size:.82rem}.cal{font-size:.87rem}.week b{font-size:.82rem}}
+@media(max-width:960px){.cal{grid-template-columns:repeat(2,1fr);gap:1px;background:#dce4e9;font-size:.96rem}.cal .dow,.labels,.empty{display:none}.day,.week{background:white;border:0}.cal b,.week b{text-align:left;background:#f3f7fa;font-size:1rem}.day b:before{content:""}.cal span:before{float:left;color:#536578;font-weight:400;font-size:.86rem}.cal span:nth-child(2):before{content:"순판매량"}.cal span:nth-child(3):before{content:"순매출"}.cal span:nth-child(4):before{content:"판매 마진"}.cal span:nth-child(5):before{content:"광고비"}.cal span:nth-child(6):before{content:"광고 차감 마진"}.week{grid-column:1/-1;background:#e6eef7}.week:not(:has(span)){display:none}.week b{background:#d7e3ef}.cards{grid-template-columns:repeat(2,1fr)}.cards div{border-bottom:1px solid #dfe6ed;padding:13px}.cards div:last-child{grid-column:1/-1}.months{display:grid;grid-template-columns:repeat(6,1fr)}.top{flex-wrap:wrap;gap:0;padding-top:14px}nav{order:3;width:100%}nav button{padding:15px 0 12px}.heading{margin-bottom:12px}h1{font-size:1.45rem}main{padding-top:18px}.legend{font-size:.875rem}.cal .day b:after{content:"일"}.cal .day b:has(small):after{content:""}}
+@media(max-width:550px){.cal{grid-template-columns:1fr}.top strong{font-size:1.1rem}.top small{font-size:.81rem}nav{justify-content:space-between;gap:8px}.heading span{width:100%}dialog{padding:18px 12px}h2{font-size:1.25rem}#close{top:6px;right:6px}.legend span+span{display:none}.cards span{font-size:.87rem}.cards strong{font-size:1.1rem}.cal span{line-height:1.8rem;height:1.8rem}td,th{padding:10px}.cal .day b{background:#e8eef5}}
+
+#sync{overflow-wrap:anywhere;max-width:100%}
+aside.wrap{text-align:right}
+#orders:not([hidden]){display:inline-block;padding-top:12px;color:#365874;font-size:.88rem;text-underline-offset:3px}
+aside.wrap:has(#orders:not([hidden]))+main{padding-top:12px}
+@media(max-width:550px){.top #sync{font-size:.75rem;max-width:56%;text-align:right}}
+#ledger-year{font:inherit;font-weight:700;font-size:1rem;color:#096956;background:white;border:1px solid #b7cec8;border-radius:8px;padding:8px;min-height:44px}
+#ledger-year+h1{margin-right:auto}
+
+.pulse{background:#103c38;color:#fafefd;border-radius:14px;padding:8px 16px;margin-bottom:18px}
+.pulse-row{display:grid;align-items:center;grid-template-columns:1fr 1.5fr 1.35fr;width:100%;gap:5px;text-align:right;padding:7px 0;overflow-wrap:anywhere}
+.pulse-row>:first-child{text-align:left}
+.pulse-row small,.pulse>div,.pulse-link{color:#c7e3df;font-size:.82rem}
+.pulse-row b{font-size:1.15rem;letter-spacing:-.04em}
+.pulse button{border-top:1px solid #ffffff30;width:100%;min-height:44px}
+.pulse-link{text-align:left}
+.remedy{display:block;text-align:left;width:100%;min-height:44px;margin:8px 0}
+.remedy span{display:block}
+@media(max-width:550px){
+ .pulse{padding:4px 11px;margin-bottom:12px}
+ .pulse-row{font-size:.84rem;grid-template-columns:21% minmax(0,1fr) minmax(0,1fr)}
+ .pulse-row b{font-size:.93rem}
+ .cards>div{min-width:0;overflow-wrap:anywhere;padding:10px}
+ .months{margin-bottom:12px}
+ .months button{min-height:44px}
+ #dialog-title{padding-right:36px}
+}
+.notice+.months,.cards+.months{margin-top:14px}
+@media(max-width:550px){
+ .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cards div:last-child{display:grid;grid-template-columns:auto 1fr;align-items:center;background:#e0f4ea;gap:0 10px}
+ .cards div:last-child strong{margin:0;text-align:right}
+ .cards div:last-child small{grid-column:1/-1}
+ .remedy{margin-top:6px;padding:8px 12px}
+ .pulse{margin-bottom:8px}
+}
+.smart{border:1px solid #badad3;background:white;border-radius:10px;padding:12px 14px}.smart summary{cursor:pointer;font-weight:bold;color:#096956}
+@media(max-width:550px){.top nav button{font-size:.79rem;padding:9px 3px;min-height:42px}.top nav{gap:2px}}
+.cal .tentative span{color:#5a6b80;font-weight:400;text-align:right}.cal .tentative span:last-child{background:transparent;height:1.6rem;line-height:1.6rem;font-weight:400}
+@media(max-width:960px){.cal .empty.tentative{display:block;background:#fff}}
+@media(max-width:550px){.cal .tentative span:last-child{height:1.8rem;line-height:1.8rem}}

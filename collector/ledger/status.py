@@ -111,7 +111,7 @@ def evaluate(store: Store, config: Config, now: datetime, *, running: bool = Fal
 
     if last_success and level == "green":
         hours = (now - last_success).total_seconds() / 3600
-        if hours > STALE_HOURS:
+        if hours > max(STALE_HOURS, config.collect_every_minutes / 60 + 1):
             level = "yellow"
             title = "한동안 가져오지 못했어요"
             detail = f"마지막 성공이 {int(hours)}시간 전이에요. [지금 가져오기]를 눌러 보세요."

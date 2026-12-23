@@ -3,10 +3,12 @@
 import { useActionState } from "react";
 import { signIn, type FormState } from "@/app/actions";
 
-export default function LoginForm() {
+export default function LoginForm({pc=false,month=""}: {pc?:boolean;month?:string} = {}) {
   const [state, action, pending] = useActionState<FormState, FormData>(signIn, null);
   return (
     <form action={action} className="form">
+      {pc && <input type="hidden" name="pc" value="1" />}
+      {pc && month && <input type="hidden" name="month" value={month} />}
       <label>
         이메일
         <input name="email" type="email" autoComplete="username" required />

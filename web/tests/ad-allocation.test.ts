@@ -68,7 +68,7 @@ test("손익분기 광고 수익률 = 1 ÷ 광고 전 마진율, 마진율을 �
   assert.equal(breakEvenAdReturn(null), null);
 });
 
-test("일별 자료 읽기: ads_products_pa·nca 줄을 그날 adItems 로, 그날 광고비는 ads_pa + ads_nca", () => {
+test("일별 광고센터 금액과 상세 보고서 합계의 차액은 상품에 임의 배분하지 않는다", () => {
   const products = (source: "ads_products_pa" | "ads_products_nca", items: AdProductItem[]): AdProductsReport =>
     ({ report_date: "2026-12-02", source, amount: items.reduce((s, i) => s + i.amount, 0), quantity: null, sales_items: items });
   const rows: (RawDailyReport | AdProductsReport)[] = [
@@ -81,10 +81,14 @@ test("일별 자료 읽기: ads_products_pa·nca 줄을 그날 adItems 로, 그�
   ];
   const days = salesMonthDays("2026-12", rows);
   const day2 = days[1];
-  assert.equal(dailySales(day2).advertising, 9000);
+  assert.equal(dailySales(day2).advertising, 99999);
+  assert.equal(day2.adDetailDifference, 90999);
+  const fallback=salesMonthDays("2026-12", rows.filter(r=>r.source!=="ads_growth"))[1];
+  assert.equal(dailySales(fallback).advertising,9000);
+  assert.equal(dayAds(fallback.date,9000,fallback.adItems??[]).unallocated,0);
   assert.equal(day2.adItems?.length, 3);
   const split = dayAds(day2.date, dailySales(day2).advertising, day2.adItems ?? []);
-  assert.deepEqual([split.allocated, split.unallocated], [9000, 0]);
+  assert.deepEqual([split.allocated, split.unallocated], [9000, 90999]);
   assert.equal(days[2].adItems, undefined);
   assert.equal(dayAds(days[2].date, dailySales(days[2]).advertising, days[2].adItems ?? []).unallocated, 5000);
 });

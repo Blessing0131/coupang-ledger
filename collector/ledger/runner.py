@@ -21,7 +21,7 @@ from . import coverage, fetch, normalize
 from .alerts import Notifier
 from .config import Config
 from .coupang_client import AuthError, CoupangError, PermanentError, RateLimitedError, TransientError
-from .diagnose import redact
+from .diagnose import error_summary, redact
 from .store import Store
 from .timeutil import KST, now_kst
 
@@ -65,9 +65,12 @@ def ip_warning(registered_ip: str, current_ip: str | None) -> str | None:
         return None
     registered = {ip.strip() for ip in registered_ip.split(",") if ip.strip()}
     if current_ip not in registered:
-        return (f"이 PC의 공인 IP가 {current_ip}(으)로 바뀌었습니다. "
-                f"WING > 추가판매정보 > OPEN API 연동정보에 새 IP를 등록하세요.")
+        return ("이 PC의 인터넷 주소(IP)가 바뀌었습니다. 수집기 설정 → 쿠팡 연결에서 지금 주소를 확인해 "
+                "WING > 추가판매정보 > OPEN API 연동정보에 등록하세요.")
     return None
+
+
+OPEN_CLAIM_DAYS = 90   # 끝나지 않은 반품을 다시 확인하는 최대 기간
 
 
 class ResponseShapeError(CoupangError):
@@ -80,14 +83,14 @@ def _collect_section(table: str, label: str, load, to_rows, source: str, written
     try:
         raw = list(load())
     except PermanentError as exc:   # 경로가 틀렸거나 쿠팡이 요청을 거부
-        _write_diagnostic(diag_dir, table, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+        _write_diagnostic(diag_dir, table, {"ok": False, "error": error_summary(exc)})
         raise
     try:
         result = [row for record in raw for row in to_rows(record, source, written_at)]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         sample = {"sample": redact(raw[:3])} if include_sample else {}
-        _write_diagnostic(diag_dir, table, {"ok": False, "error": f"{type(exc).__name__}: {exc}", **sample})
-        raise ResponseShapeError(f"쿠팡 {label} 응답 형식이 예상과 달라요 ({type(exc).__name__}: {exc})") from exc
+        _write_diagnostic(diag_dir, table, {"ok": False, "error": error_summary(exc), **sample})
+        raise ResponseShapeError(f"쿠팡 {label} 응답 형식이 예상과 달라요 ({error_summary(exc)})") from exc
     (diag_dir / f"{table}.json").unlink(missing_ok=True)   # 고쳐졌으면 예전 진단은 지운다
     return result
 
@@ -118,6 +121,29 @@ def explain_error(exc: Exception) -> str:
     return f"예상하지 못한 오류: {type(exc).__name__}: {exc}"
 
 
+def alert_text(exc: Exception) -> str:
+    """텔레그램·디스코드로 나가는 문장. 쿠팡이 돌려준 본문(업체코드·IP가 섞일 수 있음)은 PC에만 남긴다."""
+    if isinstance(exc, AuthError):
+        text = "인증 실패로 쿠팡 연결이 거부됐습니다. 키 만료 또는 IP 등록을 확인하세요."
+    elif isinstance(exc, RateLimitedError):
+        text = "쿠팡 호출 한도에 걸렸습니다. 다음 실행에서 다시 시도합니다."
+    elif isinstance(exc, TransientError):
+        text = "인터넷 또는 쿠팡 쪽 일시 오류입니다. 30분쯤 뒤부터 몇 번 더 시도합니다."
+    elif isinstance(exc, ResponseShapeError):
+        text = "쿠팡 응답 형식이 예상과 다릅니다. 개발자 확인이 필요합니다."
+    else:
+        text = f"수집을 마치지 못했습니다({type(exc).__name__})."
+    return text + " 자세한 내용은 사무실 PC의 수집기 상태 창에서 보세요."
+
+
+def error_kind(exc: Exception) -> str:
+    """자동 재시도를 정하는 데 쓴다. 인증·호출 한도는 자주 다시 부르지 않는다."""
+    for kind, group in (("auth", AuthError), ("limit", RateLimitedError), ("transient", TransientError)):
+        if isinstance(exc, group):
+            return kind
+    return "other"
+
+
 def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
              today: date, mode: str,
              period: tuple[date, date] | None = None,
@@ -128,9 +154,18 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
     state_key = f"coverage:{mode}"
     sections_state = json.loads(store.get_state(state_key) or "{}")
     earliest = today - timedelta(days=config.initial_backfill_days)
-    window_from, window_to = period or (today - timedelta(days=config.refetch_days), today)
+    window_from, window_to = period or (today - timedelta(days=max(1, config.refetch_days)), today)
 
     def section_from(name: str) -> date:
+        start = section_start(name)
+        if period or name not in ("claims", "cancels"):
+            return start
+        # 반품은 접수일로만 조회된다. 끝나지 않은 접수가 있으면 그 접수일까지 다시 봐서 완료를 놓치지 않는다.
+        opened = store.oldest_open_claim("mock" if mode == "mock" else "api", cancel=name == "cancels",
+                                         since=today - timedelta(days=OPEN_CLAIM_DAYS))
+        return min(start, opened) if opened else start
+
+    def section_start(name: str) -> date:
         if period:
             return window_from
         item = sections_state.get(name, {})
@@ -275,9 +310,9 @@ def run_sync(config: Config, client, store: Store, notifier: Notifier, *,
         store.conn.rollback()
         message = explain_error(exc)
         sections_state = json.loads(store.get_state(state_key) or "{}")
-        result.counts = record_sections(now_kst().isoformat(), set())
+        result.counts = {**record_sections(now_kst().isoformat(), set()), "error_kind": error_kind(exc)}
         store.finish_run(run_id, now_kst().isoformat(), "failed", counts=result.counts, error=message)
-        notifier.send("수집 실패", message)
+        notifier.send("수집 실패", alert_text(exc))
         result.status = "failed"
         result.error = message
         return result

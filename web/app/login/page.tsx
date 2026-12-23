@@ -1,3 +1,4 @@
+import { pcMonth } from "@/lib/pc-viewer";
 import { redirect } from "next/navigation";
 import { demoMode } from "@/lib/demo";
 import { supabaseEnabled } from "@/lib/supabase/server";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "로그인 · 쿠팡 장부" };
 
-export default function LoginPage() {
+export default async function LoginPage({searchParams}: {searchParams: Promise<{pc?: string; month?: string}>}) {
   if (!supabaseEnabled() || demoMode()) redirect("/daily");
   return (
     <main className="login">
@@ -21,7 +22,7 @@ export default function LoginPage() {
       </div>
       <h1>쿠팡 장부</h1>
       <p className="login-sub">판매자 계정으로 로그인하세요.</p>
-      <LoginForm />
+      <LoginForm pc={(await searchParams).pc==="1"} month={pcMonth((await searchParams).month)} />
     </main>
   );
 }
