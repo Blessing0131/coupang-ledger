@@ -199,6 +199,7 @@
       <div class="segments" id="channel-switch" role="group" aria-label="달력 판매처" hidden>
         <button id="view-cp" type="button" aria-pressed="true">쿠팡</button>
         <button id="view-naver" type="button" aria-pressed="false">네이버</button>
+        <button id="view-all" type="button" aria-pressed="false">쿠팡+네이버</button>
       </div>
       <header class="calendar-head">
         <h2 id="month-title">월별 손익</h2>
@@ -265,14 +266,15 @@
       </section>
       <div id="naver-cal" hidden>
         <dl class="summary" id="naver-summary">
-          <div><dt>네이버 순매출</dt><dd id="naver-amount">—</dd></div>
+          <div><dt id="naver-amount-label">네이버 순매출</dt><dd id="naver-amount">—</dd></div>
           <div><dt>광고비</dt><dd id="naver-ad">—</dd></div>
           <div><dt id="naver-margin-label">판매 마진</dt><dd id="naver-margin">—</dd></div>
           <div><dt>광고 차감 마진</dt><dd id="naver-net">—</dd></div>
+          <div id="naver-final-box" hidden><dt>월 예상 마진 · 월 비용 차감</dt><dd id="naver-final">—</dd></div>
         </dl>
         <section id="naver-missing" role="status" hidden></section>
         <p id="naver-coverage" class="muted coverage"></p>
-        <div class="key"><span>결제일 기준 · 날짜를 누르면 상품별 판매와 비용이 열립니다. 판매 마진 = 순매출 − 매입원가 − 수수료 − 택배비 − 기타 비용</span><span>월요일 시작 · 단위 원 · — 자료 없음</span></div>
+        <div class="key"><span id="naver-key">결제일 기준 · 날짜를 누르면 상품별 판매와 비용이 열립니다. 판매 마진 = 순매출 − 매입원가 − 수수료 − 택배비 − 기타 비용</span><span>월요일 시작 · 단위 원 · — 자료 없음</span></div>
         <div id="naver-calendar" class="calendar" aria-label="네이버 월별 판매 달력"></div>
         <section class="detail panel" id="naver-detail" aria-labelledby="naver-detail-title" hidden>
           <div class="detail-head">
@@ -283,6 +285,10 @@
           <p id="naver-detail-costs" class="muted"></p>
           <p id="naver-detail-warning" class="warnings" hidden></p>
           <button type="button" id="naver-detail-edit" class="primary">이날 네이버 비용 입력</button>
+          <div class="edit-actions" id="combined-links" hidden>
+            <button type="button" id="combined-cp">쿠팡 상품별 보기</button>
+            <button type="button" id="combined-nv">네이버 상품별 보기</button>
+          </div>
         </section>
       </div>
     </section>

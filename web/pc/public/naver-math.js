@@ -59,3 +59,35 @@ export function naverMonth(days, month, today, outstanding = []) {
     .map((d) => naverDay(d, stale.has(d.date)))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+
+// 쿠팡+네이버 하루 합계. cp는 쿠팡 달력의 하루 합계(ledgerTotals), nv는 naverDay 결과다.
+// 그날 자료가 있는 판매처만 더하고, 한 곳이라도 마진·광고비를 모르면 합계도 비운다.
+export function combinedDay(date, cp, nv) {
+  const hasCp = !!cp && (cp.salesCount > 0 || cp.adCount > 0);
+  const parts = [];
+  const notes = [];
+  if (hasCp) {
+    parts.push({ quantity: cp.quantity, amount: cp.amount, margin: cp.salesCount ? cp.margin : null,
+      ad: cp.missingAd || !cp.adCount ? null : cp.ad });
+    if (!cp.salesCount) notes.push("쿠팡 판매 자료 없음");
+    else if (!finite(cp.margin)) notes.push("쿠팡 마진 대기");
+    if (cp.missingAd || !cp.adCount) notes.push("쿠팡 광고비 대기");
+  } else notes.push("쿠팡 자료 없음");
+  if (nv) {
+    parts.push(nv);
+    notes.push(...nv.notes.map((note) => "네이버 " + note));
+  } else notes.push("네이버 자료 없음");
+  if (!parts.length) return null;
+  const known = (key) => {
+    const values = parts.map((p) => p[key]).filter(finite);
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const all = (key) => total(parts.map((p) => p[key]));
+  const margin = all("margin");
+  const ad = all("ad");
+  return {
+    date, quantity: known("quantity"), amount: known("amount"), margin, ad,
+    net: finite(margin) && finite(ad) ? margin - ad : null,
+    notes, cp: hasCp ? parts[0] : null, nv: nv ?? null,
+  };
+}

@@ -54,3 +54,28 @@ test('보이는 달의 오늘까지 결제일만 날짜순으로 고른다',()=>
   assert.deepEqual(month.map(d=>d.date),['2026-12-01','2026-12-22']);
   assert.ok(month[1].notes.includes('최근 조회 실패 · 이전 자료'));
 });
+
+test('쿠팡+네이버 하루 합계는 자료가 있는 판매처만 더하고, 모르는 마진·광고비는 비운다',async()=>{
+ const {combinedDay}=await import('./public/naver-math.js');
+ const cp={quantity:3,amount:50000,margin:12000,ad:4000,salesCount:1,adCount:1,missingAd:0};
+ const nv=naverDay(day('2026-12-01'));
+ const both=combinedDay('2026-12-01',cp,nv);
+ assert.equal(both.quantity,5);
+ assert.equal(both.amount,80000);
+ assert.equal(both.margin,12000+nv.margin);
+ assert.equal(both.ad,6000);
+ assert.equal(both.net,both.margin-6000);
+ const cpOnly=combinedDay('2026-12-02',cp,null);
+ assert.equal(cpOnly.amount,50000);
+ assert.ok(cpOnly.notes.includes('네이버 자료 없음'));
+ const unknown=combinedDay('2026-12-03',{...cp,missingAd:1,adCount:0,ad:null},naverDay(day('2026-12-03',{goods:null})));
+ assert.equal(unknown.amount,80000);
+ assert.equal(unknown.margin,null);
+ assert.equal(unknown.ad,null);
+ assert.equal(unknown.net,null);
+ assert.ok(unknown.notes.includes('쿠팡 광고비 대기'));
+ assert.ok(unknown.notes.includes('네이버 매입원가 미입력'));
+ assert.equal(combinedDay('2026-12-04',null,null),null);
+ const totals=naverTotals([both,cpOnly]);
+ assert.equal(totals.amount,130000);
+});
