@@ -1,5 +1,7 @@
 # 다음 작업자를 위한 쿠팡 장부 인계
 
+> 12월 14일 기록이다. **지금 이어서 할 일은 [HANDOFF-OFFICE.md](HANDOFF-OFFICE.md)를 본다.**
+
 2026-12-14 기준. 목표는 휴대폰에서 오늘 실적과 누락을 빠르게 보고, 월말에는 Wing과 장부의 차이를 거래별로 설명하는 것이다.
 
 > **2026-12-14 통합:** 이 작업은 PR #1만 들어간 `main`(4099344) 위에서 했고, 단계 1~7·마무리·남해운송 준비(`final-polish`, PR #2~#10)는 보지 못했다. 두 줄기를 `integrate-codex` 브랜치에서 합쳤다. 합치며 정한 것: 일별 첫 화면은 단계 2의 마진 달력 위에 오늘 요약 카드(쿠팡 광고비 뺀 마진 줄 추가, 화면 용어 표 문구)를 둔다. `loadDailyReports`는 `web/lib/supabase/daily.ts` 한 곳(광고 상세 보고서 종류 포함). 현재 재고처럼 장부 금액과 무관한 선택 부분(`growth_stock`)의 일시 오류는 기록만 하고 실행은 `success`로 둔다(그 밖의 부분 실패는 `partial`). 아침 요약은 `partial`일 때도 보내고 기간 재수집 때는 보내지 않는다. `claims.shipment_quantities`는 `schema.sql`에도 `alter table ... if not exists`로 넣었다.

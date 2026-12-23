@@ -35,12 +35,15 @@ GitHub의 내 포크에서 **Sync fork → Update branch**. 5분쯤 뒤 휴대�
 Python 3.12와 Node.js 24가 필요하다. 새 소스를 짧은 새 폴더에 받아 PowerShell에서 실행한다.
 
 ```powershell
-cd web; npm ci; cd ..
+cd web; npm ci
+node --no-warnings pc/check-copy.mjs
+cd ..
 .\desktop\prepare-update.ps1
 .\desktop\switch-update.ps1
 ```
 
-- 첫 명령은 새 폴더만 만들고, 두 번째 명령에서 바로가기와 시작 등록이 바뀐다. 장부 자료 폴더는 건드리지 않는다.
+- `check-copy.mjs`는 장부의 임시 복사본을 새 버전으로 열어 월 합계를 보여 준다. 원본은 바꾸지 않는다. 적어 둔 순매출과 다르면 여기서 멈춘다.
+- `prepare-update.ps1`은 새 폴더만 만들고, `switch-update.ps1`에서 바로가기와 시작 등록이 바뀐다. 장부 자료 폴더는 건드리지 않는다.
 - 되돌리기: 두 프로그램을 끄고 `.\desktop\switch-update.ps1 -Rollback`.
 
 ### 5. 바꾼 뒤 확인 (함께)
@@ -54,7 +57,7 @@ cd web; npm ci; cd ..
 4. 아래쪽 **백업에서 되돌리기**를 눌러 오늘 자동 백업이 있는지 본다.
 5. **지금 반영**이 멈추고 웹 자료와 다르다고 나오면, 이 PC 자료가 맞을 때만 바꾸기 단추를 두 번 누른다.
 6. 네이버를 쓰면 날짜마다 공유 범위(PC 전용 / 수량·매출만 / 비용·마진까지)가 원하는 대로인지 본다.
-7. 7일 동안 WING·광고센터와 날짜별로 비교하고, 차이는 [ROADMAP.md](ROADMAP.md) '대조 기록'에 적는다.
+7. 7일 동안 WING·광고센터와 날짜별로 비교하고, 날짜와 일치 여부만 [ROADMAP.md](ROADMAP.md) '대조 기록'에 적는다. 저장소가 공개라 금액은 적지 않는다.
 
 ### 백업에서 되돌리기
 

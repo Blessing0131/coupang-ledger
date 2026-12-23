@@ -681,3 +681,19 @@ test('최근 31일과 장부 시작일 안에서만 찾고, 어제는 오전 8�
   const early=[{kind:'wing',date:'2027-01-03',early:true},{kind:'center',date:'2027-01-02',early:true}];
   assert.deepEqual(salesGaps(ledger,early,at('2027-01-05T07:00:00+09:00')).map(g=>[g.date,g.reason]),[['2027-01-03','early']]);
 });
+test('전환 전 확인 도구는 원본과 설정을 건드리지 않고 복사본의 월 합계만 보여 준다',async()=>{
+  const {checkCopy,copyLedger}=await import('./check-copy.mjs');
+  const env=officeFixture(apiDays);
+  writeFileSync(join(env.folder,'.naver.env'),'잠긴 값');
+  writeFileSync(join(env.folder,'report-pages.json'),'{}');
+  const before=readdirSync(env.folder).sort().map(n=>[n,readFileSync(join(env.folder,n)).toString('hex')]);
+  const copy=copyLedger(env.folder);
+  assert.deepEqual(readdirSync(copy.folder).sort(),['daily.sqlite3','history.json']);
+  rmSync(copy.base,{recursive:true,force:true});
+  const {months}=await checkCopy(env.folder);
+  assert.deepEqual([months[0]['월'],months[0]['판매일'],months[0]['순매출'],months[0]['판매 마진'],months[0]['광고비']],['2027-01',2,100000,8000,0]);
+  assert.equal(JSON.stringify(months).includes('가상 상품'),false);
+  assert.deepEqual(readdirSync(env.folder).sort().map(n=>[n,readFileSync(join(env.folder,n)).toString('hex')]),before);
+  writeFileSync(join(env.folder,'daily.sqlite3-journal'),'x');
+  await assert.rejects(checkCopy(env.folder),/닫고 다시/);
+});
