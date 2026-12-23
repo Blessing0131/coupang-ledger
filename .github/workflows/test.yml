@@ -71,6 +71,7 @@ jobs:
           python-version: "3.12"
       - name: PC 장부 시험
         working-directory: web
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference='Stop'
           npm ci

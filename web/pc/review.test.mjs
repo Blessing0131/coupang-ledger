@@ -20,11 +20,13 @@ import {fitSnapshot,maxBytes,startOnlineSync} from './online-sync.mjs';
 import {startLedger} from './server.mjs';
 import {autoBackup} from './ledger-files.mjs';
 
-const folderFor=t=>{
+const folderFor=()=>{
   const folder=mkdtempSync(join(tmpdir(),'ledger-review-'));
-  t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  // Windows는 열린 장부를 지우지 못한다. 모든 시험이 장부를 닫은 뒤에 지운다.
+  process.on('exit',()=>rmSync(folder,{recursive:true,force:true}));
   return folder;
 };
+process.setMaxListeners(0);
 const date='2027-01-01';
 const sheet=(amount,quantity=1)=>[['판매일','옵션 ID','상품명','판매방식','주문','매출(원)','판매량','총 매출(원)','총 판매수','총 취소 금액(원)','총 취소된 상품수','즉시 취소된 상품수'],
   [date,'1','가상','판매자배송',1,amount,quantity,amount,quantity,0,0,0]];
