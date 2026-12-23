@@ -1890,7 +1890,7 @@ function editNaver(){
     " · 지금 "+shareLabels[d.scope]+(d.open?" · 구매확정 전 주문이 있어 반품되면 줄어듭니다.":"")+(d.review?" · 취소·반품 또는 옵션을 확인하세요.":"");
   nav("publish").checked=d.share;
   nav("units").replaceChildren(...d.list.map(p=>{
-    const {field,input}=moneyInput((p.name?p.name+" · ":"")+p.id+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
+    const {field,input}=moneyInput([p.name,p.optionName,p.id].filter(Boolean).join(" · ")+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
     input.dataset.sku=p.id;input.dataset.before=input.value;
     return field;
   }));
@@ -2202,7 +2202,7 @@ let unitRows=[],unitRevision=0,unitParcel=null,unitSaving=false;
 function naverName(p){
   const known=navData.products?.find(v=>v.id===p.id);
   const name=p.name||known?.name;
-  const cell=element("div",[name||p.id,known?.label].filter(Boolean).join(" · "));
+  const cell=element("div",[name||p.id,known?.label||p.optionName||known?.optionName].filter(Boolean).join(" · "));
   if(name)cell.append(element("small",p.id));
   return cell;
 }
@@ -2255,7 +2255,7 @@ function openUnits(){
     const from=field("date",rate?.from??product.first,"적용 시작일");
     from.max=state.today;
     const label=field("text",product.label,"옵션 이름");
-    label.maxLength=60;label.placeholder="직접 적기";
+    label.maxLength=60;label.placeholder=product.optionName||"직접 적기";label.title=product.optionName;
     return {product,cost,from,label,beforeCost:cost.value,beforeFrom:from.value,beforeLabel:product.label};
   });
   const cells=unitRows.map(({product:p,cost,from,label})=>{

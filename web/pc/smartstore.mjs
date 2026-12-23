@@ -122,6 +122,7 @@ function daily(day,settings,shared){
     const id=sku(i),rate=prices.get(id);
     const p=products.get(id)??{id,quantity:0,amount:0,price:rate?.price??null,from:rate?.from??null};
     if(i.name)p.name=i.name;
+    if(i.optionName)p.optionName=i.optionName;
     p.quantity+=i.quantity;
     p.amount+=i.amount;
     products.set(id,p);
@@ -170,12 +171,13 @@ function productList(days,settings){
   const found=new Map();
   for(const d of [...days].sort((a,b)=>a.date.localeCompare(b.date)))for(const i of d.items){
     const id=sku(i);
-    if(!found.has(id))found.set(id,{id,product:i.product,option:i.option??null,name:'',label:settings.naver?.labels?.[id]??'',
+    if(!found.has(id))found.set(id,{id,product:i.product,option:i.option??null,name:'',optionName:'',label:settings.naver?.labels?.[id]??'',
       quantity:0,amount:0,first:d.date,last:d.date,missing:new Set(),unknownOption:false,
       rates:(rates.get(id)??[]).sort((a,b)=>a.from.localeCompare(b.from))});
     const p=found.get(id);
     p.last=d.date;p.quantity+=i.quantity;p.amount+=i.amount;
     if(i.name)p.name=i.name;
+    if(i.optionName)p.optionName=i.optionName;
     if(i.unknownOption&&i.quantity)p.unknownOption=true;
     if(i.quantity&&!p.rates.some(r=>r.from<=d.date))p.missing.add(d.date);
   }

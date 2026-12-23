@@ -228,6 +228,7 @@ td small { display: block; color: var(--hint); }
 #units-rows { margin: 8px 0; }
 #units-rows td { vertical-align: middle; }
 #units-rows :is(th,td):first-child { min-width: 170px; }
+#units-rows input[type="text"] { min-width: 170px; }
 #units-rows input { width: 118px; box-sizing: border-box; }
 #units-rows input[type="date"] { width: 146px; }
 #units-rows tr.needs-cost td:first-child { box-shadow: inset 4px 0 #c7750a; }
