@@ -202,3 +202,20 @@ td small { display: block; color: var(--hint); }
 
 .day .tentative {color:var(--muted,#5b6b7d);font-weight:400}
 #gap-list td:last-child,#gap-list th:last-child {text-align:right}
+
+/* 달력 판매처 전환: 네이버를 볼 때는 쿠팡 전용 칸을 숨긴다. */
+#channel-switch { margin-bottom: 8px; }
+#month-section:not([data-channel="cp"]) > :not(.calendar-head):not(#channel-switch):not(#naver-cal) { display: none; }
+#naver-summary > div:has(+ #naver-final-box[hidden]) { background: var(--sun); }
+#naver-missing { background:#fff5de; border-left:4px solid #c7750a; border-radius:8px; margin:10px 0; padding:12px 16px; color:#804400; line-height:1.65; }
+#naver-detail { scroll-margin-top: 16px; }
+#naver-products table { margin: 0 0 8px; font-size: 14px; }
+#naver-products tfoot > tr > * { font-weight: 750; background: var(--band); }
+#naver-products :is(th,td):first-child { min-width: 120px; word-break: keep-all; }
+#naver-detail-costs { color: var(--ink); }
+@media (max-width: 640px) {
+  #naver-detail { padding-inline: 10px; }
+  #naver-products table { font-size: 12px; }
+  #naver-products :is(th,td) { padding-inline: 4px; }
+  #naver-products :is(th,td):first-child { min-width: 96px; }
+}

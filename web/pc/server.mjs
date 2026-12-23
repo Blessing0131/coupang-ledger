@@ -23,7 +23,7 @@ import { applyRestore, autoBackup, backupAll, historySeen, inspectSet, listBacku
   rememberHistory, requestRestore } from './ledger-files.mjs';
 
 const host='127.0.0.1';
-const assets=new Map([['/','text/html'],['/app.js','text/javascript'],['/style.css','text/css']].map(([path,type])=>
+const assets=new Map([['/','text/html'],['/app.js','text/javascript'],['/naver-math.js','text/javascript'],['/style.css','text/css']].map(([path,type])=>
   [path,{type,body:readFileSync(new URL('./public'+(path==='/'?'/index.html':path),import.meta.url))}]));
 for(const [file,type] of Object.entries({'index.html':'text/html','style.css':'text/css','main.mjs':'text/javascript','math.mjs':'text/javascript','channels.mjs':'text/javascript','channels.css':'text/css'})) {
   const source=new URL('../public/pc-ledger/'+file,import.meta.url);
