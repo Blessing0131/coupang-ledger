@@ -121,6 +121,8 @@ function daily(day,settings,shared){
   for(const i of day.items){
     const id=sku(i),rate=prices.get(id);
     const p=products.get(id)??{id,quantity:0,amount:0,price:rate?.price??null,from:rate?.from??null};
+    if(i.name)p.name=i.name;
+    if(i.optionName)p.optionName=i.optionName;
     p.quantity+=i.quantity;
     p.amount+=i.amount;
     products.set(id,p);
@@ -129,11 +131,14 @@ function daily(day,settings,shared){
   const goods=day.items.some(i=>i.unknownOption&&i.quantity)?null:total(list.map(p=>!p.quantity?0:p.price==null?null:p.price*p.quantity));
   const fee=total(day.items.map(i=>Object.hasOwn(i,'fee')?i.fee:i.quantity?null:0));
   const changed=m.basis&&(m.basis.amount!==day.amount||m.basis.quantity!==day.quantity);
-  const costs={goods:m.goods??goods,fee:m.fee??fee,shipping:m.shipping??null,ad:m.ad??null,extra:m.extra??0,
+  // 개당 택배비 기본값을 정해 둔 날부터는 수량을 곱한다. 그날 직접 넣은 택배비가 우선한다.
+  const parcel=(settings.naver?.shipping??[]).filter(r=>r.from<=day.date).sort((a,b)=>b.from.localeCompare(a.from))[0];
+  const shipping=parcel?total([parcel.price*day.quantity]):null;
+  const costs={goods:m.goods??goods,fee:m.fee??fee,shipping:m.shipping??shipping,ad:m.ad??null,extra:m.extra??0,
     review:!!changed||day.items.some(i=>i.review===true),estimatedFee:m.fee==null&&fee!=null&&day.quantity>0};
   if(day.items.some(i=>i.open===true))costs.open=true;
   if(shared)return {...result,...costs};
-  return {...result,...costs,share:scope==='profit',scope,api:day.origin==='naver',list,manual:m,autoFee:fee,autoGoods:goods};
+  return {...result,...costs,share:scope==='profit',scope,api:day.origin==='naver',list,manual:m,autoFee:fee,autoGoods:goods,autoShipping:shipping};
 }
 
 export function smartDays(folder){
@@ -151,7 +156,79 @@ export function smartView(folder,shared=false){
       check(d.source==='smartstore'&&reportDate(d.date)&&money(d.quantity)&&Number.isSafeInteger(d.amount),'네이버 장부를 확인하세요.');
       return daily(d,config,shared);
     }).filter(Boolean);
-    return shared?{days}:{days,revision:config.revision};
+    return shared?{days}:{days,revision:config.revision,products:productList(store.list(),config),
+      shipping:config.naver?.shipping??[]};
+  }finally{store.close();}
+}
+
+// 지금까지 팔린 상품·옵션을 한 줄씩. 원가를 모르는 판매일이 있는 상품을 먼저 보여 준다.
+function productList(days,settings){
+  const rates=new Map();
+  for(const {id,from,price} of settings.rates){
+    if(!rates.has(id))rates.set(id,[]);
+    rates.get(id).push({from,price});
+  }
+  const found=new Map();
+  for(const d of [...days].sort((a,b)=>a.date.localeCompare(b.date)))for(const i of d.items){
+    const id=sku(i);
+    if(!found.has(id))found.set(id,{id,product:i.product,option:i.option??null,name:'',optionName:'',label:settings.naver?.labels?.[id]??'',
+      quantity:0,amount:0,first:d.date,last:d.date,missing:new Set(),unknownOption:false,
+      rates:(rates.get(id)??[]).sort((a,b)=>a.from.localeCompare(b.from))});
+    const p=found.get(id);
+    p.last=d.date;p.quantity+=i.quantity;p.amount+=i.amount;
+    if(i.name)p.name=i.name;
+    if(i.optionName)p.optionName=i.optionName;
+    if(i.unknownOption&&i.quantity)p.unknownOption=true;
+    if(i.quantity&&!p.rates.some(r=>r.from<=d.date))p.missing.add(d.date);
+  }
+  // 상품명은 같은 상품번호의 다른 줄에서도 찾는다.
+  const names=new Map([...found.values()].filter(p=>p.name).map(p=>[p.product,p.name]));
+  return [...found.values()].map(p=>({...p,name:p.name||names.get(p.product)||'',missing:p.missing.size}))
+    .sort((a,b)=>Number(b.missing>0)-Number(a.missing>0)||b.amount-a.amount||a.id.localeCompare(b.id));
+}
+
+// 상품 원가 한 번에 저장. 한 줄이라도 틀리면 아무것도 저장하지 않는다.
+export function smartUnits(folder,{revision,rows=[],labels={},shipping=null},today){
+  const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  check(existsSync(filename(folder)),'먼저 네이버 판매 자료를 가져오세요.');
+  check(Array.isArray(rows)&&rows.length<=5000&&plain(labels)&&(shipping===null||plain(shipping)),'상품과 원가를 확인하세요.');
+  const start=v=>typeof v==='string'&&reportDate(v)&&v<=today;
+  const store=openStore(filename(folder));
+  try{
+    const config=store.settings(),days=store.list();
+    const ids=new Set(days.flatMap(d=>d.items.map(sku)));
+    const rates=new Map(config.rates.map(r=>[r.id+'|'+r.from,r]));
+    const seen=new Set();
+    for(const row of rows){
+      check(plain(row)&&ids.has(row.id),'판매 자료에 없는 상품번호입니다.');
+      const key=row.id+'|'+row.from;
+      check(start(row.from),row.id+' · 적용 시작일을 오늘까지의 날짜로 넣으세요.');
+      check(row.price===null||money(row.price),row.id+' · 개당 원가는 0 이상의 정수로 넣으세요.');
+      check(!seen.has(key),row.id+' · 같은 날짜가 두 번 들어 있습니다.');
+      seen.add(key);
+      if(row.price===null)rates.delete(key);
+      else rates.set(key,{id:row.id,from:row.from,price:row.price});
+    }
+    const names={...config.naver?.labels};
+    for(const [id,text] of Object.entries(labels)){
+      check(ids.has(id)&&typeof text==='string'&&text.length<=60,'옵션 이름은 60자까지 넣으세요.');
+      const label=text.replace(/[\u0000-\u001f\u007f]+/g,' ').trim();
+      if(label)names[id]=label;else delete names[id];
+    }
+    let parcels=config.naver?.shipping??[];
+    if(shipping){
+      check(start(shipping.from),'택배비 적용 시작일을 오늘까지의 날짜로 넣으세요.');
+      check(shipping.price===null||money(shipping.price),'개당 택배비는 0 이상의 정수로 넣으세요.');
+      parcels=parcels.filter(r=>r.from!==shipping.from);
+      if(shipping.price!==null)parcels=[...parcels,{from:shipping.from,price:shipping.price}];
+      parcels.sort((a,b)=>a.from.localeCompare(b.from));
+    }
+    const naver={...config.naver,labels:names,shipping:parcels};
+    if(!Object.keys(names).length)delete naver.labels;
+    if(!parcels.length)delete naver.shipping;
+    const next={...config,rates:[...rates.values()],naver};
+    for(const d of days)daily(d,next,false);
+    return store.configure(revision,next);
   }finally{store.close();}
 }
 

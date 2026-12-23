@@ -221,8 +221,10 @@ export function openStore(path, {demo=false}={}) {
           const {revision:unused,...saved}=current;
           const {rates,expenses,center,report}=config;
           const manual=config.manual??current.manual;
+          const naver=config.naver??current.naver;
           const next=canonicalJson({rates,expenses,center,report,...(config.downloads && {downloads:config.downloads}),
-            ...(manual && Object.keys(manual).length && {manual})});
+            ...(manual && Object.keys(manual).length && {manual}),
+            ...(naver && Object.keys(naver).length && {naver})});
           if (next===canonicalJson(saved)) return false;
           insertConfig.run(next);
           return true;

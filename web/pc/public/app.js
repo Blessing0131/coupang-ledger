@@ -1,6 +1,6 @@
 import {channelReport,drawChannels} from "/pc-ledger/channels.mjs";
 import {monthTotals as calculateMonth,previousCosts} from "/pc-ledger/math.mjs";
-import {combinedDay,naverDay,naverMonth,naverTotals} from "/naver-math.js";
+import {combinedDay,naverDay,naverMonth,naverTotals,parseUnitCosts} from "/naver-math.js";
 
 const byId = (id) => document.getElementById(id);
 const form = byId("import-form");
@@ -1890,12 +1890,12 @@ function editNaver(){
     " · 지금 "+shareLabels[d.scope]+(d.open?" · 구매확정 전 주문이 있어 반품되면 줄어듭니다.":"")+(d.review?" · 취소·반품 또는 옵션을 확인하세요.":"");
   nav("publish").checked=d.share;
   nav("units").replaceChildren(...d.list.map(p=>{
-    const {field,input}=moneyInput(p.id+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
+    const {field,input}=moneyInput([p.name,p.optionName,p.id].filter(Boolean).join(" · ")+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
     input.dataset.sku=p.id;input.dataset.before=input.value;
     return field;
   }));
   nav("inputs").replaceChildren(...Object.entries(navFields).map(([key,label])=>{
-    const auto=key==="fee"?d.autoFee:key==="goods"?d.autoGoods:null;
+    const auto=key==="fee"?d.autoFee:key==="goods"?d.autoGoods:key==="shipping"?d.autoShipping:null;
     const {field,input}=moneyInput(label,d.manual[key],auto!=null?"자동 "+number(auto,"원"):key==="extra"?"선택":"미입력");
     input.name=key;
     return field;
@@ -2018,6 +2018,9 @@ function renderNaverCalendar(){
     cp:ledgerDays().map(d=>({...d,ad:d.manualAd??d.center??d.report??d.archiveAd??null})),
     smart:navData.days.map(d=>({...d,stale:naverOutstanding().includes(d.date)}))}):null;
   byId("naver-final-box").hidden=!combined;
+  const unpriced=(navData.products??[]).filter(p=>p.missing).length;
+  byId("units-line").hidden=!navData.products?.length;
+  byId("units-open-calendar").textContent="상품 원가 한 번에 입력"+(unpriced?" · 원가 없는 상품 "+unpriced+"개":"");
   for(const [id,value] of [["naver-margin",partial?totals.pricedMargin:totals.margin],["naver-net",totals.net],["naver-final",report?.month.all.margin??null]]){
     byId(id).textContent=signed(value,"원");
     markSign(byId(id),value);
@@ -2166,9 +2169,9 @@ function renderNaverDetail(){
     return;
   }
   const rows=[...day.list].filter(p=>p.quantity!==0||p.amount!==0).sort((a,b)=>b.amount-a.amount).map(p=>[
-    p.id,number(p.quantity,"개"),number(p.amount,"원"),priceCell(p),
+    naverName(p),number(p.quantity,"개"),number(p.amount,"원"),priceCell(p),
     Number.isFinite(p.price)?number(p.price*p.quantity,"원"):"—"]);
-  const list=table(["상품번호 / 옵션 번호","순수량","순매출","개당 원가","원가"],rows);
+  const list=table(["상품","순수량","순매출","개당 원가","원가"],rows);
   const foot=list.createTFoot().insertRow();
   const caption=element("th","합계");
   caption.scope="row";
@@ -2177,8 +2180,7 @@ function renderNaverDetail(){
   target.replaceChildren(rows.length?list:element("p","판매 합계 0개 · 상품별 내역 없음","muted"));
   byId("naver-detail-costs").textContent=[`매입원가 ${money(day.costs.goods)}`,`수수료 ${money(day.costs.fee)}`,
     `택배비 ${money(day.costs.shipping)}`,`기타 ${money(day.costs.extra)}`,`판매 마진 ${Number.isFinite(day.margin)?signed(day.margin,"원"):"마진 대기"}`,
-    `광고비 ${money(day.ad)}`,`광고 차감 마진 ${Number.isFinite(day.net)?signed(day.net,"원"):"미확정"}`].join(" · ")+
-    " · 상품명은 저장하지 않아 네이버 상품번호로 표시합니다.";
+    `광고비 ${money(day.ad)}`,`광고 차감 마진 ${Number.isFinite(day.net)?signed(day.net,"원"):"미확정"}`].join(" · ");
   setMessage("naver-detail-warning",day.notes.join(" · "));
 }
 byId("naver-detail-close").addEventListener("click",()=>selectNaverDay(""));
@@ -2193,4 +2195,142 @@ byId("combined-nv").addEventListener("click",()=>{
   if(!naverSelected)return;
   setChannelView("naver");
   byId("naver-detail").scrollIntoView({block:"start"});
+});
+
+// 네이버 상품 원가를 한 화면에서 넣는 창. 바꾼 줄만 보내고, 저장 전에는 장부를 바꾸지 않는다.
+let unitRows=[],unitRevision=0,unitParcel=null,unitSaving=false;
+function naverName(p){
+  const known=navData.products?.find(v=>v.id===p.id);
+  const name=p.name||known?.name;
+  const cell=element("div",[name||p.id,known?.label||p.optionName||known?.optionName].filter(Boolean).join(" · "));
+  if(name)cell.append(element("small",p.id));
+  return cell;
+}
+const unitAmount=input=>input.value.trim()===""&&!input.validity.badInput?null:Number(input.value||NaN);
+function unitChanged(r){
+  // 원가가 없던 상품은 시작일만 바꿔서는 저장할 것이 없다.
+  const cost=r.cost.value!==r.beforeCost||r.cost.validity.badInput||(r.beforeCost!==""&&r.from.value!==r.beforeFrom);
+  return {cost,label:r.label.value.trim()!==r.beforeLabel};
+}
+const parcelChanged=()=>byId("units-parcel").validity.badInput||byId("units-parcel").value!==unitParcel.price||
+  (unitParcel.price!==""&&byId("units-parcel-from").value!==unitParcel.from);
+const unitsDirty=()=>parcelChanged()||unitRows.some(r=>{const c=unitChanged(r);return c.cost||c.label;});
+function markUnits(){
+  let changed=0;
+  for(const r of unitRows){
+    const c=unitChanged(r),any=c.cost||c.label;
+    r.row.classList.toggle("changed",any);
+    r.row.hidden=byId("units-missing-only").checked&&!r.product.missing&&!any;
+    if(any)changed++;
+  }
+  byId("units-count").textContent="상품 "+unitRows.length+"개 · 원가 없는 상품 "+unitRows.filter(r=>r.product.missing).length+"개 · 바꾼 줄 "+changed+"개";
+}
+function openUnits(){
+  if(navDirty){
+    byId("smart").open=true;
+    nav("note").textContent="작성 중인 일별 비용을 먼저 저장하거나 취소하세요.";
+    nav("note").scrollIntoView({block:"center"});
+    return;
+  }
+  const products=navData.products??[];
+  unitRevision=navData.revision;
+  const parcel=(navData.shipping??[]).at(-1);
+  const first=products.map(p=>p.first).sort()[0]??state.today;
+  unitParcel={price:parcel?String(parcel.price):"",from:parcel?.from??first};
+  byId("units-parcel").value=unitParcel.price;
+  byId("units-parcel-from").value=unitParcel.from;
+  byId("units-parcel-from").max=state.today;
+  byId("units-paste").value="";
+  byId("units-status").textContent="";
+  byId("units-missing-only").checked=false;
+  unitRows=products.map(product=>{
+    const rate=product.rates.at(-1);
+    const field=(type,value,label)=>{
+      const input=element("input");
+      input.type=type;input.value=value;input.setAttribute("aria-label",(product.name||product.id)+" "+product.id+" "+label);
+      return input;
+    };
+    const cost=field("number",rate?String(rate.price):"","개당 원가");
+    cost.min="0";cost.step="1";cost.placeholder="미입력";
+    const from=field("date",rate?.from??product.first,"적용 시작일");
+    from.max=state.today;
+    const label=field("text",product.label,"옵션 이름");
+    label.maxLength=60;label.placeholder=product.optionName||"직접 적기";label.title=product.optionName;
+    return {product,cost,from,label,beforeCost:cost.value,beforeFrom:from.value,beforeLabel:product.label};
+  });
+  const cells=unitRows.map(({product:p,cost,from,label})=>{
+    const name=element("div",p.name||"상품명 없음");
+    name.append(element("small",p.id));
+    if(p.unknownOption)name.append(element("small","옵션 번호가 없는 주문이 있어 그날 매입원가 합계를 직접 넣어야 합니다."));
+    const sold=element("div",number(p.quantity,"개")+" · "+number(p.amount,"원"));
+    sold.append(element("small",p.first===p.last?p.first:p.first+" ~ "+p.last));
+    const past=element("div",p.missing?"원가 없는 판매일 "+p.missing+"일":"입력됨");
+    if(p.rates.length>1)past.append(element("small",p.rates.map(r=>r.from.slice(2)+" "+number(r.price,"원")).join(", ")));
+    return [name,label,sold,cost,from,past];
+  });
+  const list=table(["상품","옵션 이름","판매","개당 원가","적용 시작일","상태"],cells);
+  [...list.tBodies[0].rows].forEach((row,i)=>{unitRows[i].row=row;row.classList.toggle("needs-cost",unitRows[i].product.missing>0);});
+  byId("units-rows").replaceChildren(products.length?list:element("p","네이버 판매 자료가 없습니다. 먼저 기간 가져오기로 받으세요.","muted"));
+  markUnits();
+  byId("units").showModal();
+}
+function closeUnits(){
+  if(unitSaving||(unitsDirty()&&!confirmUnits))return askUnits();
+  confirmUnits=false;
+  byId("units").close();
+}
+let confirmUnits=false;
+function askUnits(){
+  if(unitSaving)return;
+  confirmUnits=true;
+  byId("units-status").textContent="저장하지 않은 내용이 있습니다. 버리려면 닫기를 한 번 더 누르세요.";
+}
+for(const id of ["units-open","units-open-calendar"])byId(id).addEventListener("click",openUnits);
+byId("units-close").addEventListener("click",closeUnits);
+byId("units").addEventListener("cancel",e=>{e.preventDefault();closeUnits();});
+byId("units-form").addEventListener("input",()=>{confirmUnits=false;markUnits();});
+byId("units-fill").addEventListener("click",()=>{
+  const {rows,errors}=parseUnitCosts(byId("units-paste").value,unitRows.map(r=>r.product));
+  for(const row of rows){
+    const target=unitRows.find(r=>r.product.id===row.id);
+    target.cost.value=row.price;
+    if(row.from)target.from.value=row.from;
+  }
+  confirmUnits=false;
+  markUnits();
+  byId("units-status").textContent=rows.length+"줄을 표에 채웠습니다. 확인한 뒤 한 번에 저장을 누르세요."+
+    (errors.length?" 넣지 못한 줄 "+errors.length+"개 · "+errors.slice(0,5).join(", "):"");
+});
+byId("units-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(unitSaving)return;
+  const status=byId("units-status"),rows=[],labels={};
+  for(const r of unitRows){
+    const c=unitChanged(r);
+    if(c.label)labels[r.product.id]=r.label.value.trim();
+    if(!c.cost)continue;
+    const price=unitAmount(r.cost);
+    if((price!==null&&(!Number.isSafeInteger(price)||price<0))||!r.from.value||r.from.value>state.today){
+      status.textContent=(r.product.name||r.product.id)+" · 원가는 0 이상의 정수, 시작일은 오늘까지로 넣으세요.";
+      r.row.hidden=false;(r.from.value&&r.from.value<=state.today?r.cost:r.from).focus();
+      return;
+    }
+    rows.push({id:r.product.id,from:r.from.value,price});
+  }
+  const shipping=parcelChanged()?{from:byId("units-parcel-from").value,price:unitAmount(byId("units-parcel"))}:null;
+  if(shipping&&(!shipping.from||shipping.from>state.today||(shipping.price!==null&&(!Number.isSafeInteger(shipping.price)||shipping.price<0)))){
+    status.textContent="개당 택배비와 적용 시작일을 확인하세요.";
+    byId("units-parcel").focus();
+    return;
+  }
+  if(!rows.length&&!Object.keys(labels).length&&!shipping){status.textContent="바꾼 내용이 없습니다.";return;}
+  unitSaving=true;byId("units-save").disabled=true;
+  status.textContent="저장하는 중입니다.";
+  try{
+    await postJson("/api/smart-units",{revision:unitRevision,rows,labels,shipping},"저장 결과를 확인하지 못했습니다. 장부를 다시 열어 확인하세요.");
+    await loadNaver();
+    byId("units").close();
+    nav("note").textContent="상품 원가를 저장했습니다.";
+  }catch(error){status.textContent=error.message;}
+  finally{unitSaving=false;byId("units-save").disabled=false;}
 });

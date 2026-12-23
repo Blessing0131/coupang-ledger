@@ -79,3 +79,14 @@ test('쿠팡+네이버 하루 합계는 자료가 있는 판매처만 더하고,
  const totals=naverTotals([both,cpOnly]);
  assert.equal(totals.amount,130000);
 });
+
+test('엑셀에서 붙여 넣은 원가는 제목·쉼표·원을 읽고 모르는 번호는 알려 준다',async()=>{
+ const {parseUnitCosts}=await import('./public/naver-math.js');
+ const products=[{id:'100/7'},{id:'200'}];
+ assert.deepEqual(parseUnitCosts('상품번호\t옵션번호\t원가\n100\t7\t6,000원\n200\t\t0\t2026-12-01\n',products),
+  {rows:[{id:'100/7',price:6000,from:null},{id:'200',price:0,from:'2026-12-01'}],errors:[]});
+ assert.deepEqual(parseUnitCosts('100/7,6500',products).rows,[{id:'100/7',price:6500,from:null}]);
+ const bad=parseUnitCosts('999,1,5000\n100,7,\n100,7,-5\n200,,100,12월1일',products);
+ assert.equal(bad.rows.length,0);
+ assert.equal(bad.errors.length,4);
+});

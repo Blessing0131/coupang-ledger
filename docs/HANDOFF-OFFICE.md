@@ -9,9 +9,8 @@
 
 | 항목 | 상태 |
 | --- | --- |
-| 최신 코드 | `Blessing0131/coupang-ledger`의 `main`. PR #13~#16이 들어감 |
-| 아직 합치지 않은 작업 | [PR #17](https://github.com/Blessing0131/coupang-ledger/pull/17) 네이버 상품 원가 한 번에 입력 창(`naver-unit-costs`). **먼저 이 PR이 합쳐졌는지 확인한다.** 열려 있으면 같은 기능을 새로 만들지 말고, 합칠지 개발자에게 묻는다. 이 문서의 9장에서 충돌이 나면 양쪽 줄을 모두 남긴다 |
-| 사용자 포크의 `main` | 12월 23일 오후에 Sync fork를 해서 PR #16까지 들어감(`a6a608a`). Cloudflare가 자동 배포하므로 **휴대폰 화면도 새 버전일 것.** 열리는지 확인 필요 |
+| 최신 코드 | `Blessing0131/coupang-ledger`의 `main`. PR #13~#17이 모두 들어감. 이 문서를 쓸 때 열려 있는 PR 없음 |
+| 사용자 포크의 `main` | 12월 23일 오후에 Sync fork를 해서 PR #16까지 들어감(`a6a608a`). Cloudflare가 자동 배포하므로 **휴대폰 화면도 새 버전일 것.** 열리는지 확인 필요. PR #17은 PC 장부만 바꾸므로 다시 Sync fork하지 않아도 된다 |
 | 사용자 PC의 장부 | **확인 필요.** 12월 18일 설치본인지 새 버전으로 바꿨는지 기록이 없다. 4장 1단계의 명령으로 안다 |
 | 백업과 금액 비교(2·3단계) | **했는지 기록이 없다.** 사용자에게 묻고, 안 했으면 PC 전환 전에 한다 |
 | 자동 시험 | 수집기·웹·PC·Windows(설치, 전환, 되돌리기) 모두 통과. 가상 자료만 씀 |
@@ -24,6 +23,7 @@
 | #13, #14 | 검증에서 나온 문제 수정, 새벽 잠정 금액, 광고비 7일치, 자동 백업과 되돌리기, 빠진 판매일 목록, 주문 잠정 금액 | [REVIEW-FIXES-20261222.md](REVIEW-FIXES-20261222.md) |
 | #15 | 실제 WING 화면 순서에 맞춰 어제와 지난 날짜 판매 자료 자동 받기 | 5장 |
 | #16 | PC 달력의 쿠팡 / 네이버 / 쿠팡+네이버 전환, 네이버 기간 가져오기 366일과 이어받기 | [NAVER.md](NAVER.md) 3장, [PC 장부 설명서](../web/pc/README.md) |
+| #17 | 네이버 상품 원가 한 번에 입력, 개당 택배비 기본값, 상품명·옵션 이름 표시(PC에만 저장) | [NAVER.md](NAVER.md) 3장 |
 
 **정해진 것:** 광고비는 광고센터에 표시된 금액을 그대로 쓴다. 부가세를 더하거나 빼지 않는다.
 
@@ -107,14 +107,14 @@ node --no-warnings pc/check.mjs
    $exe=Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | ForEach-Object {$sh.CreateShortcut($_.FullName).TargetPath} | Where-Object {$_ -like '*\Programs\CoupangLedgerPC\*'} | Select-Object -First 1
    $exe
    $dir=Split-Path $exe
-   Test-Path "$dir\web\pc\public\naver-math.js"
+   Select-String -Path "$dir\web\pc\smartstore.mjs" -Pattern 'smartUnits' -Quiet
    Select-String -Path "$dir\web\pc\yesterday.mjs" -Pattern 'past-check' -Quiet
    (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).CoupangLedger
    ```
 
    | 가운데 두 줄의 결과 | 뜻 | 할 일 |
    | --- | --- | --- |
-   | 둘 다 True | PR #15 WING 자동 받기와 PR #16 네이버 달력이 있는 새 버전 | 6단계를 건너뛰고 7단계. 백업을 안 했으면 2단계 먼저 |
+   | 둘 다 True | PR #17까지 들어간 새 버전 | 6단계를 건너뛰고 7단계. 백업을 안 했으면 2단계 먼저 |
    | 하나라도 False이거나 비어 있음 | 예전 버전이나 중간 버전 | 2단계부터 |
 
    아무 폴더도 안 나오면 바탕 화면 아이콘의 속성에서 대상 위치를 사용자에게 묻는다. 첫 줄에 나온 폴더(`exe` 이름 앞까지)는 6단계의 `-Installed`에 쓴다. 마지막 줄은 자동으로 켜지는 수집기 위치다. 같은 버전 폴더여야 한다.
@@ -204,6 +204,7 @@ powershell -ExecutionPolicy Bypass -File .\desktop\switch-update.ps1
 - [ ] 네이버를 쓰면 날짜별 공유 범위가 원하는 대로다
 - [ ] 달력의 **네이버** 금액이 네이버 일별 비용 화면과 같고, **쿠팡+네이버**의 월 예상 마진이 통합 손익과 같다
 - [ ] 네이버 **기간 가져오기**로 6개월 전 하루를 받아 본다(오래된 주문을 주는지 확인). 되면 필요한 기간을 받는다
+- [ ] 네이버 **상품 원가 한 번에 입력**에 상품명과 옵션 이름이 맞게 나온다. 원가 하나를 넣어 그 상품이 팔린 날의 마진이 맞는지 본다. 상품명이 비어 있으면 그 기간을 다시 가져온다
 - [ ] PC를 다시 켜도 트레이 수집기가 한 개만 켜진다
 
 순매출이 다르거나 장부가 열리지 않으면 되돌리고 원인을 찾는다. 7일 동안 WING·광고센터와 매일 비교한다.
@@ -320,4 +321,5 @@ https://github.com/Blessing0131/coupang-ledger 의 main 이야.
 | 2026-12-23 | Claude (개발자 요청) | PR #13을 `main`까지 합침 | 사용자 포크와 PC는 아직 예전 버전. Sync fork는 3단계 뒤에 |
 | 2026-12-23 | Claude | 실제 WING 화면에 맞춰 어제·지난 날짜 자동 받기 | 가짜 화면 시험만 함. 광고비는 표시된 금액 그대로 쓰기로 결정 |
 | 2026-12-23 | Claude | PC 장부 월별 달력에 쿠팡/네이버/쿠팡+네이버 전환 추가. 네이버 기간 가져오기 366일·429 재시도·이어받기. 네이버 결제일 자료를 쿠팡과 같은 칸으로 표시(`web/pc/public/naver-math.js`) | 가상 자료와 headless Chrome으로만 확인. 사무실 PC에서 네이버 달력 금액이 네이버 일별 비용 화면과 같은지 확인 필요 |
-| 2026-12-23 | Claude | 하루 마감. PR #16까지 `main`에 들어간 상태에서 시험을 다시 돌리고 Codex용으로 이 문서를 정리 | 포크 동기화 확인함. 사용자 PC 버전, 백업, 금액 비교, 휴대폰 화면은 확인 필요. 다음은 4장 1단계 |
+| 2026-12-23 | Claude | 네이버 상품 원가 한 번에 입력 창, 개당 택배비 기본값, 네이버 상품명 표시 추가 | 가상 자료와 headless Chrome으로만 확인. 실제 응답의 상품명(`productName`) 제공 여부와 옵션 번호 확인 필요 |
+| 2026-12-23 | Claude | 하루 마감. PR #17까지 `main`에 들어간 상태에서 시험을 다시 돌리고 Codex용으로 이 문서를 정리 | 포크 동기화 확인함. 사용자 PC 버전, 백업, 금액 비교, 휴대폰 화면은 확인 필요. 다음은 4장 1단계 |

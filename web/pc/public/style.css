@@ -219,3 +219,18 @@ td small { display: block; color: var(--hint); }
   #naver-products :is(th,td) { padding-inline: 4px; }
   #naver-products :is(th,td):first-child { min-width: 96px; }
 }
+
+/* 네이버 상품 원가 한 번에 입력 */
+#units { width: min(1040px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; padding: 16px 18px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 12px; }
+#units::backdrop { background: rgb(10 20 35 / 45%); }
+#units fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+#units textarea { width: 100%; box-sizing: border-box; }
+#units-rows { margin: 8px 0; }
+#units-rows td { vertical-align: middle; }
+#units-rows :is(th,td):first-child { min-width: 170px; }
+#units-rows input[type="text"] { min-width: 170px; }
+#units-rows input { width: 118px; box-sizing: border-box; }
+#units-rows input[type="date"] { width: 146px; }
+#units-rows tr.needs-cost td:first-child { box-shadow: inset 4px 0 #c7750a; }
+#units-rows tr.changed { background: var(--selected); }
+#units-save { position: sticky; bottom: 0; }

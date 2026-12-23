@@ -13,7 +13,7 @@ import { startInbox, reportName } from './inbox.mjs';
 import { readHistory, historyView } from './history.mjs';
 import { sellerUnitMargin } from './lib/option-margins.ts';
 import { parseEnv } from 'node:util';
-import {smartAction,smartDay,smartScope,smartSummary,smartView,smartCosts} from './smartstore.mjs';
+import {smartAction,smartDay,smartScope,smartSummary,smartView,smartCosts,smartUnits} from './smartstore.mjs';
 import {startNaver} from './naver.mjs';
 import { startYesterday } from './yesterday.mjs';
 import { startOnlineSync } from './online-sync.mjs';
@@ -175,6 +175,11 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       if(!demo && mime==='application/json' && req.url==='/api/smart-costs'){
         const input=JSON.parse(await readBody(req,1024*1024));
         if(smartCosts(dirname(file),input))online?.changed();
+        return send(200,smartView(dirname(file)));
+      }
+      if(!demo && mime==='application/json' && req.url==='/api/smart-units'){
+        const input=JSON.parse(await readBody(req,1024*1024));
+        if(smartUnits(dirname(file),input,today()))online?.changed();
         return send(200,smartView(dirname(file)));
       }
       if(naver && req.url==='/api/naver' && mime==='application/json'){

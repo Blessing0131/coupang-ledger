@@ -78,6 +78,19 @@ export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay,
 const unfinished=p=>!['PURCHASE_DECIDED','CANCELED','RETURNED','EXCHANGED'].includes(p.productOrderStatus)||
   (!!p.claimStatus&&(p.claimStatus==='COLLECT_DONE'||!/_(DONE|REJECT)$/.test(p.claimStatus)));
 
+// 상품명과 옵션 이름은 PC에만 남긴다. 사용자는 구매자가 글자를 쓰는 주문제작 옵션을 팔지 않는다(2026-12-23 확인).
+const productName=v=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,200):'';
+
+// 나중에 주문제작 옵션이 생겨도 구매자 글이 남지 않게, 전화번호·이메일 같은 글자가 있거나
+// 같은 옵션 번호인데 글자가 주문마다 다르면 그 옵션 이름은 저장하지 않는다.
+function safeOptions(items,saved){
+  const names=new Map();
+  const add=i=>{if(i.option&&i.optionName){const k=i.product+'/'+i.option;names.set(k,(names.get(k)??new Set()).add(i.optionName));}};
+  for(const d of saved)for(const i of d.items)add(i);
+  for(const i of items)add(i);
+  for(const i of items)if(i.optionName&&(/\d[\d\s.-]{6,}\d|@/.test(i.optionName)||names.get(i.product+'/'+i.option).size>1))delete i.optionName;
+}
+
 function normalize(rows,date,share){
   const seen=new Set(),items=[];
   let amount=0,quantity=0,channel=null;
@@ -104,7 +117,9 @@ function normalize(rows,date,share){
     const fee=reconciled?sum:!q&&fields.every(v=>v===0||v==null)?0:null;
     const option=p.itemNo||null;
     ensure(!option||typeof option==='string'&&/^[\w.-]{1,100}$/.test(option));
-    items.push({line,product:p.productId,option,quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option,open:unfinished(p)});
+    const name=productName(p.productName);
+    const optionName=option?productName(p.productOption):'';
+    items.push({line,product:p.productId,option,...(name&&{name}),...(optionName&&{optionName}),quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option,open:unfinished(p)});
     quantity+=q;amount+=a;
     ensure(validWon(quantity)&&validWon(amount));
   }
@@ -128,6 +143,7 @@ function leftText(left){
 
 export async function collectDay(folder,read,date,share){
   const day=normalize(await read(date),date,share);
+  safeOptions(day.items,smartDays(folder).filter(d=>d.date!==date));
   const old=smartAction(folder,'preview',day);
   if(old)day.profitShare=old.profitShare;
   return smartAction(folder,'save',day,old);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {smartAction,smartCosts,smartView} from './smartstore.mjs';
+import {smartAction,smartCosts,smartUnits,smartView} from './smartstore.mjs';
 import {naverClient,collectDay} from './naver.mjs';
 import {channelReport} from '../public/pc-ledger/channels.mjs';
 import {genSalt,compare} from 'bcryptjs';
@@ -276,4 +276,52 @@ test('네이버가 429를 주면 잠깐 쉬고 다시 묻고, 계속 막히면 �
  await assert.rejects(stuck.result,/호출 한도/);
  assert.equal(stuck.calls(),4);
  assert.equal(smartView(folder).days[0].amount,20000);
+});
+
+test('상품 원가 한 번에 저장, 적용일별 원가, 택배비 기본값과 직접 입력 우선',async t=>{
+ const folder=folderFor(t),next='2027-01-02';
+ const on=(d,id,v)=>{const o=order(id,{productName:' 시험\n상품 ',productOption:'색상: 블랙',...v});o.content.order.paymentDate=d+'T10:00:00+09:00';return o;};
+ await collectDay(folder,async()=>[on(date,'1'),on(date,'2',{itemNo:'33'})],date,true);
+ await collectDay(folder,async()=>[on(next,'3')],next,true);
+ let view=smartView(folder);
+ assert.deepEqual(view.products.map(p=>[p.id,p.name,p.first,p.missing]),[['456/22','시험 상품',date,2],['456/33','시험 상품',date,1]]);
+ assert.equal(view.products[0].optionName,'색상: 블랙');
+ const save=(v,revision=smartView(folder).revision)=>smartUnits(folder,{revision,...v},next);
+ assert.equal(save({rows:[{id:'456/22',from:date,price:4000},{id:'456/33',from:date,price:5000},{id:'456/22',from:next,price:4500}],
+  labels:{'456/33':' 파랑 '},shipping:{from:date,price:2700}}),true);
+ view=smartView(folder);
+ assert.deepEqual(view.days.map(d=>[d.goods,d.shipping]),[[18000,10800],[9000,5400]]);
+ assert.equal(view.products.find(p=>p.id==='456/33').label,'파랑');
+ assert.ok(view.products.every(p=>p.missing===0));
+ // 휴대폰으로 보내는 자료에는 상품명·옵션 이름이 없다.
+ assert.doesNotMatch(JSON.stringify(smartView(folder,true)),/시험|파랑|블랙|456/);
+ // 날짜별로 직접 넣은 택배비가 우선하고, 그 저장이 기본값과 옵션 이름을 지우지 않는다.
+ smartCosts(folder,{date,revision:view.revision,units:{},shipping:3000,share:true});
+ view=smartView(folder);
+ assert.deepEqual(view.days.map(d=>d.shipping),[3000,5400]);
+ assert.equal(view.shipping.length,1);
+ // 한 줄이라도 틀리면 아무것도 저장하지 않는다.
+ const before=smartView(folder);
+ for(const rows of [[{id:'456/22',from:date,price:1},{id:'999',from:date,price:1}],[{id:'456/22',from:'2027-01-03',price:1}],
+  [{id:'456/22',from:date,price:-1}],[{id:'456/22',from:date,price:1},{id:'456/22',from:date,price:2}]])assert.throws(()=>save({rows}));
+ assert.deepEqual(smartView(folder),before);
+ assert.throws(()=>save({rows:[{id:'456/22',from:date,price:1}]},0),/다른 창/);
+ save({rows:[{id:'456/22',from:next,price:null}],shipping:{from:date,price:null},labels:{'456/33':''}});
+ view=smartView(folder);
+ assert.equal(view.days[1].goods,8000);
+ assert.equal(view.days[1].shipping,null);
+ assert.equal(view.products.find(p=>p.id==='456/33').label,'');
+});
+
+test('옵션 이름은 저장하되 구매자가 쓴 글로 보이면 남기지 않는다',async t=>{
+ const folder=folderFor(t);
+ const on=(id,itemNo,productOption,d=date)=>{const o=order(id,{itemNo,productOption});o.content.order.paymentDate=d+'T10:00:00+09:00';return o;};
+ await collectDay(folder,async()=>[on('1','22','색상: 블랙 / 사이즈: 80-120'),on('2','33','각인: 가나'),on('3','33','각인: 다라'),
+   on('4','44','연락처: 010-0000-0000'),on('5',undefined,'문구: 마바')],date,false);
+ const next='2027-01-02';
+ await collectDay(folder,async()=>[on('6','22','색상: 블랙 / 사이즈: 80-120',next),on('7','55','각인: 사아',next)],next,false);
+ await collectDay(folder,async()=>[on('8','55','각인: 자차','2027-01-03')],'2027-01-03',false);
+ const text=JSON.stringify(smartView(folder));
+ assert.match(text,/색상: 블랙/);
+ for(const v of ['가나','다라','010-0000','마바','자차'])assert.ok(!text.includes(v),v);
 });
