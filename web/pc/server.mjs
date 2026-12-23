@@ -184,7 +184,7 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       }
       if (yesterday && req.url==='/api/yesterday' && mime==='application/json') {
         const {action,from,to}=JSON.parse(await readBody(req,1024));
-        if(!['auto','begin','bind','retry','disable','all','range'].includes(action))return deny();
+        if(!['auto','begin','bind','retry','disable','all','range','gaps'].includes(action))return deny();
         void yesterday.run(action,{from,to});
         return send(200,state());
       }
@@ -352,7 +352,8 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
     const auto=()=>{if(!naver.status().busy)void naver.run({action:'auto'}).catch(()=>{});};
     auto();
     naverTimer=setInterval(auto,3600_000).unref();
-    yesterday=startYesterday({folder,vendor,store,history,now,changed:()=>online?.changed(),onCheck:()=>online?.changed()});
+    yesterday=startYesterday({folder,vendor,store,history,now,changed:()=>online?.changed(),onCheck:()=>online?.changed(),
+      gaps:()=>state().gaps});
   }
   return {url,close:async()=>{
     clearInterval(naverTimer);clearInterval(backupTimer);

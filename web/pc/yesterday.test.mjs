@@ -62,18 +62,87 @@ test('광고만 있는 날은 판매일로 집계하지 않고 예상 마진과 
  assert.deepEqual(result.warnings,['판매 자료 2일 누락','월 비용 입력 누락']);
 });
 
-test('날짜 없는 엑셀은 하루 구간, 순매출과 순판매량이 일치할 때만 허용',async t=>{
+test('날짜 없는 엑셀은 화면에서 확인한 날짜와 옵션 수가 같을 때만 허용',async t=>{
  const {store}=fixture(t);
- const {salesEvidence}=await import('./browser-reports.mjs');
- const screen='조회일 2027.01.01 ~ 2027.01.01 순매출 10,000원 순판매량 1개';
- const apply=text=>acceptReport('wing',{evidence:salesEvidence(text,day)},day,time,store,null,async()=>data.map(row=>row.slice(1)));
- await assert.rejects(apply(screen.replace('2027.01.01','2026.12.31')),/undated/);
- await assert.rejects(apply(screen.replace('10,000','15,000')),/mismatch/);
- await assert.rejects(apply(screen.replace('1개','2개')),/mismatch/);
- await assert.rejects(apply(screen+' 순매출 10,000원'),/undated/);
+ const apply=evidence=>acceptReport('wing',{evidence},day,time,store,null,async()=>data.map(row=>row.slice(1)));
+ await assert.rejects(apply(undefined),/undated/);
+ await assert.rejects(apply({day:'2026-12-31',options:1}),/undated/);
+ await assert.rejects(apply({day,options:2}),/mismatch/);
  assert.equal(store.list().length,0);
- await apply(screen);
+ await apply({day,options:1});
  assert.equal(store.get(day).amount,10000);
+});
+
+const sale=amount=>[data[0].slice(1),['1','가상','판매자배송',1,amount,1,amount,1,0,0,0]];
+function pastFixture(t,{dates,file,at=time,action='gaps'}){
+ const env=fixture(t),calls=[];
+ let pauses=0;
+ const browser={connected:async()=>true,finish:async()=>{},close:async()=>{},get:async(kind,date)=>{
+   calls.push(kind+' '+date);
+   if(kind==='ads')return ads;
+   const value=date===day?sale(10000):file(date);
+   if(value instanceof Error)throw value;
+   return {bytes:value,evidence:{day:date,options:1}};
+ }};
+ const clock={now:at};
+ const start=()=>startYesterday({...env,browser,decode:async rows=>rows,api:async()=>0,now:()=>clock.now,pause:async()=>{pauses++;},
+   gaps:()=>dates.filter(d=>!env.store.get(d)).map(date=>({date}))});
+ const job=start();
+ t.after(()=>job.close());
+ return {...env,calls,job,start,clock,pauses:()=>pauses};
+}
+test('빠진 날은 어제를 확인한 뒤 최근 날짜부터 5일까지 받고 같은 날 다시 시도하지 않는다',async t=>{
+ const dates=['2026-12-20','2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25','2026-12-26'];
+ const env=pastFixture(t,{dates,file:d=>sale(1000*Number(d.slice(8)))});
+ let state=await env.job.run();
+ assert.deepEqual(env.calls,['wing '+day,'ads '+day,...dates.slice(2).reverse().map(d=>'wing '+d)]);
+ assert.equal(env.pauses(),4);
+ assert.equal(env.store.get('2026-12-26').amount,26000);
+ assert.equal(state.past['2026-12-22'].result,'받음');
+ assert.match(state.pastNote,/5일을 받았습니다.*남은 날/);
+ state=await env.job.run('gaps');
+ assert.equal(env.store.get('2026-12-20').amount,20000);
+ assert.equal((await env.job.run('gaps')).pastNote,'받을 날짜가 없습니다.');
+});
+test('새벽에 받은 지난 날짜는 잠정이 아니고, 어제만 잠정으로 남는다',async t=>{
+ const env=pastFixture(t,{dates:['2026-12-30'],file:()=>sale(3000),at:time-3600000});
+ await env.job.run();
+ const {openConflicts}=await import('./conflicts.mjs');
+ const book=openConflicts(env.folder);
+ assert.equal(book.isEarly('wing','2026-12-30',env.store.get('2026-12-30')),false);
+ assert.equal(book.isEarly('wing',day,env.store.get(day)),true);
+});
+test('지난 날짜의 파일이 화면과 다르거나 앞 날짜와 같으면 그날만 건너뛴다',async t=>{
+ const env=pastFixture(t,{dates:['2026-12-28','2026-12-29','2026-12-30'],file:d=>d==='2026-12-29'?[...sale(7000),['2','가상','로켓그로스',0,0,0,0,0,0,0,0]]:sale(5000)});
+ let state=await env.job.run('gaps');
+ assert.match(state.past['2026-12-29'].result,/화면이 달라/);
+ assert.equal(state.past['2026-12-28'].result,'받음');
+ assert.equal(env.store.get('2026-12-29'),null);
+ const same=pastFixture(t,{dates:['2026-12-29','2026-12-30'],file:()=>sale(5000)});
+ state=await same.job.run('gaps');
+ assert.match(state.past['2026-12-29'].result,/앞 날짜와 같은/);
+ assert.deepEqual(same.store.list().map(d=>d.date),['2026-12-30']);
+});
+test('로그인이 끊기거나 화면을 못 찾으면 남은 날짜를 모두 멈추고, 자동 실행은 다음 날 다시 한다',async t=>{
+ const env=pastFixture(t,{dates:['2026-12-28','2026-12-29','2026-12-30'],file:d=>d==='2026-12-29'?Error('account'):sale(5000)});
+ let state=await env.job.run('gaps');
+ assert.deepEqual(env.calls,['wing 2026-12-30','wing 2026-12-29']);
+ assert.match(state.pastNote,/2026-12-29 자료를 받지 못해 멈췄습니다/);
+ await env.job.run();
+ assert.deepEqual(env.calls.slice(2),['wing '+day,'ads '+day,'wing 2026-12-28']);
+ await env.job.close();
+ const next=env.start();
+ t.after(()=>next.close());
+ await next.run('gaps');
+ assert.deepEqual(env.calls.slice(5),['wing 2026-12-29']);
+});
+test('어제 자료를 받지 못하면 지난 날짜로 넘어가지 않는다',async t=>{
+ const env=fixture(t),calls=[];
+ const browser={connected:async()=>true,finish:async()=>{},close:async()=>{},get:async(kind,date)=>{calls.push(kind+' '+date);throw Error('control');}};
+ const job=startYesterday({...env,browser,api:async()=>0,now:()=>time,pause:async()=>{},gaps:()=>[{date:'2026-12-30'}]});
+ t.after(()=>job.close());
+ await job.run();
+ assert.deepEqual(calls,['wing '+day,'ads '+day]);
 });
 
 test('새벽에 받은 어제 자료는 오전 8시 이후 확인한 금액으로 바꾼다',async t=>{
