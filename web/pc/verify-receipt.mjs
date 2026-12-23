@@ -22,7 +22,7 @@ export async function verifyChart(bytes, {now, start, total, yesterday}) {
     throw new Error('어제까지 연속된 2~31일의 날짜별 자료와 화면의 시작일을 확인해 주세요.');
   if (rows.reduce((s,r)=>s+r.amount,0)!==total || rows.at(-1).amount!==yesterday)
     throw new Error('집행 광고비의 기간 합계 또는 어제 금액이 화면과 다릅니다.');
-  return {date:last,amount:yesterday,start,total,count:rows.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+  return {date:last,amount:yesterday,days:rows,start,total,count:rows.length,sha256:createHash('sha256').update(bytes).digest('hex')};
 }
 
 async function trial(path, start, total, yesterday) {
@@ -53,7 +53,8 @@ async function trial(path, start, total, yesterday) {
         throw new Error(inbox.status().error || '광고비 자동 반영과 재시작 결과를 확인해 주세요.');
     } finally { await inbox.close(); store.close(); }
   }
-  const result={...checked,verifiedAt:new Date(now).toISOString(),restart:true};
+  const {days:unused,...summary}=checked;
+  const result={...summary,verifiedAt:new Date(now).toISOString(),restart:true};
   await writeFile(join(dir,'verified.json'),JSON.stringify(result,null,2),{flag:'wx'});
   console.log(result,file);
 }

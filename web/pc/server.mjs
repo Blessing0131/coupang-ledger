@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { openStore, sameDay, StoreError } from './store.mjs';
@@ -13,10 +13,14 @@ import { startInbox, reportName } from './inbox.mjs';
 import { readHistory, historyView } from './history.mjs';
 import { sellerUnitMargin } from './lib/option-margins.ts';
 import { parseEnv } from 'node:util';
-import {smartAction,smartDay,smartSummary,smartView,smartCosts} from './smartstore.mjs';
+import {smartAction,smartDay,smartScope,smartSummary,smartView,smartCosts} from './smartstore.mjs';
 import {startNaver} from './naver.mjs';
 import { startYesterday } from './yesterday.mjs';
 import { startOnlineSync } from './online-sync.mjs';
+import { markConflicts, openConflicts, unresolved } from './conflicts.mjs';
+import { attachOrders, orderReader, salesGaps } from './gaps.mjs';
+import { applyRestore, autoBackup, backupAll, historySeen, inspectSet, listBackups, pendingRestore, readConfirmed,
+  rememberHistory, requestRestore } from './ledger-files.mjs';
 
 const host='127.0.0.1';
 const assets=new Map([['/','text/html'],['/app.js','text/javascript'],['/style.css','text/css']].map(([path,type])=>
@@ -41,46 +45,87 @@ async function readBody(req,limit) {
   return Buffer.concat(chunks);
 }
 
+// 다른 날에는 두 판매방식이 다 있는데 이날만 한 가지면, 저장한 뒤에도 알아볼 수 있게 표시한다.
+function markOneChannel(ledger) {
+  const channels=d=>new Set(d.items.filter(i=>i.channel).map(i=>i.channel));
+  if(new Set(ledger.flatMap(d=>[...channels(d)])).size<2) return ledger;
+  return ledger.map(d=>{
+    const found=channels(d);
+    if(found.size!==1||d.archived) return d;
+    return {...d,oneChannel:[...found][0]};
+  });
+}
+
 export function defaultPath() {
   const local=process.env.LOCALAPPDATA || join(homedir(),'AppData','Local');
   return join(local,'CoupangLedgerPC','daily.sqlite3');
 }
 
 export async function startLedger({file=defaultPath(),decode=decodeWing,demo=false,initialRates=null,historyFile=null,port=0,
-  downloadsFolder=join(homedir(),'Downloads'), now=Date.now, naverFactory=null}={}) {
+  downloadsFolder=join(homedir(),'Downloads'), now=Date.now, naverFactory=null, autoBackups=!demo&&resolve(file)===resolve(defaultPath())}={}) {
+  // 어떤 파일도 열기 전에 한다.
+  const restored=demo?null:applyRestore(dirname(file),file);
+  if(restored?.partial) throw new StoreError('백업을 되돌리다가 멈췄습니다. PC 장부 창을 모두 닫고 다시 열어 주세요.');
   const today=()=>new Date(now()+9*3600_000).toISOString().slice(0,10);
   let history=null, historyError=false;
   if(!demo && historyFile) {
-    try { history=readHistory(historyFile); } catch { historyError=true; }
+    try {
+      history=readHistory(historyFile);
+      if(history) rememberHistory(dirname(historyFile),basename(historyFile));
+      else if(historySeen(dirname(historyFile),basename(historyFile))) historyError='missing';
+    } catch { historyError=true; }
   }
   // 개인별 월 확정액은 일별 원본과 분리해서 읽는다.
-  const confirmedAds={};
+  let confirmedAds={}, confirmedError=false;
   if(history) {
-    const source=join(dirname(historyFile),'confirmed-ads.json');
-    if(existsSync(source)) {
-      const saved=JSON.parse(readFileSync(source,'utf8'));
-      for(const [month,amount] of Object.entries(saved)){
-        if(!reportDate(month+'-01')||!Number.isSafeInteger(amount)||amount<0) throw new InputError('월 광고비 확정액을 확인해 주세요.');
-        confirmedAds[month]=amount;
-      }
-    }
+    // 이 파일 하나가 깨졌다고 장부 전체를 못 열게 하지 않는다. 일별 광고비로 계산하고 알린다.
+    try { confirmedAds=readConfirmed(join(dirname(historyFile),'confirmed-ads.json')); }
+    catch { confirmedError=true; }
   }
   const store=openStore(file,{demo});
-  const inbox=demo?null:startInbox({folder:join(dirname(file),'광고받기'),store,today});
-  const downloads=demo?null:startInbox({folder:downloadsFolder,store,today,downloads:true});
+  const conflicts=demo?null:openConflicts(dirname(file));
+  const readOrders=demo?null:orderReader(dirname(file));
+  const inbox=demo?null:startInbox({folder:join(dirname(file),'광고받기'),store,today,conflicts});
+  const downloads=demo?null:startInbox({folder:downloadsFolder,store,today,downloads:true,conflicts});
   const token=randomUUID();
-  let online=null, yesterday=null, naver=null;
+  let online=null, yesterday=null, naver=null, naverTimer=null, backupTimer=null;
+  let backupState=null;
+  function dailyBackup() {
+    try {
+      autoBackup({folder:dirname(file),file,store,historyFile,today:today(),keep:!historyError&&!confirmedError});
+      backupState={last:today(),error:null};
+    } catch(e) {
+      backupState={last:backupState?.last??null,error:e instanceof StoreError?e.message:'자동 백업을 만들지 못했습니다.'};
+    }
+  }
+  if(autoBackups) {
+    dailyBackup();
+    backupTimer=setInterval(dailyBackup,3600_000).unref();
+  }
   const state=()=>{
     const days=store.list(), config=store.settings();
     const rule=!demo && config.downloads;
     const view=history?historyView(history,days,config):{ledger:priceDays(days,config),expenses:config.expenses,rates:config.rates};
-    view.ledger=applyManual(view.ledger,config.manual);
+    let review=[], reviewError=false;
+    if(!demo) try { review=unresolved(dirname(file),store,history,config.manual); } catch { reviewError=true; }
+    // 오늘 아침 다시 확인할 어제 자료는 아직 사람이 할 일이 아니다.
+    const yesterdayDate=new Date(now()-15*3600_000).toISOString().slice(0,10);
+    const waiting=new Date(now()+9*3600_000).getUTCHours()<8;
+    view.ledger=markOneChannel(markConflicts(applyManual(view.ledger,config.manual),review));
+    let gaps=[], orders=null;
+    if(readOrders) {
+      const saved=readOrders();
+      orders={savedAt:saved.savedAt,error:saved.error};
+      view.ledger=attachOrders(view.ledger,saved.days,view.rates,today());
+      gaps=salesGaps(view.ledger,review,now());
+    }
     view.rates=view.rates.map(r=>({...r,sellerUnitMargin:sellerUnitMargin(r.unitMargin,r.parcel)}));
     view.expenses=view.expenses.map(entry=>{
       const match=e=>e.month===entry.month && e.category===entry.category;
       return config.expenses.some(match)?{...entry,edited:true,original:history?.expenses.find(match)?.amount}:entry;
     });
-    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedAds,online:online?.status()??null,
+    return {token,naver:naver?.status(),yesterday:yesterday?.status(),today:today(),path:demo?'검산용 임시 메모리':file,demo,inbox:inbox?.status(),days,...view,historyError,confirmedError,review:review.filter(r=>!r.early||!waiting||r.date<yesterdayDate),reviewError,gaps,orders,
+      backup:backupState,restored,confirmedAds,online:online?.status()??null,
       receipt:demo?null:receiptStatus(days,config,now()),
       downloads:{enabled:!!rule,masked:rule?mask(rule.vendor):null,since:rule?.since??null,
         error:rule?downloads.status().error:null},
@@ -110,6 +155,12 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       const asset=assets.get(req.url.startsWith('/pc-ledger/')?req.url.split('?',1)[0]:req.url);
       if (req.method==='GET' && asset) return send(200,asset.body,asset.type);
       if (req.method==='GET' && req.url==='/api/state') return send(200,state());
+      if (!demo && req.method==='GET' && req.url==='/api/backups') {
+        const folder=dirname(file);
+        let current=null;
+        try { current=inspectSet(folder,file,historyFile??undefined); } catch { /* 지금 장부 일부를 못 읽어도 백업은 보여 준다 */ }
+        return send(200,{current,backups:listBackups(folder,file),pending:pendingRestore(folder)});
+      }
       if (online && req.method==='GET' && req.url==='/api/pc-ledger') {
         try { return send(200,await online.readRemote()); }
         catch { return send(503,{error:'온라인 반영 상태를 확인해 주세요.'}); }
@@ -141,6 +192,18 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
         await readBody(req,1024);
         return send(200,await online.retry(true));
       }
+      if (online && req.url==='/api/online-overwrite' && mime==='application/json') {
+        return send(200,await online.overwrite(JSON.parse(await readBody(req,1024)).confirm));
+      }
+      if (!demo && req.url==='/api/restore' && mime==='application/json') {
+        requestRestore(dirname(file),file,JSON.parse(await readBody(req,1024)).name);
+        return send(200,{pending:pendingRestore(dirname(file))});
+      }
+      if (!demo && req.url==='/api/conflict' && mime==='application/json') {
+        conflicts.choose(store,history,JSON.parse(await readBody(req,1024)));
+        online?.changed();
+        return send(200,state());
+      }
       if (!demo && req.url==='/api/retry' && mime==='application/json') {
         await readBody(req,1024);
         await Promise.all([inbox.retry(),downloads.retry()]);
@@ -167,13 +230,14 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
         const {text,share}=JSON.parse(await readBody(req,3000000));
         const day=smartDay(text,today(),share);
         const previous=smartAction(dirname(file),'preview',day);
+        const {scope,changed}=smartScope(dirname(file),day);
         const id=stage({smart:true,day,previous});
         return send(200,{id,date:day.date,count:day.items.length,quantity:day.quantity,amount:day.amount,
-          prior:previous?.amount,share,unchanged:sameDay(day,previous)});
+          prior:previous?.amount,scope,unchanged:!changed&&sameDay(day,previous)});
       }
       if (req.url==='/api/backup' && mime==='application/json') {
         await readBody(req,1024);
-        return send(200,{path:store.backup()});
+        return send(200,demo?{path:store.backup()}:backupAll({folder:dirname(file),file,store,historyFile}));
       }
       if (req.url==='/api/preview' && mime==='application/octet-stream') {
         const date=h['x-ledger-date'];
@@ -284,10 +348,14 @@ export async function startLedger({file=defaultPath(),decode=decodeWing,demo=fal
       vendor=parseEnv(readFileSync(join(dirname(folder),'CoupangLedger','.env'),'utf8')).COUPANG_VENDOR_ID??'';
     }catch{ /* no configuration yet */ }
     naver=startNaver({folder,now,changed:()=>online?.changed()});
-    void naver.run({action:"auto"}).catch(()=>{});
+    // 창을 며칠씩 켜 두어도 조회가 이어지게 한다. 6시간 안의 중복 조회는 naver.mjs가 막는다.
+    const auto=()=>{if(!naver.status().busy)void naver.run({action:'auto'}).catch(()=>{});};
+    auto();
+    naverTimer=setInterval(auto,3600_000).unref();
     yesterday=startYesterday({folder,vendor,store,history,now,changed:()=>online?.changed(),onCheck:()=>online?.changed()});
   }
   return {url,close:async()=>{
+    clearInterval(naverTimer);clearInterval(backupTimer);
     await naver?.close();
     await yesterday?.close();
     await online?.close();

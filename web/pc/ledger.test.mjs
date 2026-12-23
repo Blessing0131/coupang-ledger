@@ -21,9 +21,9 @@ test('마진 적용일과 음수 판매를 계산하고 미입력과 0원을 구
   const settings=adjust(adjust(base,rate),{...rate,from:next,unitMargin:2500});
   const ret={date:next,amount:-3000,quantity:-1,items:[{...day.items[0],channel:'growth',quantity:-1,amount:-3000}]};
   const result=priceDays([day,ret],{...settings,center:{[date]:800},report:{[date]:0,'2026-11-03':200}});
-  assert.equal(result[0].margin-result[0].center,3200);
+  assert.equal(result[0].margin-result[0].center,4200);
   assert.equal(result[0].report,0);
-  assert.equal(result[0].parcel,1000);
+  assert.equal(result[0].parcel,0);
   assert.equal(result[1].margin,-2500);
   assert.equal(result[1].parcel,0);
   assert.equal(result[1].center,null);

@@ -84,7 +84,7 @@ test('직접 쓰는 파일은 안정된 뒤 반영하고 재시작 때 빠진 �
   assert.equal(store.settings().revision, 2);
 });
 
-test('기존 금액이 다른 수정본은 새 날짜까지 그대로 두고 직접 가져오기를 안내한다', async (t) => {
+test('기존 금액이 다른 날짜만 그대로 두고 새 날짜는 저장하며 직접 가져오기를 안내한다', async (t) => {
   const { folder, store, start } = await createTempLedger(t);
   await mkdir(folder);
   const target = join(folder, '수정된 파일.csv');
@@ -93,9 +93,10 @@ test('기존 금액이 다른 수정본은 새 날짜까지 그대로 두고 직
   await waitFor(() => store.settings().center['2025-12-02'] === 100, '첫 광고비를 반영하지 않았습니다.');
   await writeFile(target, csv('2025-12-02,200\n2025-12-03,50'));
   await waitFor(() => worker.status().error?.includes('직접 가져오기'), '기존 금액과 충돌을 안내하지 않았습니다.');
-  assert.deepEqual(store.settings().center, { '2025-12-02': 100 });
-  assert.equal(store.settings().revision, 1);
-  assert.equal(worker.status().lastReportDate, '2025-12-02');
+  assert.deepEqual(store.settings().center, { '2025-12-02': 100, '2025-12-03': 50 });
+  assert.equal(store.settings().revision, 2);
+  assert.match(worker.status().error, /2025-12-02/);
+  assert.equal(worker.status().lastReportDate, '2025-12-03');
 });
 
 test('잘못된 파일의 원인을 알리고 같은 파일을 고치면 다시 확인한다', async (t) => {

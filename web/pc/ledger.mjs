@@ -81,8 +81,12 @@ function mergeRates(original,added) {
   return [...index.values()].sort((a,b)=>a.from.localeCompare(b.from)||a.id.localeCompare(b.id));
 }
 
-export async function previewFile(buffer,source,settings,today,fileVendor) {
+// auto: 사람이 보지 않고 저장하는 경우. 아직 끝나지 않은 오늘 금액은 넣지 않고,
+// 이미 다른 금액이 있는 날짜만 held로 돌려준 뒤 나머지는 저장한다.
+export async function previewFile(buffer,source,settings,today,fileVendor,auto=false) {
   let summary,config,firstDate,latestDate;
+  const held=[];
+  let fileRows;
   const warnings=[];
   if (source==='rates') {
     let rows;
@@ -100,14 +104,22 @@ export async function previewFile(buffer,source,settings,today,fileVendor) {
     if(!['center','report'].includes(source)) throw new InputError('광고비 종류를 선택해 주세요.');
     if(fileVendor && settings.downloads && fileVendor!==settings.downloads.vendor)
       throw new InputError('자동 반영을 설정한 업체와 다른 업체의 파일입니다. 업체 코드를 확인해 주세요.');
-    const days=await parseAds(buffer,source,today,fileVendor??settings.downloads?.vendor,warnings);
-    if(!days.length) throw new InputError('광고비 자료가 비어 있습니다.');
+    const all=await parseAds(buffer,source,today,fileVendor??settings.downloads?.vendor,warnings);
+    if(!all.length) throw new InputError('광고비 자료가 비어 있습니다.');
+    const days=auto?all.filter(d=>d.date<today):all;
+    fileRows=days;
+    if(!auto && all.some(d=>d.date===today)) warnings.push('오늘 광고비는 아직 늘어날 수 있습니다. 내일 다시 가져와 확인해 주세요.');
+    if(!days.length) return {config:settings,summary:'오늘 광고비만 있어 내일 다시 확인합니다.',warnings,held,
+      firstDate:null,latestDate:null,unchanged:true};
     firstDate=days[0].date;
     latestDate=days.at(-1).date;
     const next={...settings[source]};
     let changed=0, sum=0;
     for(const row of days){
-      if(next[row.date]!==undefined && next[row.date]!==row.amount) changed++;
+      if(next[row.date]!==undefined && next[row.date]!==row.amount){
+        if(auto){held.push({date:row.date,stored:next[row.date],seen:row.amount});continue;}
+        changed++;
+      }
       sum+=row.amount;
       next[row.date]=row.amount;
     }
@@ -116,7 +128,7 @@ export async function previewFile(buffer,source,settings,today,fileVendor) {
     if(changed) warnings.push('같은 출처의 기존 광고비 '+changed+'일이 바뀝니다.');
     config={...settings,[source]:next};
   }
-  return {config,summary,warnings,firstDate,latestDate,unchanged:isDeepStrictEqual(config,settings)};
+  return {config,summary,warnings,held,rows:fileRows,firstDate,latestDate,unchanged:isDeepStrictEqual(config,settings)};
 }
 
 export function receiptStatus(days,settings,now) {

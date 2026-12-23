@@ -5,6 +5,8 @@
 
 ## 먼저 읽을 것
 
+**지금 이어서 할 일과 순서는 [docs/HANDOFF-OFFICE.md](docs/HANDOFF-OFFICE.md)에 있다(2026-12-23).** 상태가 바뀌면 그 문서의 1장과 9장을 고친다.
+
 작업 전에 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)(무엇을 왜)와 [docs/ROADMAP.md](docs/ROADMAP.md)(어떤 순서로 어떻게)를 읽는다. 이미 쓰던 장부를 새 버전으로 바꾸는 순서(PR 합치는 순서, Supabase SQL 실행 순서, 새 exe, .env)는 [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)에 있다. 새 기능은 ROADMAP의 단계 순서를 따르고, 끝낸 단계는 상태를 `완료`로 고친다. 월 마감 대조·기간 재수집·환불 원가 작업의 인계와 남은 확인은 [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md)에 있다.
 핵심만 옮기면:
 
@@ -41,6 +43,7 @@
 ```bash
 cd collector && python -m pip install pytest && python -m pytest -q tests
 cd web && npm ci && npm run typecheck && npm test
+cd web && node --no-warnings pc/check.mjs && node --no-warnings --test --test-isolation=none pc/*.test.mjs   # PC 장부, Node 24
 ```
 
 테스트 개수는 문서에 적지 않는다(명령만). 화면을 바꾸면 `cd web && npm run demo`(개발자 검토 모드)로 휴대폰 폭(390px)에서 가로로 넘치지 않는지 본다.

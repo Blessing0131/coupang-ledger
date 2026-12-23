@@ -188,7 +188,8 @@ td small { display: block; color: var(--hint); }
 .compact { min-height: 28px; padding: 2px 6px; font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #month-missing { background:#fff5de; border-left:4px solid #c7750a; border-radius:8px; margin:10px 0; padding:12px 16px; color:#804400; line-height:1.65; }
-#yesterday {margin:12px 0;padding:14px 18px}
+#yesterday,#conflicts,#gaps {margin:12px 0;padding:14px 18px}
+#backups p,#backups button,#restore-list {margin:6px 0}
 #yesterday-result {display:flex; flex-wrap:wrap;gap:6px 18px; margin-top:10px; font-size:14px}
 #yesterday-note {margin:6px 0 0}
 #smart-text{width:100%;box-sizing:border-box;padding:10px}#smart-status{overflow-wrap:anywhere}#smart-days{max-height:380px;overflow:auto}
@@ -198,3 +199,6 @@ td small { display: block; color: var(--hint); }
 #nav-badge,#nav-note{color:var(--green)}
 #nav-status{color:var(--gold);overflow-wrap:anywhere}
 #nav-costs{padding:12px;border-radius:8px;background:var(--band)}
+
+.day .tentative {color:var(--muted,#5b6b7d);font-weight:400}
+#gap-list td:last-child,#gap-list th:last-child {text-align:right}

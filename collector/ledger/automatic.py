@@ -26,9 +26,30 @@ def last_attempt(store, mode):
     return datetime.fromisoformat(row["started_at"]) if row else None
 
 
-def next_auto(last, minutes, now):
+RETRY_MINUTES = (30, 60, 120)
+
+
+def retry_count(store, mode):
+    """인터넷·쿠팡 일시 오류나 업로드 실패가 연달아 난 횟수. 인증 실패·호출 한도는 세지 않는다."""
+    count, later = 0, None
+    for row in store.conn.execute(
+            "SELECT started_at, status, counts_json FROM sync_runs WHERE mode=? "
+            "AND coalesce(json_extract(counts_json,'$.replay'),0)=0 ORDER BY started_at DESC LIMIT 4", (mode,)):
+        started = datetime.fromisoformat(row["started_at"])
+        counts = json.loads(row["counts_json"] or "{}")
+        temporary = (counts.get("error_kind") == "transient" if row["status"] == "failed"
+                     else counts.get("upload") == "failed")
+        if not temporary or (later and later - started > timedelta(hours=3)):
+            break
+        count, later = count + 1, started
+    return count
+
+
+def next_auto(last, minutes, now, retries=0):
     if not last:
         return now
+    if 0 < retries <= len(RETRY_MINUTES):   # 잠깐의 오류는 6시간을 기다리지 않는다
+        return max(now, last + timedelta(minutes=RETRY_MINUTES[retries - 1]))
     # 자정 직전의 수집으로 아침 갱신이 밀리지 않게 하되 6시간 내 중복은 막는다.
     due = last + timedelta(minutes=max(360, minutes))
     morning = last.replace(hour=8, minute=0, second=0, microsecond=0)
@@ -59,7 +80,8 @@ def run_due(config, notifier, now=None):
     yesterday = (now.date() - timedelta(days=1)).isoformat()
     with closing(Store(config.db_path)) as store:
         row = latest(store, config.mode)
-        if row and next_auto(datetime.fromisoformat(row["started_at"]), config.collect_every_minutes, now) > now:
+        if row and next_auto(datetime.fromisoformat(row["started_at"]), config.collect_every_minutes, now,
+                             retry_count(store, config.mode)) > now:
             code = result_code(row["status"], json.loads(row["counts_json"] or "{}"), yesterday)
             return 10 if not code else code
     result = run_collection(config, notifier, today=now.date(), now=now)

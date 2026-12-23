@@ -10,7 +10,7 @@ $exe='쿠팡 PC 장부.exe'
 $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $backup=Join-Path $root 'previous-shortcut.lnk'
 $state=Join-Path $root 'previous-startup.json'
-$shell=New-Object -ComObject WScript.Shell
+. (Join-Path $PSScriptRoot 'shortcut.ps1')
 if(Get-Process -Name '쿠팡 PC 장부','CoupangLedger' -ErrorAction SilentlyContinue){throw 'PC 장부와 트레이 수집기를 먼저 종료하세요.'}
 if(Get-NetTCPConnection -LocalPort 49273 -State Listen -ErrorAction SilentlyContinue){throw '기존 PC 장부 서버를 종료하세요.'}
 function Restore-LedgerShortcut {
@@ -24,7 +24,7 @@ function Restore-LedgerShortcut {
 }
 if($Rollback){Restore-LedgerShortcut; Write-Output '이전 버전으로 복귀했습니다.'; return}
 if(!(Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $root)){throw '기존 PC 장부 설치와 바로가기를 확인하세요.'}
-if((Split-Path ($shell.CreateShortcut($link).TargetPath) -Leaf) -ne $exe){throw '기존 바로가기 대상 확인 필요'}
+if((Split-Path ([LedgerShortcut]::Target($link)) -Leaf) -ne $exe){throw '기존 바로가기 대상 확인 필요'}
 if(!(Test-Path -LiteralPath (Join-Path $Source 'collector\CoupangLedger.exe'))){throw 'prepare-update.ps1을 먼저 실행하세요.'}
 if(Get-ChildItem $Source -Recurse -Force | Where-Object {$_.Name -match '^\.naver\.env|^naver-status\.json$|^\.env|\.sqlite3?$|\.db$|\.csv$|\.xlsx?$|^(ReportProfile|WindowProfile|history.json|confirmed-ads.json)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)}){throw '개인 자료나 연결 폴더가 있는 설치본은 사용할 수 없습니다.'}
 $new=Join-Path $root ('app-'+[guid]::NewGuid().ToString('N'))
@@ -42,11 +42,8 @@ if((Test-Path -LiteralPath $state) -or (Test-Path -LiteralPath $backup)){
 Copy-Item -LiteralPath $link -Destination $backup
 @{startup=$old} | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath $state
 try {
-  $shortcut=$shell.CreateShortcut($link)
-  $shortcut.TargetPath=$target
-  $shortcut.WorkingDirectory=$new
-  $shortcut.Save()
-  if($shell.CreateShortcut($link).TargetPath -ne $target){throw '바로가기 확인 실패'}
+  [LedgerShortcut]::Write($link,$target,$new,'')
+  if([LedgerShortcut]::Target($link) -ne $target){throw '바로가기 확인 실패'}
   if($old){
     $cmd='"'+(Join-Path $new 'collector\CoupangLedger.exe')+'" --minimized'
     Set-ItemProperty -LiteralPath $run -Name CoupangLedger -Value $cmd

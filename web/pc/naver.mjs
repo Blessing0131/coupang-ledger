@@ -6,7 +6,7 @@ import {rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {saveLocal} from './browser-reports.mjs';
-import {smartAction} from './smartstore.mjs';
+import {smartAction,smartDays} from './smartstore.mjs';
 import {reportDate} from './lib/daily-reports.ts';
 import {InputError} from './wing.mjs';
 
@@ -18,6 +18,7 @@ function ensure(value,message=formatError){if(!value)throw new InputError(messag
 const validWon=v=>Number.isSafeInteger(v)&&v>=0;
 const numberId=v=>typeof v==='string'&&/^\d{1,30}$/.test(v);
 const limited='네이버 호출 한도에 도달했습니다. 잠시 후 다시 시도하세요.';
+const refused='주문 조회가 거절됐습니다. 조회 가능 기간과 권한을 확인하세요.';
 const auth='네이버 인증에 실패했습니다. 발급 정보, 주문 조회 권한, 허용 IP와 PC 시각을 확인하세요.';
 
 export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay}={}){
@@ -45,7 +46,7 @@ export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay}
     const res=await send('pay-order/seller/product-orders?'+query,{headers:{Authorization:'Bearer '+token}});
     if(res.status===401&&retry){token='';return pageData(query,false);}
     ensure(res.status!==401&&res.status!==403,auth);
-    ensure(res.ok,'주문 조회가 거절됐습니다. 조회 가능 기간과 권한을 확인하세요.');
+    ensure(res.ok,refused);
     return (await res.json()).data;
   }
   return async date=>{
@@ -64,6 +65,10 @@ export function naverClient({id,secret},{request=fetch,now=Date.now,pause=delay}
     throw new InputError('하루 조회가 100쪽을 넘었습니다. 저장하지 않았습니다.');
   };
 }
+
+// 구매확정·취소·반품이 끝나지 않은 주문은 나중에 금액이 줄어들 수 있다.
+const unfinished=p=>!['PURCHASE_DECIDED','CANCELED','RETURNED','EXCHANGED'].includes(p.productOrderStatus)||
+  (!!p.claimStatus&&(p.claimStatus==='COLLECT_DONE'||!/_(DONE|REJECT)$/.test(p.claimStatus)));
 
 function normalize(rows,date,share){
   const seen=new Set(),items=[];
@@ -91,11 +96,20 @@ function normalize(rows,date,share){
     const fee=reconciled?sum:!q&&fields.every(v=>v===0||v==null)?0:null;
     const option=p.itemNo||null;
     ensure(!option||typeof option==='string'&&/^[\w.-]{1,100}$/.test(option));
-    items.push({line,product:p.productId,option,quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option});
+    items.push({line,product:p.productId,option,quantity:q,amount:a,fee,unknownOption:!!p.productOption&&!option,review:adjusted||!!p.productOption&&!option,open:unfinished(p)});
     quantity+=q;amount+=a;
     ensure(validWon(quantity)&&validWon(amount));
   }
   return {source:'smartstore',origin:'naver',channel,date,quantity,amount,items,share:false,profitShare:share};
+}
+
+// 자동 조회는 최근 7일 말고도, 아직 끝나지 않은 주문이 있는 결제일을 계속 다시 본다.
+// 예전 버전이 저장해 상태를 모르는 날은 45일, 끝나지 않은 것을 아는 날은 90일까지.
+export function openDates(days,today){
+  const age=date=>(Date.parse(today)-Date.parse(date))/86400000;
+  return days.filter(d=>d.origin==='naver'&&age(d.date)>7&&
+    d.items.some(i=>i.open===true?age(d.date)<=90:i.open===undefined&&age(d.date)<=45))
+    .map(d=>d.date).sort().reverse();
 }
 
 export async function collectDay(folder,read,date,share){
@@ -149,6 +163,7 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
     if(!setup&&!vault.exists())return;
     if(action==='auto'&&status.autoDate===today&&now()-status.autoAt<21600000&&now()>=status.autoAt)return;
     let dates=[yesterday,today];
+    const outstanding=new Set(status.outstanding??[]);
     if(action==='range'){
       ensure(reportDate(from)&&reportDate(to)&&from<=to&&to<=today&&Date.parse(to)-Date.parse(from)<=30*86400000,
         '오늘까지 1~31일 범위를 선택하세요.');
@@ -156,14 +171,17 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       for(let d=to;d>=from;d=shift(d,-1))dates.push(d);
     }else if(action==='auto'||setup){
       for(let i=2;i<=7;i++)dates.push(shift(today,-i));
+      const days=smartDays(folder);
+      const manual=new Set(days.filter(d=>d.origin!=='naver').map(d=>d.date));
+      const missed=[...outstanding].filter(d=>d>=shift(today,-90)&&!manual.has(d));
+      dates=[...new Set([...dates,...missed,...openDates(days,today)])];
       status.autoDate=today;status.autoAt=now();
     }
-    const outstanding=new Set(status.outstanding??[]);
     status={...status,message:'네이버 주문을 확인하고 있습니다.',failed:[],checked:[],attempt:now()};
     try{
       const config=setup?{id,secret,share:share===true}:await vault.read();
       const load=setup?client(config):(read??=client(config));
-      let stored=false;
+      let stored=false,streak=0,reason='';
       for(const date of dates){
         if(closing)break;
         status.current=date;
@@ -176,13 +194,21 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
           outstanding.delete(date);
           status.checked.push(date);
           status.lastSuccess=now();
+          streak=0;
         }catch(e){
+          // 인증 실패와 호출 한도, 처음 연결의 실패, 연달은 실패는 멈춘다. 그 밖에는 그 날짜만 건너뛴다.
           status.failed.push(date);
-          if(!(e instanceof InputError)||!e.message.startsWith('수기 자료'))throw e;
+          if([auth,limited].includes(e.message)||(setup&&!stored))throw e;
+          if(!(e instanceof InputError)||!e.message.startsWith('수기 자료')){
+            reason||=date+' · '+(e instanceof InputError?e.message:'네이버 조회 또는 PC 저장 실패 · 인터넷과 Windows 계정을 확인하세요.');
+            // 형식 오류는 날짜마다 다를 수 있어 계속 본다. 인터넷·서버 거절이 세 번 이어지면 그만둔다.
+            if((!(e instanceof InputError)||e.message===refused)&&++streak===3)throw e;
+          }
         }
         if(date!==dates.at(-1))await pause(550);
       }
-      status.message=status.failed.length?'수기 자료는 보존했습니다.':'네이버 결제일 조회 완료';
+      status.message=reason?'일부 날짜를 확인하지 못했습니다. '+reason:
+        status.failed.length?'수기 자료는 보존했습니다.':'네이버 결제일 조회 완료';
     }catch(e){
       status.message=e instanceof InputError?e.message:'네이버 조회 또는 PC 저장 실패 · 인터넷과 Windows 계정을 확인하세요.';
       status.failed=dates.filter(d=>!status.checked.includes(d));

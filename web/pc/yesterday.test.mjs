@@ -76,7 +76,7 @@ test('날짜 없는 엑셀은 하루 구간, 순매출과 순판매량이 일치
  assert.equal(store.get(day).amount,10000);
 });
 
-test('새벽에 받은 어제 자료는 오전 8시 이후 다시 확인하고 정정액은 보류한다',async t=>{
+test('새벽에 받은 어제 자료는 오전 8시 이후 확인한 금액으로 바꾼다',async t=>{
  const env=fixture(t);
  let stamp=time-3600000,calls=0;
  const browser={connected:async()=>true,finish:async()=>{},close:async()=>{},get:async kind=>{
@@ -90,9 +90,9 @@ test('새벽에 받은 어제 자료는 오전 8시 이후 다시 확인하고 �
  await job.run();
  assert.equal(calls,2);
  stamp=time;
- assert.match((await job.run()).ads,/직접 대조/);
+ assert.match((await job.run()).ads,/확인 완료/);
  assert.equal(calls,4);
- assert.equal(env.store.settings().center[day],0);
+ assert.equal(env.store.settings().center[day],456);
  assert.equal(env.store.list().length,1);
 });
 

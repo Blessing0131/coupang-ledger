@@ -38,7 +38,11 @@ function title(h,note){
 function table(head,rows){return '<div class="scroll"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
 function dayCell(d,n){
  if(!n)return '<div class="empty"></div>';
- if(!d)return '<div class="empty"><b>'+n+'</b></div>';
+ if(!d){
+  const order=(data.tentative??[]).find(r=>r.date===ym(month)+'-'+String(n).padStart(2,'0'));
+  return order?'<div class="empty tentative"><b>'+n+' <small>주문 잠정</small></b><span>'+fmt(order.quantity)+'</span><span>'+fmt(order.amount)+'</span></div>':
+   '<div class="empty"><b>'+n+'</b></div>';
+ }
  return '<button class="day" data-day="'+esc(d.date)+'" aria-label="'+month+'월 '+n+'일 판매 상세"><b>'+n+(d.manual?' <small>수기</small>':'')+'</b>'+values({...d,net:d.ad==null||d.margin==null?null:d.margin-d.ad})+'</button>';
 }
 function calendar(days){
@@ -65,8 +69,10 @@ function recent(){
  const line=(day,title)=>{
   const sale=data.rows.find(r=>r.date===day);
   const ad=(sale??data.pending?.find(r=>r.date===day))?.ad;
+  const order=(data.tentative??[]).find(r=>r.date===day);
+  const sales=sale||!order?label(sale?.amount,'wing',day):won(order.amount)+'<small>주문 잠정'+(order.partial?' · 덜 모임':'')+'</small>';
   return '<button class="pulse-row" data-brief="'+day+'"><span>'+title+'<small>'+day.slice(5).replace('-','/')+
-   '</small></span><b>'+label(sale?.amount,'wing',day)+'</b><b>'+label(ad,'ads',day)+'</b></button>';
+   '</small></span><b>'+sales+'</b><b>'+label(ad,'ads',day)+'</b></button>';
  };
  const last=checks?.wing?.lastSuccess;
  return '<section class="pulse" aria-label="오늘과 어제"><div class="pulse-row"><strong>일별</strong><span>WING 순매출</span><span>광고비</span></div>'+
@@ -85,7 +91,8 @@ function help(topic){
   (topic==='status'?info:'<div class="notice">'+list.map(w=>'<div>'+esc(w)+'</div>').join('')+'</div>')+
   '<h3>사무실 PC 장부에서 확인</h3><p>어제 자료는 <b>어제 자료 다시 가져오기</b>를 누르세요. 연결이 만료되면 로그인 화면을 다시 연결합니다.</p>'+
   '<p>지난 날짜는 해당 월의 WING 엑셀과 광고 파일을 등록하세요. 마진은 날짜 선택 후 <b>이날 마진·광고비 수정</b>에서 보완합니다.</p>'+
-  '<p>월세·택배비 등은 <b>고정비·부대비 수정</b>에서 해당 월과 항목을 선택해 저장하세요. 지출이 없으면 0원을 입력합니다.</p>'+
+  '<p><b>금액 대조 필요</b>는 새로 받은 금액이 저장된 금액과 다른 날입니다. PC 장부 위쪽 <b>금액 대조</b>에서 맞는 금액을 고르세요. <b>새벽 자료 확인 필요</b>는 하루가 다 집계되기 전에 받은 금액을 아직 다시 확인하지 못한 날입니다.</p>'+
+  '<p>월세·택배비 등은 <b>고정비·부대비 수정</b>에서 해당 월과 항목을 선택해 저장하세요. 지출이 없으면 0원을 입력합니다. 두 번 이어서 0원이면 끝난 비용으로 보고 더 묻지 않습니다.</p>'+
   '<p>저장 후 PC에서 <b>지금 반영</b>을 누르세요. 휴대폰은 읽기 전용입니다.</p>');
 }
 function profit(){
@@ -123,7 +130,7 @@ function daily(){
  (t.dailyAd!==t.ad?' 현재 일별 합계는 '+won(t.dailyAd)+'입니다.':'')+'</p>':'')+
  '<div class="months">'+months.map(m=>'<button data-month="'+m+'" aria-pressed="'+(m===month)+'">'+m+'월</button>').join('')+'</div>'+
  smartMonth()+'<div class="legend"><span>날짜를 누르면 판매 상품을 볼 수 있습니다.</span><span>단위 원 · 월요일 시작</span></div>'+calendar(days)+
- '<p class="note">광고비 출처　'+(sources||'자료 없음')+'<br>판매 마진은 PC 장부에 저장한 수기 금액이 우선입니다. 빈 날짜는 판매 자료가 없습니다.</p>'+
+ '<p class="note">광고비 출처　'+(sources||'자료 없음')+'<br>판매 마진은 PC 장부에 저장한 수기 금액이 우선입니다. 빈 날짜는 판매 자료가 없습니다.'+((data.tentative??[]).some(d=>d.date.startsWith(ym(month)))?'<br>주문 잠정은 API 주문 기준 금액이며 위 합계와 마진에 넣지 않았습니다. 로켓그로스는 취소가 빠지지 않아 실제보다 많을 수 있습니다.':'')+'</p>'+
  '<button class="outline" data-fee="'+month+'">월 비용 내역 보기</button>';
 }
 function year(){
@@ -154,7 +161,9 @@ function showDay(date){
  const net=d.ad==null||d.margin==null?null:d.margin-d.ad;
  openDetail(Number(date.slice(5,7))+'월 '+md(d)+'일 판매 상세',
  '<p>'+fmt(d.quantity)+'개 · 순매출 '+won(d.amount)+' · 판매 마진 <b>'+won(d.margin)+'</b></p>'+
- (rows.length?table(['상품 · 옵션 ID','순판매량','순매출','개당 마진','판매 마진'],rows):'<p class="notice">'+(d.amount||d.quantity?'상품별 자료가 없어 일별 합계만 표시합니다.':'판매 내역이 없습니다.')+'</p>')+
+ (rows.length?table(['상품 · 옵션 ID','순판매량','순매출','개당 마진','판매 마진'],rows):'<p class="notice">'+(d.trimmed?'오래된 날이라 휴대폰에는 하루 합계만 있습니다. 상품별 내역은 PC 장부에서 보세요.':d.amount||d.quantity?'상품별 자료가 없어 일별 합계만 표시합니다.':'판매 내역이 없습니다.')+'</p>')+
+ (d.early?'<p class="notice">새벽에 받은 잠정 금액입니다. PC 장부에서 다시 확인하면 확정됩니다.</p>':'')+
+ (d.conflict?'<p class="notice">새로 받은 금액이 저장된 금액과 다릅니다. PC 장부의 금액 대조에서 확인하세요.</p>':'')+
  (d.manual?'<p class="notice">직접 입력한 판매 마진을 적용했습니다. 자동 계산액 '+won(d.auto)+'</p>':'')+
  '<p>광고비 '+(d.ad==null?'미입력':won(d.ad)+' ('+adName[d.adSource]+')')+' · 광고 차감 마진 <b class="'+sign(net)+'">'+(net==null?'미확정':won(net))+'</b></p>'+
  (d.adDifference!=null?'<p>광고센터 − 상세 보고서 '+won(d.adDifference)+'</p>':'')+

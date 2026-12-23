@@ -14,7 +14,7 @@ foreach($f in $files){
 }
 if(Test-Path -LiteralPath $OutDir){throw '기존 폴더를 보호하기 위해 새 출력 폴더가 필요합니다.'}
 if(!(Test-Path -LiteralPath (Join-Path $web 'node_modules\playwright-core\index.js'))){throw 'PC 업데이트 패키지 또는 web의 npm ci 결과가 필요합니다.'}
-if((& (Join-Path $Installed 'node.exe') -p 'process.platform+"-"+process.arch+"-"+process.versions.node.split(".")[0]') -ne 'win32-x64-24'){throw 'Windows x64 Node.js 24가 필요합니다.'}
+if((& (Join-Path $Installed 'node.exe') -p "process.platform+'-'+process.arch+'-'+process.versions.node.split('.')[0]") -ne 'win32-x64-24'){throw 'Windows x64 Node.js 24가 필요합니다.'}
 $venv=Join-Path $PSScriptRoot 'build\py312'
 $python=Join-Path $venv 'Scripts\python.exe'
 & py.exe -3.12 -m venv $venv

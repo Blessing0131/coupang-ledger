@@ -52,7 +52,7 @@ test('파일 수신과 지정 마진 변경 후에도 직접 입력 우선, 해�
   const [day]=applyManual(rawLedger,config.manual);
   assert.deepEqual([day.margin,day.parcel,day.manualAd],[8500,500,200]);
   const [restored]=applyManual(rawLedger,adjust(config,reset).manual);
-  assert.deepEqual([restored.margin,restored.parcel,restored.center],[3000,200,800]);
+  assert.deepEqual([restored.margin,restored.parcel,restored.center],[3200,0,800]);
 });
 
 test('보관 장부 수기 수정, 중복 저장, 재시작, 월세와 수기값 개별 원복',async t=>{

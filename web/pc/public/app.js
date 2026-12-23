@@ -88,7 +88,8 @@ function displayDays() {
   if (!orderMode) return ledgerDays();
   return ledgerDays().filter(d => d.order).map(d => ({
     ...d.order, center: d.center, report: d.report, archiveAd: d.archiveAd, manualAd: d.manualAd,
-    source: d.order.partial ? "주문 기준 잠정 · 일부 판매방식만 수집" : "주문 기준 잠정",
+    source: d.order.api ? "쿠팡 주문 API 기준 잠정" + (d.order.partial ? " · 아직 다 모이지 않은 날" : "") +
+      (d.order.growthOrders ? " · 로켓그로스 취소는 빠지지 않은 금액" : "") : d.order.partial ? "주문 기준 잠정 · 일부 판매방식만 수집" : "주문 기준 잠정",
   }));
 }
 
@@ -313,7 +314,7 @@ function renderCalendar() {
   byId("amount-label").textContent = orderMode ? "주문액 (잠정)" : "WING 순매출";
   const monthDays = displayDays().filter((day) => day.date.startsWith(visibleMonth));
   const orderTotals = ledgerTotals(orders.map(d => ({...d.order,center:d.center,report:d.report,archiveAd:d.archiveAd,manualAd:d.manualAd})));
-  byId("order-info").textContent = "WING " + originals.filter(hasSale).length + "일 · 보관 주문 " + orders.length +
+  byId("order-info").textContent = "WING " + originals.filter(hasSale).length + "일 · 주문 " + orders.length +
     "일 " + number(orderTotals.amount,"원") + " · 잠정 판매 마진 " + signed(orderTotals.margin,"원") +
     " · 두 기준은 합산하지 않습니다. 주문은 일부 판매방식이나 취소·반품이 빠질 수 있습니다.";
   const paired = orders.filter(d => dayAd(d).source && Number.isFinite(d.order.margin));
@@ -389,6 +390,14 @@ function renderCalendar() {
       }
       button.append(numberLabel);
       appendCalendarValues(button, totals);
+      if (!orderMode && day?.order?.api && !hasSale(day)) {
+        // 합계에는 넣지 않는 주문 기준 금액. 칸에만 보여 준다.
+        const [, quantity, amount] = button.children;
+        quantity.textContent = number(day.order.quantity, "개");
+        amount.textContent = "잠정 " + number(day.order.amount);
+        for (const cell of [quantity, amount]) { cell.className = "tentative"; }
+        button.setAttribute("aria-label", `${dateText(date)} ${weekdays[column]}요일, 판매 자료 없음, 주문 기준 잠정 ${number(day.order.quantity, "개")} ${number(day.order.amount, "원")}`);
+      }
       week.append(button);
     }
     const total = element("div", undefined, "week-total");
@@ -632,6 +641,9 @@ function renderDetail() {
   byId("day-options").hidden = !day?.items.length;
   target.replaceChildren();
   const warnings = [...dayWarnings(day)];
+  if (day?.conflict) warnings.push("새로 받은 금액이 저장된 금액과 다릅니다. 위쪽 금액 대조에서 확인하세요.");
+  if (day?.early) warnings.push("새벽에 받은 잠정 금액입니다. 다시 확인하기 전에는 확정하지 않습니다.");
+  if (day?.oneChannel) warnings.push(({seller:"판매자배송",growth:"로켓그로스"}[day.oneChannel] ?? "한 가지 판매방식") + " 자료만 등록된 날입니다. 다른 판매방식이 빠지지 않았는지 확인하세요.");
   if (day?.workbookMargin) warnings.push("WING 매출과 일치하는 엑셀 마진을 표시합니다.");
   if (day?.items.length) {
     const rows = day.items.map(item => {
@@ -660,7 +672,7 @@ function renderDetail() {
     }
   }
   setMessage("detail-warning", warnings.join(" · "));
-  const rawDay = !orderMode && state.days.find((entry) => entry.date === selectedDate);
+  const rawDay = orderMode ? null : state.days.find((entry) => entry.date === selectedDate);
   byId("detail-source").hidden = !rawDay?.items.length;
   const raw = byId("detail-source-items");
   raw.replaceChildren();
@@ -802,6 +814,98 @@ function showOnline(info) {
     timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"
   }) : "";
   byId("online-status").textContent = info.message + (time ? " · 마지막 반영 " + time : "");
+  const change=byId("online-overwrite");
+  change.hidden=!info.confirm;
+  if(change.dataset.confirm!==(info.confirm??"")){
+    change.dataset.confirm=info.confirm??"";
+    delete change.dataset.armed;
+    change.textContent="웹 자료를 이 PC 자료로 바꾸기";
+  }
+}
+byId("online-overwrite").addEventListener("click", async () => {
+  const button=byId("online-overwrite");
+  if(!button.dataset.armed){
+    button.dataset.armed="1";
+    button.textContent="웹에만 있던 내용은 사라집니다. 한 번 더 누르면 바꿉니다";
+    return;
+  }
+  button.disabled=true;
+  try {
+    showOnline(await postJson("/api/online-overwrite", {confirm:button.dataset.confirm}, "온라인 반영을 확인하지 못했습니다."));
+  } catch(error) {
+    byId("online-status").textContent=error.message;
+  } finally { button.disabled=false; }
+});
+function showGaps(list, orders) {
+  const missing = (list ?? []).filter(r => r.reason === "missing");
+  byId("gaps").hidden = !missing.length;
+  byId("gaps-title").textContent = "판매 자료가 빠진 날 " + missing.length + "일";
+  byId("gap-list").replaceChildren(table(["판매일", "주문 수량 (잠정)", "주문액 (잠정)", "등록"], missing.map(r => {
+    const actions = element("div");
+    actions.className = "edit-actions";
+    const register = element("button", "파일 등록");
+    register.type = "button"; register.className = "compact";
+    register.addEventListener("click", () => registerDay(r.date));
+    actions.append(register);
+    if (r.order) {
+      const view = element("button", "상품 보기");
+      view.type = "button"; view.className = "compact";
+      view.addEventListener("click", () => showDay(r.date, true));
+      actions.append(view);
+    }
+    const partial = r.order?.partial ? " · 덜 모임" : "";
+    return [r.date, r.order ? number(r.order.quantity, "개") : "—", r.order ? number(r.order.amount, "원") + partial : "주문 자료 없음", actions];
+  })));
+  byId("gap-note").textContent = orders?.error ? "수집기의 주문 합계(pc-orders.json)를 읽지 못했습니다. 수집기를 한 번 실행해 주세요."
+    : orders?.savedAt ? "주문 자료 " + new Date(orders.savedAt).toLocaleString("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"}) +
+      " 기준. 판매자배송은 완료된 취소·반품을 뺐고, 로켓그로스는 쿠팡이 취소를 알려 주지 않아 실제보다 많을 수 있습니다."
+    : "새 수집기가 한 번 실행되면 주문 금액이 표시됩니다.";
+}
+function registerDay(date) {
+  if (saving || preview || pendingPreview || fileInput.files.length) {
+    setMessage("import-error", "등록 중인 파일을 먼저 저장하거나 닫아 주세요.");
+  } else {
+    setMessage("import-error");
+    dateInput.value = date;
+    dateEdited = true;
+    confirmDate.checked = false;
+    setMessage("import-status", "WING 판매분석에서 " + dateText(date) + " 하루만 조회해 받은 엑셀을 고르세요.");
+  }
+  byId("import-form").scrollIntoView({block:"center"});
+  fileInput.focus({preventScroll:true});
+}
+function showConflicts(list) {
+  byId("conflicts").hidden=!list?.length;
+  byId("conflict-list").replaceChildren(table(["날짜","자료","저장된 금액","새로 받은 금액","고르기"],(list??[]).map(r=>{
+    const actions=element("div");
+    actions.className="edit-actions";
+    for(const [choice,label] of r.early?[["keep","이 금액이 맞음"]]:[["new","새 금액으로 바꾸기"],["keep","저장된 금액 유지"]]){
+      const button=element("button",label);
+      button.type="button";button.className="compact";
+      button.addEventListener("click",async()=>{
+        if(saving||reviewInProgress()||dirtySettings.size){
+          byId("conflict-status").textContent="입력 중인 내용을 먼저 저장하거나 닫아 주세요.";
+          return;
+        }
+        for(const b of byId("conflict-list").querySelectorAll("button"))b.disabled=true;
+        try{
+          refreshLedger(await postJson("/api/conflict",{kind:r.kind,date:r.date,choice},"금액을 저장하지 못했습니다."));
+          byId("conflict-status").textContent="";
+        }catch(error){
+          byId("conflict-status").textContent=error.message;
+          for(const b of byId("conflict-list").querySelectorAll("button"))b.disabled=false;
+        }
+      });
+      actions.append(button);
+    }
+    if(r.early&&r.kind==="wing"){
+      const again=element("button","파일 등록");
+      again.type="button";again.className="compact";
+      again.addEventListener("click",()=>registerDay(r.date));
+      actions.append(again);
+    }
+    return [r.date,r.label,number(r.stored,"원"),r.early?"새벽 자료 · 다시 확인 필요":number(r.seen,"원"),actions];
+  })));
 }
 byId("online-retry").addEventListener("click", async () => {
   const button=byId("online-retry");
@@ -853,6 +957,19 @@ function renderStateNotices() {
   showYesterday(state.yesterday);
   showOnline(state.online);
   byId("history-error").hidden = !state.historyError;
+  byId("history-error").textContent = state.historyError==="missing"
+    ? "전에 읽던 보관 파일(history.json)이 장부 폴더에 없습니다. 예전 판매 자료가 빠져 보이고 온라인 반영도 멈춥니다. 백업에서 되돌린 뒤 장부를 다시 여세요."
+    : "보관 파일을 열지 못했습니다. 새로 저장한 PC 자료만 표시합니다.";
+  byId("confirmed-error").hidden = !state.confirmedError;
+  byId("review-error").hidden = !state.reviewError;
+  showConflicts(state.review);
+  showGaps(state.gaps, state.orders);
+  byId("backup-error").hidden = !state.backup?.error;
+  byId("backup-error").textContent = state.backup?.error ? "오늘 자동 백업을 하지 못했습니다. " + state.backup.error : "";
+  byId("restored").hidden = !state.restored;
+  byId("restored").textContent = !state.restored ? "" : state.restored.ok
+    ? "백업 " + state.restored.name + "(으)로 되돌렸습니다. 되돌리기 전 장부는 백업 폴더의 " + state.restored.safety + "에 있습니다. 네이버는 그 뒤 날짜를 기간으로 다시 가져오세요."
+    : "백업으로 되돌리지 못해 지금 장부를 그대로 열었습니다. 다른 백업을 골라 주세요.";
   byId("first-use").hidden = !state.initialRates;
   byId("backups").hidden = !!state.demo;
   byId("storage-path").textContent = state.path;
@@ -1497,12 +1614,55 @@ byId("backup").addEventListener("click", async () => {
   byId("backup").disabled = true;
   try {
     const result = await postJson("/api/backup", {}, "장부를 백업하지 못했습니다.");
-    setMessage("backup-result", "백업을 확인했습니다. 파일 위치 " + result.path);
+    setMessage("backup-result", "백업을 확인했습니다. " + (result.files ? "파일 " + result.files.length + "개 · " : "") + "위치 " + result.path);
   } catch (error) {
     setMessage("backup-result", error.message);
   } finally {
     byId("backup").disabled = false;
   }
+});
+
+const setText = value => value ? `${number(value.days, "일")} · 순매출 ${number(value.amount, "원")} · 최근 ${value.last ?? "없음"}` : "없음";
+function showRestore({current, backups, pending}) {
+  byId("restore").hidden = false;
+  byId("restore-current").textContent = "지금 장부 · 쿠팡 " + setText(current?.cp) + " · 네이버 " + setText(current?.naver);
+  byId("restore-cancel").hidden = !pending;
+  byId("restore-status").textContent = pending
+    ? pending + "(으)로 되돌릴 준비가 됐습니다. PC 장부 창을 닫았다가 다시 열면 바뀝니다. 지금부터 입력하는 내용은 되돌린 장부에 남지 않습니다."
+    : backups.length ? "" : "아직 백업이 없습니다.";
+  byId("restore-list").replaceChildren(table(["백업한 때", "종류", "쿠팡", "네이버", "보관 자료", "고르기"], backups.map(b => {
+    const when = new Date(b.savedAt).toLocaleString("ko-KR", {timeZone:"Asia/Seoul", dateStyle:"medium", timeStyle:"short"});
+    if (b.broken) return [when, b.kind, "읽을 수 없음", "", "", ""];
+    const button = element("button", b.name === pending ? "선택함" : "이 백업으로");
+    button.type = "button"; button.className = "compact"; button.disabled = b.name === pending;
+    button.addEventListener("click", async () => {
+      if (!button.dataset.armed) {
+        button.dataset.armed = "1";
+        button.textContent = "이 뒤에 입력한 내용은 빠집니다. 한 번 더 누르세요";
+        return;
+      }
+      await restoreAction(b.name);
+    });
+    return [when, b.kind, setText(b.cp), setText(b.naver), b.archived ? number(b.archived, "일") : "없음", button];
+  })));
+}
+async function loadBackups() {
+  const response = await fetch("/api/backups", {cache:"no-store"});
+  if (!response.ok) throw new Error("백업 목록을 읽지 못했습니다.");
+  showRestore(await response.json());
+}
+async function restoreAction(name) {
+  try {
+    await postJson("/api/restore", {name}, "백업을 준비하지 못했습니다.");
+    await loadBackups();
+  } catch (error) { byId("restore").hidden = false; byId("restore-status").textContent = error.message; }
+}
+byId("restore-cancel").addEventListener("click", () => restoreAction(null));
+byId("backup-list").addEventListener("click", async () => {
+  byId("backup-list").disabled = true;
+  try { await loadBackups(); }
+  catch (error) { byId("restore").hidden = false; byId("restore-status").textContent = error.message; }
+  finally { byId("backup-list").disabled = false; }
 });
 
 const dirtySettings = new Set();
@@ -1587,7 +1747,7 @@ async function refreshInbox() {
       renderRates();
     } else if (next.today !== original.today || next.revision !== original.revision || next.token !== original.token ||
         JSON.stringify(next.days) !== JSON.stringify(original.days)) refreshLedger(next);
-    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
+    else if (["today", "receipt", "inbox", "downloads", "online","yesterday","naver","review","reviewError","backup","gaps","orders"].some((key) => JSON.stringify(next[key]) !== JSON.stringify(original[key]))) {
       applyStateNotices(next);
     }
     setMessage("receipt-refresh-error");
@@ -1609,6 +1769,7 @@ initialize().then(() => {
 });
 
 // The separate Smart Store day editor never submits to the WING import endpoint.
+const shareLabels={none:"PC 전용",sales:"수량·매출만 공유",profit:"비용·마진까지 공유"};
 let smartPreview=null,smartBusy=false;
 function smartReset(){
   smartPreview=null;
@@ -1625,7 +1786,7 @@ function renderSmart(days){
   const rows=[];
   for(const [key,items] of [...group].reverse()){
     rows.push([key+" 합계",number(sum(items,"quantity"),"개"),number(sum(items,"amount"),"원"),"등록 "+items.length+"일"]);
-    for(const d of [...items].reverse())rows.push([d.date,number(d.quantity,"개"),number(d.amount,"원"),d.share?"공유 선택":"PC 전용"]);
+    for(const d of [...items].reverse())rows.push([d.date,number(d.quantity,"개"),number(d.amount,"원"),shareLabels[d.scope]]);
   }
   byId("smart-days").replaceChildren(rows.length?table(["결제일","순수량","순매출","공유 설정"],rows):element("p","등록한 판매 자료가 없습니다."));
 }
@@ -1643,7 +1804,7 @@ async function smartRequest(action){
     if(action==="preview"){
       status.textContent=result.date+" · "+result.count+"줄 · "+number(result.quantity,"개")+" · "+
         (result.prior!=null?"기존 "+number(result.prior,"원")+" → ":"")+number(result.amount,"원")+
-        (result.share?" · 웹 합계 공유 선택":" · PC 전용")+(result.unchanged?" · 이미 저장한 자료입니다.":"");
+        " · 저장하면 "+shareLabels[result.scope]+(result.unchanged?" · 이미 저장한 자료입니다.":"");
       smartPreview=result.id;
       byId("smart-save").disabled=result.unchanged;
     }else if(action==="save"){
@@ -1702,7 +1863,7 @@ function editNaver(){
   navDirty=false;
   if(!d)return;
   nav("summary").textContent=(d.api?"API":"수기")+" · "+number(d.quantity,"개")+" · 순매출 "+number(d.amount,"원")+
-    (d.review?" · 취소·반품 또는 옵션을 확인하세요.":"");
+    " · 지금 "+shareLabels[d.scope]+(d.open?" · 구매확정 전 주문이 있어 반품되면 줄어듭니다.":"")+(d.review?" · 취소·반품 또는 옵션을 확인하세요.":"");
   nav("publish").checked=d.share;
   nav("units").replaceChildren(...d.list.map(p=>{
     const {field,input}=moneyInput(p.id+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");

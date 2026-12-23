@@ -21,8 +21,8 @@ test('보관 매출, 주문 잠정과 미등록 광고비를 구분하고 실제
   assert.equal(ledger[0].center,null);
   assert.equal(ledger[0].amount,30000);
   assert.equal(ledger[0].order.amount,28000);
-  assert.equal(ledger[0].margin,6000);
-  assert.equal(ledger[0].order.margin,6000);
+  assert.equal(ledger[0].margin,7000);
+  assert.equal(ledger[0].order.margin,7000);
   const [only]=historyView({...history,sales:[],archiveAds:{}},[],config).ledger;
   assert.equal(only.amount,null);
   assert.equal(only.margin,null);
@@ -34,8 +34,8 @@ test('새 PC 자료는 같은 날짜·항목의 보관값을 대체하고 일별
     {...config,center:{[date]:100},rates:[{...rate,unitMargin:5000}],expenses:[{...bill,amount:500}]});
   assert.equal(ledger.length,1);
   assert.equal(ledger[0].amount,20000);
-  assert.equal(ledger[0].margin,10000);
-  assert.equal(ledger[0].order.margin,10000);
+  assert.equal(ledger[0].margin,11000);
+  assert.equal(ledger[0].order.margin,11000);
   assert.equal(ledger[0].center,100);
   assert.equal(rates.length,1);
   assert.deepEqual(expenses,[{...bill,amount:500}]);
@@ -61,7 +61,7 @@ test('보관 파일이 없으면 기존 동작을 유지하고 중복 날짜는 
   assert.throws(()=>readHistory(path));
 });
 
-test('과거부터 판매자배송의 포함 택배비 2700원만 복원하고 원본과 수기 마진을 보존한다',async()=>{
+test('과거부터 판매자배송의 포함 택배비를 적힌 금액만큼 복원하고 원본과 수기 마진을 보존한다',async()=>{
   const {applyManual}=await import('./ledger.mjs');
   const {project}=await import('./prepare-online.mjs');
   const saved={...history,rates:[{...rate,unitMargin:7300,parcel:2700}]};

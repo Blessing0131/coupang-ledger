@@ -37,7 +37,8 @@ export function dailyOptionMargin(day: DailyMargin, options: ReadonlyMap<string,
     const seller = item.channel === "seller" && option?.channel === "domestic";
     const included = seller && option.fixedUnitMargin !== undefined ? option.includedParcelCost ?? 0 : 0;
     const unitMargin = stored === null ? null : sellerUnitMargin(stored, included);
-    const marginCents = item.quantity === 0 ? 0 : unitMargin === null ? null : toCents(unitMargin) * item.quantity;
+    // 수량 0인데 금액이 남은 줄(부분 환불 등)은 개당 마진으로 계산할 수 없다. 0원으로 넘기지 않는다.
+    const marginCents = item.quantity === 0 ? (toCents(item.amount) === 0 ? 0 : null) : unitMargin === null ? null : toCents(unitMargin) * item.quantity;
     const parcelPerUnit = unitMargin === stored ? included : 0;
     return { ...item, unitMargin, marginCents, parcelCents: toCents(parcelPerUnit) * item.quantity };
   });

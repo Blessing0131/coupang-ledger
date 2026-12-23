@@ -10,12 +10,21 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from .report import claim_deductions, build_summary, daily_order_previews
+from .report import claim_deductions, build_summary, daily_order_previews, pc_order_days
 from .runner import KEY_LIFETIME_DAYS, key_expiry_warning
 from .store import Store
 from .timeutil import now_kst
 
 MONTHS_TO_EXPORT = 4
+
+
+def write_pc_orders(store: Store, today: date, path: Path) -> None:
+    """PC 장부가 읽는 날짜별 주문 합계. 상품명·수량·금액만 있고 구매자 정보는 없다."""
+    body = {"version": 1, "mode": "live", "savedAt": now_kst().isoformat(timespec="seconds"),
+            "days": pc_order_days(store, today)}
+    pending = path.with_name(path.name + ".pending")
+    pending.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    pending.replace(path)
 
 
 def _run_summary(row) -> dict:

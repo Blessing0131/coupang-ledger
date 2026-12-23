@@ -41,7 +41,8 @@ function fixture(t) {
     clients.push(client);
     return client;
   }
-  t.after(async()=>{await Promise.all(clients.map(c=>c.close()));rmSync(folder,{force:true,recursive:true});});
+  t.after(()=>Promise.all(clients.map(c=>c.close())));
+  process.on('exit',()=>rmSync(folder,{force:true,recursive:true}));
   return {folder,start,remote,local,key,setEnv,posts:()=>remote.calls.filter(c=>c.options.method==='POST')};
 }
 

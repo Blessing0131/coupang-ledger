@@ -9,11 +9,15 @@ from collections import defaultdict, deque
 import json
 import sqlite3
 import tempfile
+from datetime import date
 from pathlib import Path
 
 from .namhae_client import NamhaeOrder
 
 SCHEMA_PATH = Path(__file__).with_name("schema_sqlite.sql")
+
+# 장부에서 실제로 빼는 취소·반품 상태. 나머지는 아직 끝나지 않은 접수로 본다.
+COMPLETED_CLAIMS = {"CANCEL_COMPLETED", "RETURNS_COMPLETED", "CANCEL", "RETURNS_COMPLETE"}
 
 PRIMARY_KEYS = {
     "orders": "order_item_key",
@@ -259,6 +263,15 @@ class Store:
         return self.conn.execute(
             "SELECT * FROM sync_runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
         ).fetchall()
+
+    def oldest_open_claim(self, source: str, *, cancel: bool, since: date) -> date | None:
+        """아직 완료되지 않은 취소·반품 가운데 가장 이른 접수일."""
+        marks = ",".join("?" * len(COMPLETED_CLAIMS))
+        row = self.conn.execute(
+            "SELECT min(substr(created_at,1,10)) FROM claims WHERE source=? AND (claim_type='CANCEL')=? "
+            f"AND claim_status NOT IN ({marks}) AND substr(created_at,1,10)>=?",
+            (source, int(cancel), *sorted(COMPLETED_CLAIMS), since.isoformat())).fetchone()
+        return date.fromisoformat(row[0]) if row[0] else None
 
     def last_success(self) -> sqlite3.Row | None:
         return self.conn.execute(
