@@ -1890,7 +1890,8 @@ function editNaver(){
     " · 지금 "+shareLabels[d.scope]+(d.open?" · 구매확정 전 주문이 있어 반품되면 줄어듭니다.":"")+(d.review?" · 취소·반품 또는 옵션을 확인하세요.":"");
   nav("publish").checked=d.share;
   nav("units").replaceChildren(...d.list.map(p=>{
-    const {field,input}=moneyInput([p.name,p.optionName,p.id].filter(Boolean).join(" · ")+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
+    const {name,option}=naverNames(p);
+    const {field,input}=moneyInput([name,option,p.id].filter(Boolean).join(" · ")+" · "+p.quantity+"개 · "+number(p.amount,"원")+(p.from?" · "+p.from+"부터":""),p.price,"개당 원가");
     input.dataset.sku=p.id;input.dataset.before=input.value;
     return field;
   }));
@@ -2199,10 +2200,14 @@ byId("combined-nv").addEventListener("click",()=>{
 
 // 네이버 상품 원가를 한 화면에서 넣는 창. 바꾼 줄만 보내고, 저장 전에는 장부를 바꾸지 않는다.
 let unitRows=[],unitRevision=0,unitParcel=null,unitSaving=false;
-function naverName(p){
+// 그날 자료에 이름이 없어도 다른 날 받은 이름을 쓴다. 직접 적은 옵션 이름이 우선한다.
+function naverNames(p){
   const known=navData.products?.find(v=>v.id===p.id);
-  const name=p.name||known?.name;
-  const cell=element("div",[name||p.id,known?.label||p.optionName||known?.optionName].filter(Boolean).join(" · "));
+  return {name:p.name||known?.name||"",option:known?.label||p.optionName||known?.optionName||""};
+}
+function naverName(p){
+  const {name,option}=naverNames(p);
+  const cell=element("div",[name||p.id,option].filter(Boolean).join(" · "));
   if(name)cell.append(element("small",p.id));
   return cell;
 }
@@ -2254,9 +2259,11 @@ function openUnits(){
     cost.min="0";cost.step="1";cost.placeholder="미입력";
     const from=field("date",rate?.from??product.first,"적용 시작일");
     from.max=state.today;
-    const label=field("text",product.label,"옵션 이름");
-    label.maxLength=60;label.placeholder=product.optionName||"직접 적기";label.title=product.optionName;
-    return {product,cost,from,label,beforeCost:cost.value,beforeFrom:from.value,beforeLabel:product.label};
+    // 네이버에서 받은 옵션 이름을 칸에 넣어 둔다. 고치면 적은 이름을, 비우면 다시 네이버 이름을 쓴다.
+    const label=field("text",product.label||product.optionName,"옵션 이름");
+    label.maxLength=200;label.placeholder=product.optionName||(product.option?"이름 없음":"옵션 없음");
+    label.title=label.value;
+    return {product,cost,from,label,beforeCost:cost.value,beforeFrom:from.value,beforeLabel:label.value};
   });
   const cells=unitRows.map(({product:p,cost,from,label})=>{
     const name=element("div",p.name||"상품명 없음");
@@ -2272,7 +2279,10 @@ function openUnits(){
   [...list.tBodies[0].rows].forEach((row,i)=>{unitRows[i].row=row;row.classList.toggle("needs-cost",unitRows[i].product.missing>0);});
   byId("units-rows").replaceChildren(products.length?list:element("p","네이버 판매 자료가 없습니다. 먼저 기간 가져오기로 받으세요.","muted"));
   markUnits();
-  byId("units").showModal();
+  const nameless=products.filter(p=>p.askName).length;
+  byId("units-nameless").hidden=!nameless||!navData.naver?.connected;
+  byId("units-nameless-count").textContent="이름이 빠진 상품·옵션 "+nameless+"개";
+  if(!byId("units").open)byId("units").showModal();
 }
 function closeUnits(){
   if(unitSaving||(unitsDirty()&&!confirmUnits))return askUnits();
@@ -2285,6 +2295,17 @@ function askUnits(){
   confirmUnits=true;
   byId("units-status").textContent="저장하지 않은 내용이 있습니다. 버리려면 닫기를 한 번 더 누르세요.";
 }
+byId("units-names").addEventListener("click",async()=>{
+  const status=byId("units-status");
+  if(unitsDirty()){status.textContent="바꾼 내용을 먼저 저장하세요.";return;}
+  if(navWorking||navData.naver?.busy){status.textContent="네이버 자료를 가져오는 중입니다. 끝난 뒤 다시 누르세요.";return;}
+  unitSaving=true;byId("units-save").disabled=byId("units-names").disabled=true;
+  status.textContent="네이버에서 이름을 가져오는 중입니다.";
+  await runNaver("names");
+  unitSaving=false;byId("units-save").disabled=byId("units-names").disabled=false;
+  openUnits();
+  status.textContent=nav("status").textContent.split(" · 최근 성공")[0];
+});
 for(const id of ["units-open","units-open-calendar"])byId(id).addEventListener("click",openUnits);
 byId("units-close").addEventListener("click",closeUnits);
 byId("units").addEventListener("cancel",e=>{e.preventDefault();closeUnits();});
@@ -2307,7 +2328,10 @@ byId("units-form").addEventListener("submit",async e=>{
   const status=byId("units-status"),rows=[],labels={};
   for(const r of unitRows){
     const c=unitChanged(r);
-    if(c.label)labels[r.product.id]=r.label.value.trim();
+    if(c.label){
+      const text=r.label.value.trim();
+      labels[r.product.id]=text===r.product.optionName?"":text;
+    }
     if(!c.cost)continue;
     const price=unitAmount(r.cost);
     if((price!==null&&(!Number.isSafeInteger(price)||price<0))||!r.from.value||r.from.value>state.today){

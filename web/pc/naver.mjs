@@ -6,7 +6,7 @@ import {rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {saveLocal} from './browser-reports.mjs';
-import {smartAction,smartDays} from './smartstore.mjs';
+import {sku,smartAction,smartDays} from './smartstore.mjs';
 import {reportDate} from './lib/daily-reports.ts';
 import {InputError} from './wing.mjs';
 
@@ -135,6 +135,19 @@ export function openDates(days,today){
     .map(d=>d.date).sort().reverse();
 }
 
+// 이름 없이 저장된 상품·옵션마다 가장 최근에 팔린 하루만 골라 다시 묻는다. 한 날에 여러 상품이 있으면 한 번에 채운다.
+export function nameDates(days,tried=[]){
+  const done=new Set(tried),dates=[];
+  for(const d of days)for(const i of d.items)if(i.name)done.add(sku(i));
+  for(const d of days.filter(d=>d.origin==='naver').sort((a,b)=>b.date.localeCompare(a.date))){
+    const ids=[...new Set(d.items.map(sku))].filter(id=>!done.has(id));
+    if(!ids.length)continue;
+    for(const id of ids)done.add(id);
+    dates.push([d.date,ids]);
+  }
+  return dates;
+}
+
 // 멈춘 뒤 남은 날짜를 사용자에게 알려 주는 문구.
 function leftText(left){
   const sorted=[...left].sort();
@@ -180,7 +193,7 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
   const file=join(folder,'naver-status.json');
   let status={},running,closing=false,read;
   try{status=JSON.parse(readFileSync(file,'utf8'));}catch{/* first start */}
-  const view=()=>({...status,connected:vault.exists(),busy:!!running});
+  const view=()=>{const {nameTried:unused,...shown}=status;return {...shown,connected:vault.exists(),busy:!!running};};
   async function work({action,id,secret,share,from,to}){
     const today=kst(now()),yesterday=shift(today,-1);
     const setup=action==='connect';
@@ -191,7 +204,16 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       return;
     }
     if(!setup&&!vault.exists())return;
-    if(action==='auto'&&status.autoDate===today&&now()-status.autoAt<21600000&&now()>=status.autoAt)return;
+    const rested=action==='auto'&&status.autoDate===today&&now()-status.autoAt<21600000&&now()>=status.autoAt;
+    // 상품·옵션 이름이 빈 날. 자동으로는 한 번에 31일까지, 상품마다 한 번만 묻는다. 단추는 다시 묻는다.
+    const names=new Map(['auto','connect'].includes(action)?nameDates(smartDays(folder),status.nameTried).slice(0,31):
+      action==='names'?nameDates(smartDays(folder)):[]);
+    if(rested&&!names.size)return;
+    if(action==='names'&&!names.size){
+      status={...status,message:'이름이 빠진 네이버 상품이 없습니다.'};
+      await saveLocal(file,status);
+      return;
+    }
     let dates=[yesterday,today];
     const outstanding=new Set(status.outstanding??[]);
     const range=action==='range';
@@ -208,7 +230,8 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
         dates=[];
         for(let d=to;d>=from;d=shift(d,-1))dates.push(d);
       }
-    }else if(action==='auto'||setup){
+    }else if(action==='names'||rested)dates=[];
+    else if(action==='auto'||setup){
       for(let i=2;i<=7;i++)dates.push(shift(today,-i));
       const days=smartDays(folder);
       const manual=new Set(days.filter(d=>d.origin!=='naver').map(d=>d.date));
@@ -216,6 +239,10 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       dates=[...new Set([...dates,...missed,...openDates(days,today)])];
       status.autoDate=today;status.autoAt=now();
     }
+    // 이름만 채우려고 다시 받는 날은 실패해도 '확인하지 못한 날'로 표시하지 않는다. 금액은 이미 저장돼 있다.
+    const nameOnly=new Set([...names.keys()].filter(d=>!dates.includes(d)));
+    dates=[...dates,...nameOnly];
+    const nameTried=new Set(status.nameTried??[]);
     const previousResume=status.resume;
     if(range)delete status.resume;
     status={...status,message:resumed?'멈췄던 날짜부터 이어서 받습니다.':'네이버 주문을 확인하고 있습니다.',
@@ -241,7 +268,8 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
           streak=0;
         }catch(e){
           // 인증 실패와 호출 한도, 처음 연결의 실패, 연달은 실패는 멈춘다. 그 밖에는 그 날짜만 건너뛴다.
-          status.failed.push(date);
+          if(!nameOnly.has(date))status.failed.push(date);
+          if(e instanceof InputError&&![auth,limited].includes(e.message))for(const id of names.get(date)??[])nameTried.add(id);
           if([auth,limited].includes(e.message)||(setup&&!stored))throw e;
           if(!(e instanceof InputError)||!e.message.startsWith('수기 자료')){
             reason||=date+' · '+(e instanceof InputError?e.message:'네이버 조회 또는 PC 저장 실패 · 인터넷과 Windows 계정을 확인하세요.');
@@ -254,6 +282,10 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
       }
       status.message=reason?'일부 날짜를 확인하지 못했습니다. '+reason:
         status.failed.length?'수기 자료는 보존했습니다.':'네이버 결제일 조회 완료';
+      if(names.size&&!closing){
+        const asked=new Set([...names.values()].flat()),left=nameDates(smartDays(folder)).flatMap(([,ids])=>ids).filter(id=>asked.has(id)).length;
+        status.message+=' · 상품·옵션 '+(asked.size-left)+'개의 이름을 채웠습니다.'+(left?' '+left+'개는 네이버에서 이름을 받지 못했습니다.':'');
+      }
       if(range&&closing){
         const left=dates.filter(d=>!status.checked.includes(d)&&!skipped.has(d));
         if(left.length){status.resume={from,to,dates:left};status.message='창을 닫아 멈췄습니다. '+leftText(left);}
@@ -268,13 +300,17 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
         status.message=message+(left.length?' · '+leftText(left):'');
       }else{
         status.message=message;
-        status.failed=dates.filter(d=>!status.checked.includes(d));
+        status.failed=dates.filter(d=>!status.checked.includes(d)&&!nameOnly.has(d));
       }
     }finally{
       if(range&&!status.resume&&previousResume&&(previousResume.from!==from||previousResume.to!==to))status.resume=previousResume;
       delete status.progress;
       for(const d of status.failed)outstanding.add(d);
       status.outstanding=[...outstanding].sort();
+      // 이번에 받았는데도 이름이 없는 상품은 네이버가 주지 않은 것이라 자동으로 다시 묻지 않는다.
+      const checked=new Set(status.checked);
+      if(checked.size)for(const d of smartDays(folder))if(checked.has(d.date))for(const i of d.items)if(!i.name)nameTried.add(sku(i));
+      status.nameTried=[...nameTried];
       delete status.current;
       await saveLocal(file,status);
       changed();
@@ -282,7 +318,7 @@ export function startNaver({folder,changed,now=Date.now,vault=windowsVault(folde
   }
   function run(input){
     ensure(!running,'네이버 조회가 진행 중입니다.');
-    ensure(['connect','disconnect','range','auto','recent'].includes(input.action),'네이버 작업을 확인하세요.');
+    ensure(['connect','disconnect','range','auto','recent','names'].includes(input.action),'네이버 작업을 확인하세요.');
     running=work(input).finally(()=>{running=null;});
     return running;
   }

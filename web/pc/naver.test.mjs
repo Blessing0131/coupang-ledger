@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {smartAction,smartCosts,smartUnits,smartView} from './smartstore.mjs';
-import {naverClient,collectDay} from './naver.mjs';
+import {smartAction,smartCosts,smartDays,smartUnits,smartView} from './smartstore.mjs';
+import {naverClient,collectDay,nameDates} from './naver.mjs';
 import {channelReport} from '../public/pc-ledger/channels.mjs';
 import {genSalt,compare} from 'bcryptjs';
 import {randomUUID} from 'node:crypto';
@@ -324,4 +324,70 @@ test('옵션 이름은 저장하되 구매자가 쓴 글로 보이면 남기지 
  const text=JSON.stringify(smartView(folder));
  assert.match(text,/색상: 블랙/);
  for(const v of ['가나','다라','010-0000','마바','자차'])assert.ok(!text.includes(v),v);
+});
+
+test('이름 없이 저장된 상품은 최근에 팔린 하루만 다시 받아 이름을 채우고, 못 받으면 자동으로 되풀이하지 않는다',async t=>{
+ const folder=folderFor(t),at=(d,id,v)=>{const o=order(id,v);o.content.order.paymentDate=d+'T10:00:00+09:00';return o;};
+ const old={
+   '2026-10-01':[at('2026-10-01','1',{itemNo:'22'}),at('2026-10-01','2',{itemNo:'33'})],
+   '2026-10-05':[at('2026-10-05','3',{itemNo:'22'})],
+   '2026-10-07':[at('2026-10-07','4',{productId:'789',itemNo:undefined})],
+ };
+ for(const [d,rows] of Object.entries(old))await collectDay(folder,async()=>rows,d,false);
+ assert.deepEqual(nameDates(smartDays(folder)),[['2026-10-07',['789']],['2026-10-05',['456/22']],['2026-10-01',['456/33']]]);
+ assert.ok(smartView(folder).products.every(p=>p.askName));
+ const asked=[],now={at:Date.parse('2027-01-02T12:00:00+09:00')};
+ let names=true;
+ const start=()=>startNaver({folder,changed:()=>{},now:()=>now.at,vault:{exists:()=>true,read:async()=>({share:false})},pause:async()=>{},
+   client:()=>async d=>{
+     asked.push(d);
+     return (old[d]??[]).map(o=>{
+       const p=o.content.productOrder;
+       return {...o,content:{...o.content,productOrder:{...p,...(names&&p.productId==='456'&&{productName:'시험 상품',productOption:'색상: '+p.itemNo})}}};
+     });
+   }});
+ const runner=start();
+ await runner.run({action:'auto'});
+ // 최근 8일을 먼저 확인하고 이름이 빈 날을 이어서 받는다.
+ assert.deepEqual(asked.slice(8),['2026-10-07','2026-10-05','2026-10-01']);
+ const view=smartView(folder);
+ assert.deepEqual(view.products.map(p=>[p.id,p.name,p.optionName,p.askName]).sort(),
+   [['456/22','시험 상품','색상: 22',false],['456/33','시험 상품','색상: 33',false],['789','','',true]]);
+ assert.match(runner.status().message,/2개의 이름을 채웠습니다\. 1개는/);
+ assert.equal(runner.status().nameTried,undefined);
+ await runner.close();
+ // 이름을 주지 않은 상품은 다시 켜도 자동으로 묻지 않고, 단추를 누르면 다시 묻는다.
+ asked.length=0;
+ const again=start();
+ await again.run({action:'auto'});
+ assert.deepEqual(asked,[]);
+ await again.run({action:'names'});
+ assert.deepEqual(asked,['2026-10-07']);
+ assert.deepEqual(again.status().outstanding,[]);
+});
+test('방금 자동 조회했어도 이름이 빈 날은 받고, 실패해도 미확인 날짜로 남기지 않는다',async t=>{
+ const folder=folderFor(t),d='2026-10-05',row=order('3');
+ row.content.order.paymentDate=d+'T10:00:00+09:00';
+ let broken=true;
+ const asked=[],runner=startNaver({folder,changed:()=>{},now:()=>Date.parse('2027-01-02T12:00:00+09:00'),
+   vault:{exists:()=>true,read:async()=>({share:false})},pause:async()=>{},client:()=>async day=>{
+     asked.push(day);
+     if(day!==d)return [];
+     if(broken)throw Error('offline');
+     return [{...row,content:{...row.content,productOrder:{...row.content.productOrder,productName:'시험 상품',remainQuantity:1,remainPaymentAmount:10000}}}];
+   }});
+ await runner.run({action:'auto'});
+ assert.equal(asked.length,8);
+ await collectDay(folder,async()=>[row],d,false);
+ await runner.run({action:'auto'});
+ assert.deepEqual(asked.slice(8),[d]);
+ assert.deepEqual(runner.status().outstanding,[]);
+ assert.equal(smartView(folder).products[0].askName,true);
+ broken=false;
+ await runner.run({action:'auto'});
+ assert.equal(smartView(folder).products[0].name,'시험 상품');
+ // 다시 받은 날의 금액도 네이버의 지금 금액으로 맞춘다.
+ assert.equal(smartView(folder).days.find(v=>v.date===d).amount,10000);
+ await runner.run({action:'names'});
+ assert.match(runner.status().message,/빠진 네이버 상품이 없습니다/);
 });

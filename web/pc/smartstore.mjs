@@ -80,7 +80,7 @@ export function smartAction(folder,action,day,expected){
 
 // Use the existing settings history of the separate store. A price is effective
 // on the original payment day, including after a later quantity correction.
-const sku=i=>i.product+(i.option?'/'+i.option:'');
+export const sku=i=>i.product+(i.option?'/'+i.option:'');
 const money=v=>Number.isSafeInteger(v)&&v>=0&&v<1e13;
 const total=values=>{
   if(values.some(v=>v==null))return null;
@@ -172,18 +172,20 @@ function productList(days,settings){
   for(const d of [...days].sort((a,b)=>a.date.localeCompare(b.date)))for(const i of d.items){
     const id=sku(i);
     if(!found.has(id))found.set(id,{id,product:i.product,option:i.option??null,name:'',optionName:'',label:settings.naver?.labels?.[id]??'',
-      quantity:0,amount:0,first:d.date,last:d.date,missing:new Set(),unknownOption:false,
+      quantity:0,amount:0,first:d.date,last:d.date,missing:new Set(),unknownOption:false,askName:false,
       rates:(rates.get(id)??[]).sort((a,b)=>a.from.localeCompare(b.from))});
     const p=found.get(id);
     p.last=d.date;p.quantity+=i.quantity;p.amount+=i.amount;
     if(i.name)p.name=i.name;
     if(i.optionName)p.optionName=i.optionName;
+    if(d.origin==='naver')p.askName=true;
     if(i.unknownOption&&i.quantity)p.unknownOption=true;
     if(i.quantity&&!p.rates.some(r=>r.from<=d.date))p.missing.add(d.date);
   }
   // 상품명은 같은 상품번호의 다른 줄에서도 찾는다.
   const names=new Map([...found.values()].filter(p=>p.name).map(p=>[p.product,p.name]));
-  return [...found.values()].map(p=>({...p,name:p.name||names.get(p.product)||'',missing:p.missing.size}))
+  // askName: 예전 버전이 이름 없이 저장해 네이버에 다시 물어봐야 하는 상품·옵션.
+  return [...found.values()].map(p=>({...p,askName:p.askName&&!p.name,name:p.name||names.get(p.product)||'',missing:p.missing.size}))
     .sort((a,b)=>Number(b.missing>0)-Number(a.missing>0)||b.amount-a.amount||a.id.localeCompare(b.id));
 }
 
@@ -211,7 +213,7 @@ export function smartUnits(folder,{revision,rows=[],labels={},shipping=null},tod
     }
     const names={...config.naver?.labels};
     for(const [id,text] of Object.entries(labels)){
-      check(ids.has(id)&&typeof text==='string'&&text.length<=60,'옵션 이름은 60자까지 넣으세요.');
+      check(ids.has(id)&&typeof text==='string'&&text.length<=200,'옵션 이름은 200자까지 넣으세요.');
       const label=text.replace(/[\u0000-\u001f\u007f]+/g,' ').trim();
       if(label)names[id]=label;else delete names[id];
     }
