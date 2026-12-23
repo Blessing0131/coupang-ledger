@@ -11,7 +11,8 @@ $sample=Join-Path $data 'sample.txt'
 Set-Content -LiteralPath $sample -Value '가상 자료'
 $link=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '쿠팡 PC 장부.lnk'
 $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-function Get-Target {(New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath}
+. (Join-Path $PSScriptRoot 'shortcut.ps1')
+function Get-Target {[LedgerShortcut]::Target($link)}
 
 & "$PSScriptRoot\build.ps1" -SdkZip $zip
 & "$PSScriptRoot\install.ps1" -Source "$PSScriptRoot\build\app"

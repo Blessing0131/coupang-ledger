@@ -17,13 +17,7 @@ foreach($part in @($exeName,'node.exe','host.mjs','WebView2Loader.dll','web\pc\s
 }
 $check=Start-Process -FilePath $target -ArgumentList '--check' -WorkingDirectory $dest -WindowStyle Hidden -PassThru -Wait
 if($check.ExitCode -ne 0){throw "설치 위치 실행 검사 실패 $($check.ExitCode)"}
-$shell=New-Object -ComObject WScript.Shell
-$link=$shell.CreateShortcut($shortcut)
-$link.TargetPath=$target
-$link.WorkingDirectory=$dest
-$link.IconLocation="$target,0"
-$link.Description='일별 판매와 광고비, 옵션 마진, 월 비용을 입력하고 확인합니다.'
-$link.Save()
-$installed=$shell.CreateShortcut($shortcut)
-if($installed.TargetPath -ne $target -or $installed.WorkingDirectory -ne $dest){throw '바로가기 경로 확인 필요'}
+. (Join-Path $PSScriptRoot 'shortcut.ps1')
+[LedgerShortcut]::Write($shortcut,$target,$dest,'일별 판매와 광고비, 옵션 마진, 월 비용을 입력하고 확인합니다.')
+if([LedgerShortcut]::Target($shortcut) -ne $target -or [LedgerShortcut]::Folder($shortcut) -ne $dest){throw '바로가기 경로 확인 필요'}
 Write-Output @($target,$shortcut,'바로가기와 실행 검사 통과')
